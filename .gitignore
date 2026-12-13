@@ -60,3 +60,7 @@ src-tauri/target/release/bundle/
 *.nsis
 *.exe
 !src-tauri/target/release/*.exe
+
+# Playwright / dogrulama ciktilari
+.playwright-mcp/
+mineforge-home.png
