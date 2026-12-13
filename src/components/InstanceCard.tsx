@@ -1,0 +1,83 @@
+import { Clock3, Play, Trash2 } from "lucide-react";
+import type { Instance } from "@/types";
+
+const LOADER_LABELS: Record<Instance["loader"], string> = {
+  vanilla: "Vanilla",
+  fabric: "Fabric",
+  forge: "Forge",
+  neoforge: "NeoForge",
+  quilt: "Quilt",
+};
+
+const LOADER_STYLES: Record<Instance["loader"], string> = {
+  vanilla: "bg-slate-500/15 text-slate-300",
+  fabric: "bg-amber-500/15 text-amber-300",
+  forge: "bg-sky-500/15 text-sky-300",
+  neoforge: "bg-violet-500/15 text-violet-300",
+  quilt: "bg-pink-500/15 text-pink-300",
+};
+
+const formatDate = (value: string | null): string => {
+  if (!value) return "Hiç oynanmadı";
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "Bilinmiyor";
+
+  return date.toLocaleString("tr-TR", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+};
+
+interface InstanceCardProps {
+  instance: Instance;
+}
+
+export default function InstanceCard({ instance }: InstanceCardProps) {
+  return (
+    <article className="group relative overflow-hidden rounded-2xl border border-white/5 bg-white/[0.03] p-5 transition-colors hover:border-forge-500/30 hover:bg-white/[0.05]">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h3 className="text-base font-semibold text-slate-100">{instance.name}</h3>
+          <p className="mt-0.5 font-mono text-xs text-slate-500">
+            {instance.mcVersion}
+            {instance.loaderVersion ? ` · ${instance.loaderVersion}` : ""}
+          </p>
+        </div>
+        <span
+          className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${LOADER_STYLES[instance.loader]}`}
+        >
+          {LOADER_LABELS[instance.loader]}
+        </span>
+      </div>
+
+      <p className="mt-4 flex items-center gap-1.5 text-[11px] text-slate-500">
+        <Clock3 className="size-3.5" />
+        {formatDate(instance.lastPlayedAt)}
+      </p>
+
+      <div className="mt-4 flex items-center gap-2">
+        <button
+          type="button"
+          disabled
+          title="Oyun başlatma Faz 2'de eklenecek"
+          className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-forge-500/90 px-3 py-2 text-sm font-semibold text-slate-950 transition-colors hover:bg-forge-400 disabled:cursor-not-allowed disabled:bg-slate-700/80 disabled:text-slate-400"
+        >
+          <Play className="size-4" />
+          Oyna
+        </button>
+        <button
+          type="button"
+          disabled
+          title="Instance silme Faz 1'de eklenecek"
+          className="rounded-lg border border-white/10 p-2 text-slate-500 transition-colors hover:border-red-500/30 hover:text-red-400 disabled:cursor-not-allowed"
+        >
+          <Trash2 className="size-4" />
+        </button>
+      </div>
+    </article>
+  );
+}

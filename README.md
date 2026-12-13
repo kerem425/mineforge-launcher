@@ -1,0 +1,221 @@
+# ⛏️ MineForge Launcher
+
+> Modern, yüksek performanslı, **çevrimdışı (crack) destekli** Minecraft Launcher.
+> Tauri v2 + Rust + React 19 + TypeScript + Tailwind CSS v4 ile geliştirilmektedir.
+
+<p align="left">
+  <img alt="Tauri" src="https://img.shields.io/badge/Tauri-v2-24C8DB?logo=tauri&logoColor=white" />
+  <img alt="Rust" src="https://img.shields.io/badge/Rust-2021-000000?logo=rust&logoColor=white" />
+  <img alt="React" src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black" />
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white" />
+  <img alt="Tailwind" src="https://img.shields.io/badge/Tailwind-v4-06B6D4?logo=tailwindcss&logoColor=white" />
+  <img alt="Zustand" src="https://img.shields.io/badge/Zustand-v5-2D3748" />
+</p>
+
+---
+
+## 📋 İçindekiler
+
+- [Neden MineForge?](#-neden-mineforge)
+- [Mimari](#-mimari)
+- [Klasör Yapısı](#-klasör-yapısı)
+- [Teknoloji Yığını](#-teknoloji-yığını)
+- [Kurulum](#-kurulum)
+- [Geliştirme Komutları](#-geliştirme-komutları)
+- [Tauri Komut Sözleşmesi](#-tauri-komut-sözleşmesi)
+- [Faz Planı](#-faz-planı)
+- [Katkı Kuralları](#-katkı-kuralları)
+- [Lisans](#-lisans)
+
+---
+
+## 🎯 Neden MineForge?
+
+MineForge, resmi launcher'ın yavaşlığından ve crack/offline oyunculara yönelik
+launcher'ların reklam/telemetri yükünden sıkılan oyuncular için tasarlandı.
+
+| Hedef | Nasıl |
+| --- | --- |
+| **Akıcı arayüz** | Tüm ağır işler Rust'ta async; UI yalnızca `invoke` + event dinler |
+| **Hızlı indirme** | Akış tabanlı indirme, SHA1 doğrulama, cache ile tekrar indirme yok |
+| **Doğru Java** | Sistemdeki tüm JRE/JDK'lar tespit edilir, sürüme göre seçilir |
+| **Çevrimdışı oyun** | Mojang uyumlu `OfflinePlayer:<ad>` MD5 UUID üretimi |
+| **Mod desteği** | Modrinth API entegrasyonu (arama → kurulum) |
+
+---
+
+## 🏗 Mimari
+
+```
+┌──────────────────────────────────────────────┐
+│            React + TypeScript (UI)           │
+│   Zustand store  ·  Lucide ikonlar  ·  Tailwind│
+└──────────────────────────┬───────────────────┘
+                           │  invoke("komut")  /  listen("event")
+┌──────────────────────────▼───────────────────┐
+│              Tauri v2 (IPC köprüsü)          │
+│         capabilities/default.json yetkileri   │
+└──────────────────────────┬───────────────────┘
+                           │
+┌──────────────────────────▼───────────────────┐
+│                 Rust (tokio)                 │
+│  commands/  auth · downloader · java         │
+│             launcher · modrinth              │
+│  models/    serde (camelCase)                │
+│  error.rs   AppError → Türkçe mesaj          │
+└──────────────────────────────────────────────┘
+```
+
+**Temel kural:** Ağ, disk, hash ve süreç işlemleri **asla** frontend'de yapılmaz.
+UI sadece komut çağırır, `download://progress` gibi event'leri dinler ve Zustand'a yazar.
+
+---
+
+## 📁 Klasör Yapısı
+
+```
+minecraft launcher/
+├── .clinerules                  # Proje çalışma kuralları (teknoloji, git, raporlama)
+├── .gitignore                   # node_modules, src-tauri/target, instances, runtimes...
+├── index.html                   # Vite giriş noktası
+├── package.json                 # Frontend bağımlılıkları ve script'ler
+├── tsconfig.json                # TS yapılandırması (@/* alias)
+├── vite.config.ts               # Vite + React + Tailwind v4 eklentileri
+├── app-icon.png                 # Launcher ikonunun kaynağı (1024x1024)
+│
+├── src/                         # ⬅️ ARAYÜZ
+│   ├── main.tsx                 # React kökü
+│   ├── App.tsx                  # Sayfa yönlendirme iskeleti
+│   ├── index.css                # Tailwind v4 + tema tokenları
+│   ├── components/              # Sidebar, InstanceCard, OfflineLoginCard, ErrorBanner
+│   ├── pages/                   # HomePage, ModsPage, SettingsPage
+│   ├── store/                   # useLauncherStore (Zustand)
+│   └── types/                   # Rust modelleriyle birebir eşleşen TS tipleri
+│
+└── src-tauri/                   # ⬅️ BACKEND (Rust)
+    ├── Cargo.toml               # tauri, tokio, reqwest, sha1, thiserror...
+    ├── tauri.conf.json          # Pencere, CSP, paketleme
+    ├── capabilities/
+    │   └── default.json         # Ana pencere yetkileri
+    ├── icons/                   # Üretilmiş ikon seti (ico/icns/png)
+    └── src/
+        ├── main.rs              # Yürütülebilir giriş
+        ├── lib.rs               # Tauri builder + AppState + komut kaydı
+        ├── error.rs             # AppError (Serialize → Türkçe mesaj)
+        ├── commands/
+        │   ├── auth.rs          # Offline login, logout, kayıtlı hesap
+        │   ├── downloader.rs    # SHA1 doğrulamalı akış indirme + event
+        │   ├── java.rs          # Java tespiti (JAVA_HOME, PATH, runtime)
+        │   ├── launcher.rs      # JVM komut satırı kurulumu + süreç başlatma
+        │   └── modrinth.rs      # Modrinth mod arama
+        └── models/
+            ├── account.rs       # Account, AccountType, offline UUID
+            ├── instance.rs      # Instance, LoaderKind
+            ├── java.rs          # JavaInstallation, required_major()
+            ├── download.rs      # DownloadProgress/Result, Sha1Check
+            ├── launch.rs        # LaunchRequest, LaunchResult
+            └── modrinth.rs      # ModrinthProject, SearchResponse
+```
+
+---
+
+## 🔌 Tauri Komut Sözleşmesi
+
+Frontend'deki `invoke("<ad>")` metni ile Rust fonksiyon adı **birebir** aynıdır.
+Rust parametreleri `snake_case`, JS tarafı `camelCase` gönderir (Tauri otomatik eşler).
+
+| Komut | Parametreler | Dönüş |
+| --- | --- | --- |
+| `auth_login_offline` | `username` | `Account` |
+| `auth_logout` | — | `()` |
+| `auth_get_saved_account` | — | `Account \| null` |
+| `downloader_download_file` | `url`, `destPath`, `expectedSha1?`, `taskId?` | `DownloadResult` |
+| `downloader_verify_sha1` | `path`, `expected` | `Sha1Check` |
+| `java_detect_installations` | — | `JavaInstallation[]` |
+| `launcher_build_command` | `request: LaunchRequest` | `LaunchResult` |
+| `modrinth_search_mods` | `query`, `limit?`, `offset?`, `loaders?` | `ModrinthSearchResponse` |
+
+### Event'ler
+
+| Event | Yük | Dinleyen |
+| --- | --- | --- |
+| `download://progress` | `DownloadProgress` | `useLauncherStore` (ilerleme çubukları) |
+
+### Hata sözleşmesi
+
+Rust tarafındaki `AppError` `Serialize` edilir → UI'a **düz Türkçe metin** döner.
+UI bunu `ErrorBanner` bileşeninde gösterir; ham panic/stacktrace asla gösterilmez.
+
+---
+
+## 🗺 Faz Planı
+
+### ✅ Faz 0 — Temel İskelet *(tamamlandı)*
+- [x] `.clinerules` çalışma kuralları
+- [x] Tauri v2 + React 19 + TS + Tailwind v4 + Zustand + Lucide
+- [x] `commands/` ve `models/` modül mimarisi (auth, downloader, java, launcher, modrinth)
+- [x] Offline (crack) giriş — Mojang uyumlu UUID
+- [x] SHA1 doğrulamalı akış indirme motoru + ilerleme event'i
+- [x] Java tespiti (JAVA_HOME, PATH, JDK dizinleri, `.minecraft/runtime`)
+- [x] JVM komut satırı kurulumu + `tokio::process` ile başlatma
+- [x] Modrinth mod arama API'si
+- [x] Sidebar + 3 sayfa (Kütüphane, Modlar, Ayarlar) arayüz iskeleti
+
+### 🚧 Faz 1 — Sürüm Yöneticisi & İndirme Motoru
+- [ ] Mojang versiyon manifesti (`version_manifest_v2.json`) çekme + önbellek
+- [ ] `version.json` çözümleyici (kütüphane kuralları, natives, argument'lar)
+- [ ] Toplu indirme kuyruğu (paralel, iptal edilebilir, yeniden denemeli)
+- [ ] Asset index + `objects/` hash ağacı kurulumu
+- [ ] Instance oluşturma/silme + `instances.json` kalıcılığı
+- [ ] Arayüzde ilerleme çubuğu (event tabanlı, 60 FPS)
+
+### 🚧 Faz 2 — Java & Oyun Başlatma
+- [ ] Sürüme göre otomatik Java seçimi (`required_major`)
+- [ ] Eksikse Adoptium'dan JRE indirme + `runtimes/` yönetimi
+- [ ] Oyun çıktısını (`stdout/stderr`) event ile UI'a akıtma
+- [ ] Çökme analizi (exit code → Türkçe açıklama)
+
+### 🚧 Faz 3 — Modrinth Entegrasyonu
+- [ ] Mod sürüm listeleme + uyumluluk filtresi
+- [ ] Bağımlılık çözümleme (`dependencies`)
+- [ ] Tek tıkla `mods/` kurulumu
+- [ ] `.mrpack` mod paketi kurulumu
+
+### 🚧 Faz 4 — Microsoft Hesabı
+- [ ] Cihaz kodu akışı (OAuth 2.0) + Xbox Live/XSTS zinciri
+- [ ] Token yenileme + OS keyring'de saklama
+- [ ] Cilt (skin) önizleme
+
+### 🚧 Faz 5 — Cila & Yayın
+- [ ] Otomatik güncelleme (Tauri updater)
+- [ ] Çoklu dil (TR/EN)
+- [ ] Kod imzalama + NSIS/MSI paketleme
+- [ ] GitHub Actions ile otomatik release
+
+---
+
+## 🤝 Katkı Kuralları
+
+- Commit formatı: **Conventional Commits** — `feat`, `fix`, `chore`, `docs`, `refactor`, `perf`, `test`, `style`
+
+  ```text
+  feat(downloader): sha1 doğrulamalı indirme motoru eklendi
+
+  - Akış tabanlı indirme, .part dosyası + atomik rename
+  - İlerleme download://progress event'i ile UI'a aktarılıyor
+  ```
+
+- Commit öncesi: `npm run build` **ve** `cargo check` hatasız olmalı.
+- Rust: `snake_case` modül/komut adları, `#[serde(rename_all = "camelCase")]` zorunlu.
+- TS: bileşenler `PascalCase`, store hook'ları `useXxxStore`, paylaşılan tipler `src/types/`.
+- Hassas veri (token/parola) repoya yazılmaz; `instances/`, `runtimes/` commit edilmez.
+
+Detaylı kurallar: [`.clinerules`](./.clinerules)
+
+---
+
+## 📄 Lisans
+
+Bu proje **GPL-3.0** lisansı altında dağıtılacaktır. Minecraft, Mojang Studios'un
+tescilli markasıdır; bu proje Mojang veya Microsoft ile ilişkili değildir.
+

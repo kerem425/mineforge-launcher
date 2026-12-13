@@ -1,0 +1,138 @@
+import { Boxes, Coffee, FolderPlus, MemoryStick } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import InstanceCard from "@/components/InstanceCard";
+import OfflineLoginCard from "@/components/OfflineLoginCard";
+import { useLauncherStore } from "@/store/useLauncherStore";
+
+interface StatCardProps {
+  label: string;
+  value: string;
+  hint: string;
+  icon: LucideIcon;
+}
+
+function StatCard({ label, value, hint, icon: Icon }: StatCardProps) {
+  return (
+    <div className="rounded-xl border border-white/5 bg-white/[0.02] p-4">
+      <div className="flex items-center justify-between">
+        <p className="text-[11px] uppercase tracking-wider text-slate-500">{label}</p>
+        <Icon className="size-4 text-forge-500/70" />
+      </div>
+      <p className="mt-2 text-xl font-semibold text-slate-100">{value}</p>
+      <p className="mt-0.5 text-[11px] text-slate-600">{hint}</p>
+    </div>
+  );
+}
+
+export default function HomePage() {
+  const account = useLauncherStore((state) => state.account);
+  const instances = useLauncherStore((state) => state.instances);
+  const memoryMb = useLauncherStore((state) => state.memoryMb);
+  const javaInstallations = useLauncherStore((state) => state.javaInstallations);
+
+  return (
+    <div className="animate-fade-up space-y-8">
+      <header>
+        <p className="text-[11px] font-semibold uppercase tracking-[0.35em] text-forge-400">MineForge</p>
+        <h1 className="mt-2 text-3xl font-semibold tracking-tight">
+          {account ? `Tekrar hoş geldin, ${account.username}` : "Kütüphane"}
+        </h1>
+        <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-slate-400">
+          Sürümleri ve mod paketlerini yönet, Java çalışma zamanlarını otomatik doğrula ve tek tıkla oyuna gir.
+          Tüm ağır işler Rust tarafında asenkron çalışır; arayüz akıcı kalır.
+        </p>
+      </header>
+
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard label="Instance" value={String(instances.length)} hint="Kurulu sürüm profili" icon={Boxes} />
+        <StatCard
+          label="RAM"
+          value={`${(memoryMb / 1024).toFixed(1)} GB`}
+          hint="Ayrılan maksimum bellek"
+          icon={MemoryStick}
+        />
+        <StatCard
+          label="Java"
+          value={String(javaInstallations.length)}
+          hint="Tespit edilen çalışma zamanı"
+          icon={Coffee}
+        />
+        <StatCard
+          label="Hesap"
+          value={account ? account.username : "Yok"}
+          hint={account ? (account.accountType === "offline" ? "Çevrimdışı mod" : "Microsoft") : "Giriş bekleniyor"}
+          icon={FolderPlus}
+        />
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-[1.6fr_1fr]">
+        <section className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">Sürümler</h2>
+            <button
+              type="button"
+              className="flex items-center gap-2 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:border-forge-500/40 hover:text-forge-300"
+            >
+              <FolderPlus className="size-3.5" />
+              Sürüm ekle
+            </button>
+          </div>
+
+          {instances.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-white/10 bg-white/[0.02] px-6 py-14 text-center">
+              <Boxes className="mx-auto size-8 text-slate-700" />
+              <p className="mt-3 text-sm font-medium text-slate-300">Henüz sürüm yok</p>
+              <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-slate-500">
+                Faz 1'de sürüm yöneticisi (Vanilla / Fabric / Forge) ve indirme motoru eklenecek. O zaman burada
+                kurulu profiller listelenecek.
+              </p>
+            </div>
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2">
+              {instances.map((instance) => (
+                <InstanceCard key={instance.id} instance={instance} />
+              ))}
+            </div>
+          )}
+        </section>
+
+        <aside className="space-y-4">
+          {account ? (
+            <section className="rounded-2xl border border-white/5 bg-white/[0.03] p-6">
+              <h2 className="text-base font-semibold">Oturum</h2>
+              <dl className="mt-4 space-y-3 text-xs">
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-slate-500">Kullanıcı</dt>
+                  <dd className="font-medium text-slate-200">{account.username}</dd>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-slate-500">Mod</dt>
+                  <dd className="font-medium text-slate-200">
+                    {account.accountType === "offline" ? "Çevrimdışı (crack)" : "Microsoft"}
+                  </dd>
+                </div>
+                <div className="flex items-start justify-between gap-3">
+                  <dt className="shrink-0 text-slate-500">UUID</dt>
+                  <dd className="text-right font-mono text-[11px] break-all text-slate-300">{account.uuid}</dd>
+                </div>
+              </dl>
+            </section>
+          ) : (
+            <OfflineLoginCard />
+          )}
+
+          <section className="rounded-2xl border border-white/5 bg-white/[0.03] p-6">
+            <h2 className="text-base font-semibold">Yol haritası</h2>
+            <ul className="mt-3 space-y-2 text-xs leading-relaxed text-slate-400">
+              <li>• Faz 1 — Sürüm yöneticisi + indirme motoru (SHA1)</li>
+              <li>• Faz 2 — Java tespiti + oyun başlatma</li>
+              <li>• Faz 3 — Modrinth entegrasyonu (mod/modpack)</li>
+              <li>• Faz 4 — Microsoft OAuth + cilt (skin) yönetimi</li>
+              <li>• Faz 5 — Otomatik güncelleme + paketleme</li>
+            </ul>
+          </section>
+        </aside>
+      </div>
+    </div>
+  );
+}

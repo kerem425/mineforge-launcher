@@ -1,0 +1,78 @@
+# MineForge Launcher — Proje Çalışma Kuralları
+
+Bu dosya, projede alınan tüm kararların ve çalışma disiplininin kalıcı kaynağıdır.
+Cline her görevde bu kurallara uymak zorundadır.
+
+---
+
+## 1) Teknoloji Yığını (Sabit)
+
+- **Masaüstü kabuk:** Tauri v2
+- **Backend:** Rust (dosya sistemi, indirme, SHA1 doğrulama, Java tespiti, süreç başlatma)
+- **Arayüz:** React + TypeScript + Vite
+- **Stil:** Tailwind CSS v4 (`@tailwindcss/vite` eklentisi)
+- **Durum yönetimi:** Zustand
+- **İkonlar:** Lucide Icons (`lucide-react`)
+
+> Bu yığına alternatif bir kütüphane/araç (Electron, Redux, Material UI, farklı build aracı vb.)
+> eklenmez. Zorunlu görülürse **önce kullanıcıya sorulur**, onay alınmadan değiştirilmez.
+
+---
+
+## 2) Performans Kuralı
+
+- Ağır dosya indirme (assets, libraries, Java runtime), **SHA1 kontrolü** ve tüm **sistem işlemleri
+  kesinlikle Rust tarafında** ve **async (`tokio`)** olarak yazılır.
+- Rust tarafında ana thread'i bloke eden `std::fs` / senkron I/O kullanılmaz;
+  `tokio::fs`, `tokio::process` veya `tokio::task::spawn_blocking` tercih edilir.
+- CPU-yoğun hash hesapları **chunk bazlı** ve `spawn_blocking` içinde yapılır (büyük JAR dosyalarında OOM yok).
+- İndirme ilerlemesi UI'a **Tauri event**'leriyle (`app.emit("download://progress", ...)`) taşınır.
+  UI yalnızca dinler (Zustand'a yazar), ağır iş yapmaz.
+- Arayüz tarafında ana thread'i bloke eden senkron ağır işlem yasaktır; animasyonlar ve
+  liste kaydırmaları 60 FPS akıcılıkta kalmalıdır.
+- Frontend'den Rust'a yapılan çağrılar (`invoke`) her zaman `await` edilir, UI'da "busy" state ile
+  birlikte kullanılır; kilitlenmiş arayüz kabul edilemez.
+
+---
+
+## 3) GitHub Disiplini
+
+- Her **tamamlanan alt görevden sonra** anlamlı, detaylı ve **Türkçe** commit atılır.
+- Format: **Conventional Commits** → `feat`, `fix`, `chore`, `docs`, `refactor`, `perf`, `test`, `style`.
+  - Kapsam (scope) kullanılır: `feat(downloader): sha1 doğrulamalı indirme motoru eklendi`
+  - Başlık kısa + gövdede "neden/nasıl" açıklaması (Türkçe).
+- Commit'ler **tek konu** odaklı ve küçük tutulur; derlenmeyen/bozuk kod commit edilmez.
+- Remote bağlıysa (`git remote -v` dolu ise) commit sonrası **`git push`** yapılır.
+  Remote yoksa push denenmez, kullanıcıya hatırlatılır.
+- `.gitignore` içinde aşağıdakiler **zorunlu** olarak bulunur:
+  `node_modules/`, `src-tauri/target/`, `instances/`, `runtimes/`
+  (ek olarak `dist/`, `src-tauri/gen/schemas/`, log dosyaları, `.env`).
+- `git add .` yerine mümkün olduğunca ilgili dosyalar eklenir.
+- Kullanıcı istemedikçe `push --force`, `--no-verify`, geçmişi yeniden yazma yapılmaz.
+
+---
+
+## 4) Raporlama Kuralı
+
+Her adım/görev tamamlandığında kullanıcıya **Türkçe** olarak şu **4 başlıklı** detaylı özet verilir:
+
+1. **Yapılan İşlemler** — oluşturulan/değiştirilen dosyalar ve teknik detaylar
+2. **Git & GitHub Durumu** — commit mesajı, branch adı, push durumu
+3. **Nasıl Test Edilir** — çalıştırma/test komutları
+4. **Bir Sonraki Adım Önerisi**
+
+---
+
+## 5) Kod Konvansiyonları
+
+- **Rust:** modül adları `snake_case`, Tauri komut adları `snake_case`; frontend'deki `invoke("...")`
+  string'i ile **birebir aynı** olur.
+- **Rust model → frontend tip:** tüm `serde` struct'ları `#[serde(rename_all = "camelCase")]` kullanır,
+  böylece TS tarafındaki `src/types/index.ts` ile alan adları birebir uyuşur.
+- **TypeScript:** bileşenler `PascalCase` (`InstanceCard.tsx`), store hook'ları `useXxxStore`,
+  paylaşılan tipler **tek kaynak** olarak `src/types/` altında tutulur.
+- **Hata yönetimi:** Rust hataları `AppError` (`thiserror`) tipinden döner ve `Serialize` edilir;
+  UI tarafında kullanıcıya dostu Türkçe mesaj gösterilir, ham panic/stacktrace gösterilmez.
+- **Yol (path) yönetimi:** tüm dosya yolları Rust'ta `PathBuf` ile kurulur, string birleştirme yapılmaz.
+- **Sırlar:** token/parola asla repoya yazılmaz; MS (Microsoft) token'ları ileride OS keyring'inde saklanır.
+- **Commit öncesi kontrol:** frontend için `npm run build`, Rust için `cargo check` çalıştırılır.

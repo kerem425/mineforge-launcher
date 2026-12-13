@@ -1,0 +1,238 @@
+//! SHA1 doğrulamalı, akış (stream) tabanlı indirme motoru.
+//!
+//! Kurallar (`.clinerules`):
+//! - Ağ ve disk I/O tamamen async (`tokio::fs`, `reqwest` stream).
+//! - Hash hesaplama **chunk bazlı** yapılır → büyük JAR dosyalarında OOM yok.
+//! - İlerleme UI'a `download://progress` event'i ile taşınır (throttle: ~120 ms).
+//! - İndirme `.part` dosyasına yazılır, doğrulanınca atomik olarak taşınır.
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use futures_util::StreamExt;
+use sha1::{Digest, Sha1};
+use tauri::{AppHandle, Emitter, State};
+use tokio::io::AsyncWriteExt;
+
+use crate::error::{AppError, AppResult};
+use crate::models::{DownloadProgress, DownloadResult, Sha1Check};
+use crate::AppState;
+
+const PROGRESS_EVENT: &str = "download://progress";
+const EMIT_INTERVAL: Duration = Duration::from_millis(120);
+/// Hash okuma parçası: 1 MiB (bellek dostu).
+const HASH_CHUNK: usize = 1024 * 1024;
+
+fn file_name_of(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_else(|| "bilinmeyen".to_string())
+}
+
+fn emit(app: &AppHandle, progress: DownloadProgress) {
+    // Event gönderimi başarısız olsa da indirme devam etmeli.
+    let _ = app.emit(PROGRESS_EVENT, progress);
+}
+
+fn build_progress(
+    task_id: &str,
+    file_name: &str,
+    downloaded: u64,
+    total: u64,
+    bytes_per_second: u64,
+    finished: bool,
+) -> DownloadProgress {
+    let percent = if total > 0 {
+        (downloaded as f64 / total as f64 * 100.0).clamp(0.0, 100.0)
+    } else if finished {
+        100.0
+    } else {
+        0.0
+    };
+
+    DownloadProgress {
+        task_id: task_id.to_string(),
+        file_name: file_name.to_string(),
+        downloaded_bytes: downloaded,
+        total_bytes: total,
+        bytes_per_second,
+        percent,
+        finished,
+    }
+}
+
+/// Dosyanın SHA1 özetini chunk bazlı hesaplar (CPU yoğun → `spawn_blocking`).
+async fn hash_file_sha1(path: &Path) -> AppResult<String> {
+    let path = path.to_path_buf();
+
+    let hash = tokio::task::spawn_blocking(move || -> std::io::Result<String> {
+        use std::io::Read;
+
+        let mut file = std::fs::File::open(&path)?;
+        let mut hasher = Sha1::new();
+        let mut buffer = vec![0u8; HASH_CHUNK];
+
+        loop {
+            let read = file.read(&mut buffer)?;
+            if read == 0 {
+                break;
+            }
+            hasher.update(&buffer[..read]);
+        }
+
+        Ok(hex::encode(hasher.finalize()))
+    })
+    .await
+    .map_err(|err| AppError::Other(format!("Hash görevi iptal edildi: {err}")))??;
+
+    Ok(hash)
+}
+
+/// Tek dosya indirir; `expected_sha1` verilirse doğrular.
+///
+/// Zaten indirilmiş ve SHA1'i tutan dosya **yeniden indirilmez** (cache).
+#[tauri::command]
+pub async fn downloader_download_file(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    url: String,
+    dest_path: String,
+    expected_sha1: Option<String>,
+    task_id: Option<String>,
+) -> AppResult<DownloadResult> {
+    let dest = PathBuf::from(&dest_path);
+    let file_name = file_name_of(&dest);
+    let task_id = task_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+
+    if let Some(parent) = dest.parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+
+    // --- Cache: dosya varsa ve hash tutuyorsa ağa hiç çıkmayız. ---
+    if let Some(expected) = expected_sha1.as_deref() {
+        if tokio::fs::try_exists(&dest).await.unwrap_or(false) {
+            if let Ok(actual) = hash_file_sha1(&dest).await {
+                if actual.eq_ignore_ascii_case(expected) {
+                    let bytes = tokio::fs::metadata(&dest).await?.len();
+                    emit(
+                        &app,
+                        build_progress(&task_id, &file_name, bytes, bytes, 0, true),
+                    );
+
+                    return Ok(DownloadResult {
+                        task_id,
+                        path: dest.to_string_lossy().to_string(),
+                        bytes,
+                        sha1: actual,
+                    });
+                }
+            }
+        }
+    }
+
+    // --- İndirme ---
+    let response = state.http.get(&url).send().await?;
+
+    if !response.status().is_success() {
+        return Err(AppError::Other(format!(
+            "İndirme başarısız (HTTP {}): {url}",
+            response.status()
+        )));
+    }
+
+    let total_bytes = response.content_length().unwrap_or(0);
+    let part_path = {
+        let mut os = dest.clone().into_os_string();
+        os.push(".part");
+        PathBuf::from(os)
+    };
+
+    let mut file = tokio::fs::File::create(&part_path).await?;
+    let mut stream = response.bytes_stream();
+    let mut hasher = Sha1::new();
+
+    let mut downloaded: u64 = 0;
+    let started = Instant::now();
+    let mut last_emit = Instant::now();
+
+    emit(
+        &app,
+        build_progress(&task_id, &file_name, 0, total_bytes, 0, false),
+    );
+
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk?;
+        file.write_all(&chunk).await?;
+        hasher.update(&chunk);
+        downloaded += chunk.len() as u64;
+
+        if last_emit.elapsed() >= EMIT_INTERVAL {
+            let elapsed = started.elapsed().as_secs_f64().max(0.001);
+            let speed = (downloaded as f64 / elapsed) as u64;
+            emit(
+                &app,
+                build_progress(&task_id, &file_name, downloaded, total_bytes, speed, false),
+            );
+            last_emit = Instant::now();
+        }
+    }
+
+    file.flush().await?;
+    drop(file);
+
+    let actual_sha1 = hex::encode(hasher.finalize());
+
+    // --- Doğrulama ---
+    if let Some(expected) = expected_sha1.as_deref() {
+        if !actual_sha1.eq_ignore_ascii_case(expected) {
+            let _ = tokio::fs::remove_file(&part_path).await;
+
+            return Err(AppError::Sha1Mismatch {
+                path: dest.to_string_lossy().to_string(),
+                expected: expected.to_string(),
+                actual: actual_sha1,
+            });
+        }
+    }
+
+    tokio::fs::rename(&part_path, &dest).await?;
+
+    emit(
+        &app,
+        build_progress(
+            &task_id,
+            &file_name,
+            downloaded,
+            downloaded.max(total_bytes),
+            0,
+            true,
+        ),
+    );
+
+    Ok(DownloadResult {
+        task_id,
+        path: dest.to_string_lossy().to_string(),
+        bytes: downloaded,
+        sha1: actual_sha1,
+    })
+}
+
+/// Var olan bir dosyanın SHA1'ini beklenen değerle karşılaştırır.
+#[tauri::command]
+pub async fn downloader_verify_sha1(path: String, expected: String) -> AppResult<Sha1Check> {
+    let file_path = PathBuf::from(&path);
+
+    if !tokio::fs::try_exists(&file_path).await.unwrap_or(false) {
+        return Err(AppError::NotFound(path));
+    }
+
+    let actual = hash_file_sha1(&file_path).await?;
+    let matches = actual.eq_ignore_ascii_case(&expected);
+
+    Ok(Sha1Check {
+        path,
+        expected,
+        actual,
+        matches,
+    })
+}

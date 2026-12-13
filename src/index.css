@@ -1,0 +1,98 @@
+@import "tailwindcss";
+
+/* ---------------------------------------------------------------------------
+   Tema tokenları (Tailwind v4 @theme)
+   --------------------------------------------------------------------------- */
+@theme {
+  --color-forge-50: #ecfdf5;
+  --color-forge-100: #d1fae5;
+  --color-forge-200: #a7f3d0;
+  --color-forge-300: #6ee7b7;
+  --color-forge-400: #34d399;
+  --color-forge-500: #10b981;
+  --color-forge-600: #059669;
+  --color-forge-700: #047857;
+  --color-forge-800: #065f46;
+  --color-forge-900: #064e3b;
+
+  --color-surface-900: #0b1120;
+  --color-surface-800: #111a2e;
+  --color-surface-700: #17223b;
+
+  --font-sans: "Inter", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, monospace;
+}
+
+/* ---------------------------------------------------------------------------
+   Temel stiller
+   --------------------------------------------------------------------------- */
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background:
+    radial-gradient(1100px 600px at 15% -10%, rgba(16, 185, 129, 0.14), transparent 60%),
+    radial-gradient(900px 500px at 100% 0%, rgba(56, 189, 248, 0.1), transparent 55%),
+    #070b16;
+  color: #e2e8f0;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow: hidden;
+}
+
+::selection {
+  background-color: rgba(16, 185, 129, 0.35);
+  color: #ecfdf5;
+}
+
+/* İnce, koyu scrollbar */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #1e293b transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: #1e293b;
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: #334155;
+}
+
+/* Tauri sürükleme bölgesi yardımcısı */
+[data-tauri-drag-region] {
+  -webkit-app-region: drag;
+}
+
+/* Basit giriş animasyonu */
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-up {
+  animation: fade-up 0.35s ease-out both;
+}
