@@ -9,11 +9,17 @@ pub mod error;
 pub mod launch_plan;
 pub mod models;
 
-use commands::{auth, downloader, java, launcher, modrinth, versions};
+use std::collections::HashMap;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
 
-/// Uygulama durumu: paylaşılan HTTP istemcisi ve aktif indirme sayacı.
+use commands::{auth, downloader, installer, instances, java, launcher, modrinth, versions};
+
+/// Uygulama durumu: paylaşılan HTTP istemcisi + aktif kurulum iptal bayrakları.
 pub struct AppState {
     pub http: reqwest::Client,
+    /// `task_id` → iptal bayrağı (`installer::installer_cancel_install`).
+    pub installs: Mutex<HashMap<String, Arc<AtomicBool>>>,
 }
 
 impl AppState {
@@ -24,7 +30,10 @@ impl AppState {
             .build()
             .expect("HTTP istemcisi oluşturulamadı");
 
-        Self { http }
+        Self {
+            http,
+            installs: Mutex::new(HashMap::new()),
+        }
     }
 }
 
@@ -44,12 +53,22 @@ pub fn run() {
             java::java_detect_installations,
             // launcher
             launcher::launcher_build_command,
+            launcher::launcher_launch_instance,
             // modrinth
             modrinth::modrinth_search_mods,
             // versions
             versions::versions_fetch_manifest,
             versions::versions_fetch_detail,
             versions::versions_build_launch_plan,
+            // installer
+            installer::installer_install_version,
+            installer::installer_cancel_install,
+            // instances
+            instances::instances_list,
+            instances::instances_create,
+            instances::instances_delete,
+            instances::instances_update_settings,
+            instances::instances_sub_dirs,
         ])
         .run(tauri::generate_context!())
         .expect("MineForge başlatılırken hata oluştu");

@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  CheckCircle2,
   Coffee,
   Database,
+  DownloadCloud,
   LoaderCircle,
   Package,
   RefreshCw,
@@ -66,6 +68,7 @@ const isDesktopRuntime = (): boolean =>
 export default function VersionPickerModal({ open, onClose }: VersionPickerModalProps) {
   const [query, setQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<TypeFilterId>("release");
+  const [profileName, setProfileName] = useState("");
 
   const versionManifest = useLauncherStore((state) => state.versionManifest);
   const isLoadingManifest = useLauncherStore((state) => state.isLoadingManifest);
@@ -77,6 +80,12 @@ export default function VersionPickerModal({ open, onClose }: VersionPickerModal
   const loadVersionDetail = useLauncherStore((state) => state.loadVersionDetail);
   const clearVersionDetail = useLauncherStore((state) => state.clearVersionDetail);
 
+  const installProgress = useLauncherStore((state) => state.installProgress);
+  const isInstalling = useLauncherStore((state) => state.isInstalling);
+  const installVersion = useLauncherStore((state) => state.installVersion);
+  const cancelInstall = useLauncherStore((state) => state.cancelInstall);
+  const clearInstallProgress = useLauncherStore((state) => state.clearInstallProgress);
+
   // Modal ilk açıldığında manifest yoksa getir (TTL içindeyse önbellekten döner).
   useEffect(() => {
     if (open && !versionManifest && !isLoadingManifest) {
@@ -86,6 +95,8 @@ export default function VersionPickerModal({ open, onClose }: VersionPickerModal
 
   const handleClose = () => {
     clearVersionDetail();
+    clearInstallProgress();
+    setProfileName("");
     onClose();
   };
 
@@ -95,14 +106,18 @@ export default function VersionPickerModal({ open, onClose }: VersionPickerModal
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        // Kurulum sürerken kazara kapanmayı engelle.
+        if (isInstalling) return;
         clearVersionDetail();
+        clearInstallProgress();
+        setProfileName("");
         onClose();
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [open, onClose, clearVersionDetail]);
+  }, [open, onClose, clearVersionDetail, clearInstallProgress, isInstalling]);
 
   const filteredVersions = useMemo(() => {
     if (!versionManifest) return [];
@@ -335,9 +350,99 @@ export default function VersionPickerModal({ open, onClose }: VersionPickerModal
 
                 <p className="rounded-lg border border-dashed border-white/10 px-3 py-2.5 text-[11px] leading-relaxed text-slate-500">
                   Sürüm detayı <code className="text-slate-400">app_cache_dir/versions/</code> altına
-                  SHA1 doğrulanarak kaydedildi. Kütüphane/asset indirme ve instance oluşturma bir
-                  sonraki adımda eklenecek.
+                  SHA1 doğrulanarak kaydedildi.
                 </p>
+
+                {/* Kurulum */}
+                <div className="space-y-2.5 border-t border-white/5 pt-4">
+                  <label
+                    htmlFor="profile-name"
+                    className="block text-[11px] font-medium text-slate-400"
+                  >
+                    Profil adı
+                  </label>
+                  <input
+                    id="profile-name"
+                    value={profileName}
+                    onChange={(event) => setProfileName(event.target.value)}
+                    placeholder={versionDetail.id}
+                    maxLength={48}
+                    disabled={isInstalling}
+                    spellCheck={false}
+                    className="w-full rounded-lg border border-white/10 bg-slate-950/60 px-3 py-2 text-xs text-slate-100 outline-none transition-colors placeholder:text-slate-600 focus:border-forge-500/60 focus:ring-2 focus:ring-forge-500/20 disabled:opacity-50"
+                  />
+
+                  {installProgress ? (
+                    <div className="space-y-1.5 rounded-lg border border-white/5 bg-slate-950/40 p-3">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="flex items-center gap-1.5 text-slate-300">
+                          {installProgress.finished ? (
+                            <CheckCircle2 className="size-3.5 text-forge-400" />
+                          ) : (
+                            <LoaderCircle className="size-3.5 animate-spin text-forge-400" />
+                          )}
+                          {installProgress.message}
+                        </span>
+                        <span className="font-mono text-slate-400">
+                          {installProgress.percent.toFixed(1)}%
+                        </span>
+                      </div>
+
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                        <div
+                          className="h-full rounded-full bg-forge-500 transition-[width] duration-200"
+                          style={{ width: `${installProgress.percent}%` }}
+                        />
+                      </div>
+
+                      <p className="truncate font-mono text-[10px] text-slate-600">
+                        {installProgress.completedFiles}/{installProgress.totalFiles} dosya ·{" "}
+                        {formatBytes(installProgress.downloadedBytes)} /{" "}
+                        {formatBytes(installProgress.totalBytes)}
+                        {installProgress.fileName ? ` · ${installProgress.fileName}` : ""}
+                      </p>
+                    </div>
+                  ) : null}
+
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void installVersion(versionDetail.id, profileName || versionDetail.id)
+                      }
+                      disabled={isInstalling}
+                      className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-forge-500 px-4 py-2.5 text-xs font-semibold text-slate-950 transition-colors hover:bg-forge-400 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
+                    >
+                      {isInstalling ? (
+                        <>
+                          <LoaderCircle className="size-4 animate-spin" />
+                          Kuruluyor...
+                        </>
+                      ) : (
+                        <>
+                          <DownloadCloud className="size-4" />
+                          Bu sürümü kur
+                        </>
+                      )}
+                    </button>
+
+                    {isInstalling ? (
+                      <button
+                        type="button"
+                        onClick={() => void cancelInstall()}
+                        className="rounded-lg border border-red-500/30 px-3 py-2.5 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/10"
+                      >
+                        İptal
+                      </button>
+                    ) : null}
+                  </div>
+
+                  <p className="text-[10px] leading-relaxed text-slate-600">
+                    Kütüphaneler, client jar, asset'ler ve natives SHA1 doğrulanarak indirilir; profil
+                    klasörü (<code className="text-slate-500">mods</code>,{" "}
+                    <code className="text-slate-500">saves</code>...) otomatik hazırlanır.
+                  </p>
+                </div>
               </div>
             ) : (
               <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">

@@ -1,10 +1,14 @@
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   Account,
+  InstallProgress,
+  InstallResult,
   Instance,
   JavaInstallation,
   LauncherPage,
+  LaunchResult,
   ModrinthSearchResponse,
   VersionDetail,
   VersionManifestResponse,
@@ -56,6 +60,26 @@ interface LauncherState {
 
   /* Instance listesi */
   instances: Instance[];
+  isLoadingInstances: boolean;
+  refreshInstances: () => Promise<void>;
+  createInstance: (name: string, mcVersion: string) => Promise<Instance | null>;
+  deleteInstance: (instanceId: string) => Promise<void>;
+
+  /* Kurulum */
+  installProgress: InstallProgress | null;
+  isInstalling: boolean;
+  installTaskId: string | null;
+  installVersion: (versionId: string, profileName?: string) => Promise<void>;
+  cancelInstall: () => Promise<void>;
+  clearInstallProgress: () => void;
+
+  /* Oyun başlatma */
+  launchingInstanceId: string | null;
+  launchInstance: (instanceId: string) => Promise<LaunchResult | null>;
+
+  /* Event dinleyicileri */
+  attachListeners: () => Promise<void>;
+  detachListeners: () => void;
 
   /* Ayarlar */
   memoryMb: number;
@@ -74,6 +98,12 @@ const toErrorMessage = (err: unknown): string => {
   if (err instanceof Error) return err.message;
   return "Beklenmeyen bir hata oluştu.";
 };
+
+/**
+ * `install://progress` dinleyicisi tek sefer kurulur (HMR'de çoğalmasın diye
+ * modül seviyesinde tutulur).
+ */
+let installUnlisten: UnlistenFn | null = null;
 
 export const useLauncherStore = create<LauncherState>((set, get) => ({
   /* ------------------------------ Navigasyon ----------------------------- */
@@ -238,15 +268,175 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
   setMemoryMb: (memoryMb) => set({ memoryMb }),
 
   /* ----------------------------- Instance'lar ---------------------------- */
-  // Faz 1'de Rust tarafındaki instance tarayıcısından doldurulacak.
-  instances: [] as Instance[],
+  instances: [],
+  isLoadingInstances: false,
+
+  refreshInstances: async () => {
+    if (!isTauriRuntime()) return;
+
+    set({ isLoadingInstances: true });
+
+    try {
+      const instances = await invoke<Instance[]>("instances_list");
+      set({ instances, isLoadingInstances: false });
+    } catch (err) {
+      set({ error: toErrorMessage(err), isLoadingInstances: false });
+    }
+  },
+
+  createInstance: async (name, mcVersion) => {
+    if (!isTauriRuntime()) {
+      set({ error: DEFAULT_ERROR });
+      return null;
+    }
+
+    try {
+      const instance = await invoke<Instance>("instances_create", {
+        args: { name, mcVersion },
+      });
+      await get().refreshInstances();
+      return instance;
+    } catch (err) {
+      set({ error: toErrorMessage(err) });
+      return null;
+    }
+  },
+
+  deleteInstance: async (instanceId) => {
+    if (!isTauriRuntime()) return;
+
+    try {
+      await invoke("instances_delete", { instanceId });
+      await get().refreshInstances();
+    } catch (err) {
+      set({ error: toErrorMessage(err) });
+    }
+  },
+
+  /* -------------------------------- Kurulum ------------------------------ */
+  installProgress: null,
+  isInstalling: false,
+  installTaskId: null,
+
+  installVersion: async (versionId, profileName) => {
+    if (!isTauriRuntime()) {
+      set({ error: DEFAULT_ERROR });
+      return;
+    }
+
+    set({ isInstalling: true, error: null, installProgress: null });
+
+    try {
+      // 1) Profil oluştur (ad verilmezse sürüm kimliği kullanılır).
+      const instance = await get().createInstance(profileName?.trim() || versionId, versionId);
+
+      if (!instance) {
+        // `createInstance` zaten hatayı yazdı.
+        set({ isInstalling: false });
+        return;
+      }
+
+      // 2) Rust tarafı görev kimliğiyle aynı formül (iptal için gerekli).
+      const taskId = `install-${instance.id}-${versionId}`;
+      set({ installTaskId: taskId });
+
+      // 3) SHA1 doğrulamalı paralel kurulum.
+      const result = await invoke<InstallResult>("installer_install_version", {
+        versionId,
+        instanceId: instance.id,
+      });
+
+      set({ isInstalling: false, installTaskId: null });
+
+      // Son durumu koru (kullanıcı özeti görsün).
+      set((state) => ({
+        installProgress: state.installProgress
+          ? {
+              ...state.installProgress,
+              finished: true,
+              percent: 100,
+              message: `${result.downloadedFiles} dosya indirildi, ${result.cachedFiles} önbellekten geldi, ${result.extractedNatives} native çıkarıldı.`,
+            }
+          : null,
+      }));
+
+      await get().refreshInstances();
+    } catch (err) {
+      set({
+        error: toErrorMessage(err),
+        isInstalling: false,
+        installTaskId: null,
+      });
+    }
+  },
+
+  cancelInstall: async () => {
+    const taskId = get().installTaskId;
+
+    if (!taskId || !isTauriRuntime()) return;
+
+    try {
+      await invoke("installer_cancel_install", { taskId });
+    } catch (err) {
+      set({ error: toErrorMessage(err) });
+    }
+  },
+
+  clearInstallProgress: () => set({ installProgress: null }),
+
+  /* ----------------------------- Oyun başlatma --------------------------- */
+  launchingInstanceId: null,
+
+  launchInstance: async (instanceId) => {
+    if (!isTauriRuntime()) {
+      set({ error: DEFAULT_ERROR });
+      return null;
+    }
+
+    set({ launchingInstanceId: instanceId, error: null });
+
+    try {
+      const result = await invoke<LaunchResult>("launcher_launch_instance", {
+        instanceId,
+      });
+      set({ launchingInstanceId: null });
+      await get().refreshInstances();
+      return result;
+    } catch (err) {
+      set({ error: toErrorMessage(err), launchingInstanceId: null });
+      return null;
+    }
+  },
+
+  /* --------------------------- Event dinleyicileri ----------------------- */
+  attachListeners: async () => {
+    if (!isTauriRuntime() || installUnlisten) return;
+
+    installUnlisten = await listen<InstallProgress>("install://progress", (event) => {
+      const progress = event.payload;
+
+      // Yalnızca bu oturumda başlatılan kurulumun ilerlemesini göster.
+      const activeTaskId = useLauncherStore.getState().installTaskId;
+
+      if (activeTaskId && progress.taskId !== activeTaskId) return;
+
+      useLauncherStore.setState({ installProgress: progress });
+    });
+  },
+
+  detachListeners: () => {
+    installUnlisten?.();
+    installUnlisten = null;
+  },
 
   /* ----------------------------- Genel durum ----------------------------- */
   error: null,
   clearError: () => set({ error: null }),
 
-  /* İlk açılışta kayıtlı hesabı geri yükle */
+  /* İlk açılışta kayıtlı hesabı geri yükle, event dinleyicilerini kur */
   bootstrap: async () => {
+    await get().attachListeners();
     await get().restoreAccount();
+    await get().refreshInstances();
   },
 }));

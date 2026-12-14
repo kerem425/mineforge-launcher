@@ -225,7 +225,13 @@ fn detail_cache_path(app: &AppHandle, version_id: &str) -> AppResult<PathBuf> {
 }
 
 /// Önbellekteki sürüm detayını okur (ağa çıkmaz).
-async fn read_cached_detail(app: &AppHandle, version_id: &str) -> AppResult<VersionDetail> {
+///
+/// Dosya yoksa veya bozuksa `None` döner; çağıran taraf `versions_fetch_detail`
+/// ile indirmeyi tetikleyebilir.
+pub(crate) async fn read_cached_detail(
+    app: &AppHandle,
+    version_id: &str,
+) -> AppResult<Option<VersionDetail>> {
     if !is_safe_version_id(version_id) {
         return Err(AppError::Manifest(format!(
             "Geçersiz sürüm kimliği: {version_id}"
@@ -233,17 +239,12 @@ async fn read_cached_detail(app: &AppHandle, version_id: &str) -> AppResult<Vers
     }
 
     let path = detail_cache_path(app, version_id)?;
-    let bytes = tokio::fs::read(&path).await.map_err(|_| {
-        AppError::NotFound(format!(
-            "Sürüm detayı önbellekte yok: {version_id}. Önce `versions_fetch_detail` çağırın."
-        ))
-    })?;
 
-    serde_json::from_slice::<VersionDetail>(&bytes).map_err(|parse_error| {
-        AppError::Manifest(format!(
-            "Sürüm detayı okunamadı ({version_id}): {parse_error}"
-        ))
-    })
+    let Ok(bytes) = tokio::fs::read(&path).await else {
+        return Ok(None);
+    };
+
+    Ok(serde_json::from_slice::<VersionDetail>(&bytes).ok())
 }
 
 /// Sürüm detayını (`version.json`) indirir ve ayrıştırır.
@@ -340,7 +341,14 @@ pub async fn versions_build_launch_plan(
     app: AppHandle,
     args: BuildLaunchPlanArgs,
 ) -> AppResult<LaunchPlan> {
-    let detail = read_cached_detail(&app, &args.version_id).await?;
+    let detail = read_cached_detail(&app, &args.version_id)
+        .await?
+        .ok_or_else(|| {
+            AppError::NotFound(format!(
+                "Sürüm detayı önbellekte yok: {}. Önce `versions_fetch_detail` çağırın.",
+                args.version_id
+            ))
+        })?;
 
     let mut paths = LaunchPaths::new(
         &args.libraries_dir,

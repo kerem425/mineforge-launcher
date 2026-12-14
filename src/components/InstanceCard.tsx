@@ -1,4 +1,4 @@
-import { Clock3, Play, Trash2 } from "lucide-react";
+import { Clock3, LoaderCircle, Play, Trash2 } from "lucide-react";
 import type { Instance } from "@/types";
 
 const LOADER_LABELS: Record<Instance["loader"], string> = {
@@ -34,9 +34,17 @@ const formatDate = (value: string | null): string => {
 
 interface InstanceCardProps {
   instance: Instance;
+  isLaunching?: boolean;
+  onLaunch: (instanceId: string) => void;
+  onDelete: (instanceId: string) => void;
 }
 
-export default function InstanceCard({ instance }: InstanceCardProps) {
+export default function InstanceCard({
+  instance,
+  isLaunching = false,
+  onLaunch,
+  onDelete,
+}: InstanceCardProps) {
   return (
     <article className="group relative overflow-hidden rounded-2xl border border-white/5 bg-white/[0.03] p-5 transition-colors hover:border-forge-500/30 hover:bg-white/[0.05]">
       <div className="flex items-start justify-between gap-3">
@@ -62,18 +70,29 @@ export default function InstanceCard({ instance }: InstanceCardProps) {
       <div className="mt-4 flex items-center gap-2">
         <button
           type="button"
-          disabled
-          title="Oyun başlatma Faz 2'de eklenecek"
+          onClick={() => onLaunch(instance.id)}
+          disabled={isLaunching}
+          title={`${instance.name} profilini başlat`}
           className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-forge-500/90 px-3 py-2 text-sm font-semibold text-slate-950 transition-colors hover:bg-forge-400 disabled:cursor-not-allowed disabled:bg-slate-700/80 disabled:text-slate-400"
         >
-          <Play className="size-4" />
-          Oyna
+          {isLaunching ? (
+            <>
+              <LoaderCircle className="size-4 animate-spin" />
+              Başlatılıyor...
+            </>
+          ) : (
+            <>
+              <Play className="size-4" />
+              Oyna
+            </>
+          )}
         </button>
         <button
           type="button"
-          disabled
-          title="Instance silme Faz 1'de eklenecek"
-          className="rounded-lg border border-white/10 p-2 text-slate-500 transition-colors hover:border-red-500/30 hover:text-red-400 disabled:cursor-not-allowed"
+          onClick={() => onDelete(instance.id)}
+          disabled={isLaunching}
+          title="Profili ve dosyalarını sil"
+          className="rounded-lg border border-white/10 p-2 text-slate-500 transition-colors hover:border-red-500/30 hover:text-red-400 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Trash2 className="size-4" />
         </button>

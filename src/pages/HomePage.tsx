@@ -33,6 +33,9 @@ export default function HomePage() {
   const instances = useLauncherStore((state) => state.instances);
   const memoryMb = useLauncherStore((state) => state.memoryMb);
   const javaInstallations = useLauncherStore((state) => state.javaInstallations);
+  const launchingInstanceId = useLauncherStore((state) => state.launchingInstanceId);
+  const launchInstance = useLauncherStore((state) => state.launchInstance);
+  const deleteInstance = useLauncherStore((state) => state.deleteInstance);
 
   return (
     <div className="animate-fade-up space-y-8">
@@ -88,14 +91,20 @@ export default function HomePage() {
               <Boxes className="mx-auto size-8 text-slate-700" />
               <p className="mt-3 text-sm font-medium text-slate-300">Henüz sürüm yok</p>
               <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-slate-500">
-                Faz 1'de sürüm yöneticisi (Vanilla / Fabric / Forge) ve indirme motoru eklenecek. O zaman burada
-                kurulu profiller listelenecek.
+                "Sürüm ekle" ile Mojang sürüm listesini açın; seçtiğiniz sürüm için profil oluşturulup
+                kütüphaneler, asset'ler ve natives SHA1 doğrulanarak indirilir.
               </p>
             </div>
           ) : (
             <div className="grid gap-4 sm:grid-cols-2">
               {instances.map((instance) => (
-                <InstanceCard key={instance.id} instance={instance} />
+                <InstanceCard
+                  key={instance.id}
+                  instance={instance}
+                  isLaunching={launchingInstanceId === instance.id}
+                  onLaunch={(instanceId) => void launchInstance(instanceId)}
+                  onDelete={(instanceId) => void deleteInstance(instanceId)}
+                />
               ))}
             </div>
           )}

@@ -2,6 +2,10 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Profil içinde hazırlanan izole alt klasörler.
+pub const INSTANCE_SUB_DIRS: [&str; 5] =
+    ["mods", "resourcepacks", "shaderpacks", "config", "saves"];
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum LoaderKind {
@@ -46,6 +50,29 @@ impl Instance {
             game_dir: String::new(),
             created_at: chrono::Utc::now().to_rfc3339(),
             last_played_at: None,
+        }
+    }
+}
+
+/// `instances.json` dosyasının kök yapısı (ileride göç için sürüm alanı).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstanceStore {
+    #[serde(default = "default_schema_version")]
+    pub schema_version: u32,
+    #[serde(default)]
+    pub instances: Vec<Instance>,
+}
+
+fn default_schema_version() -> u32 {
+    1
+}
+
+impl Default for InstanceStore {
+    fn default() -> Self {
+        Self {
+            schema_version: default_schema_version(),
+            instances: Vec::new(),
         }
     }
 }

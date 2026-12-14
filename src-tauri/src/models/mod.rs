@@ -5,6 +5,7 @@
 
 pub mod account;
 pub mod download;
+pub mod install;
 pub mod instance;
 pub mod java;
 pub mod launch;
@@ -14,7 +15,8 @@ pub mod version_detail;
 
 pub use account::{Account, AccountType};
 pub use download::{DownloadProgress, DownloadResult, Sha1Check};
-pub use instance::{Instance, LoaderKind};
+pub use install::{InstallProgress, InstallResult, InstallStage};
+pub use instance::{Instance, InstanceStore, LoaderKind, INSTANCE_SUB_DIRS};
 pub use java::JavaInstallation;
 pub use launch::{LaunchRequest, LaunchResult};
 pub use modrinth::{ModrinthProject, ModrinthSearchResponse};

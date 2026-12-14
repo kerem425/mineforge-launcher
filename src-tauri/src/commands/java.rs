@@ -252,6 +252,11 @@ async fn probe_java(path: &Path) -> Option<JavaInstallation> {
 /// Sistemdeki tüm Java kurulumlarını (sürüme göre azalan) döndürür.
 #[tauri::command]
 pub async fn java_detect_installations() -> AppResult<Vec<JavaInstallation>> {
+    Ok(detect_installations().await)
+}
+
+/// Komut dışından da kullanılabilen tarama (oyun başlatma Java seçimi için).
+pub async fn detect_installations() -> Vec<JavaInstallation> {
     let candidates = collect_candidates().await;
 
     let mut seen: HashSet<String> = HashSet::new();
@@ -282,5 +287,5 @@ pub async fn java_detect_installations() -> AppResult<Vec<JavaInstallation>> {
     });
     installations.dedup_by(|a, b| a.version_major == b.version_major && a.path == b.path);
 
-    Ok(installations)
+    installations
 }

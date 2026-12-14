@@ -85,17 +85,19 @@ pub async fn auth_logout(app: AppHandle) -> AppResult<()> {
 /// Uygulama açılışında kayıtlı hesabı döndürür (yoksa `None`).
 #[tauri::command]
 pub async fn auth_get_saved_account(app: AppHandle) -> AppResult<Option<Account>> {
-    let path = account_file(&app)?;
+    Ok(read_saved_account(&app).await)
+}
+
+/// Komut dışından da kullanılabilen hesap okuma (oyun başlatma akışı için).
+pub async fn read_saved_account(app: &AppHandle) -> Option<Account> {
+    let path = account_file(app).ok()?;
 
     if !tokio::fs::try_exists(&path).await.unwrap_or(false) {
-        return Ok(None);
+        return None;
     }
 
-    let bytes = tokio::fs::read(&path).await?;
+    let bytes = tokio::fs::read(&path).await.ok()?;
 
-    match serde_json::from_slice::<Account>(&bytes) {
-        Ok(account) => Ok(Some(account)),
-        // Bozuk dosya uygulamayı kilitlemesin: sessizce yok say.
-        Err(_) => Ok(None),
-    }
+    // Bozuk dosya uygulamayı kilitlemesin: sessizce yok say.
+    serde_json::from_slice::<Account>(&bytes).ok()
 }

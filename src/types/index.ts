@@ -232,6 +232,47 @@ export interface VersionDetail {
   inheritsFrom: string | null;
 }
 
+/* -------------------------------- Kurulum -------------------------------- */
+
+/** Kurulum aşaması. */
+export type InstallStage =
+  | "preparing"
+  | "libraries"
+  | "client"
+  | "assets"
+  | "natives"
+  | "finished";
+
+/** `install://progress` event yükü. */
+export interface InstallProgress {
+  taskId: string;
+  versionId: string;
+  stage: InstallStage;
+  fileName: string;
+  completedFiles: number;
+  totalFiles: number;
+  downloadedBytes: number;
+  totalBytes: number;
+  percent: number;
+  finished: boolean;
+  message: string;
+}
+
+/** `installer_install_version` sonucu. */
+export interface InstallResult {
+  taskId: string;
+  versionId: string;
+  instanceId: string | null;
+  downloadedFiles: number;
+  cachedFiles: number;
+  downloadedBytes: number;
+  clientJar: string;
+  librariesDir: string;
+  assetsDir: string;
+  nativesDir: string;
+  extractedNatives: number;
+}
+
 /* -------------------------------- Başlatma ------------------------------- */
 
 export interface LaunchRequest {

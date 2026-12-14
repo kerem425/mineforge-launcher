@@ -105,18 +105,21 @@ minecraft launcher/
         ├── commands/
         │   ├── auth.rs          # Offline login, logout, kayıtlı hesap
         │   ├── downloader.rs    # SHA1 doğrulamalı akış indirme + event
+        │   ├── installer.rs     # Paralel kurulum kuyruğu, asset ağacı,
+        │   │                    #   natives çıkarma, install://progress
+        │   ├── instances.rs     # Profil CRUD + instances.json
         │   ├── java.rs          # Java tespiti (JAVA_HOME, PATH, runtime)
-        │   ├── launcher.rs      # JVM komut satırı kurulumu + süreç başlatma
+        │   ├── launcher.rs      # JVM komut satırı + süreç + profil başlatma
         │   ├── modrinth.rs      # Modrinth mod arama
-        │   └── versions.rs      # Manifest + version.json indirme/önbellek,
-        │                        #   başlatma planı komutu
+        │   └── versions.rs      # Manifest + version.json indirme/önbellek
         ├── launch_plan.rs       # Kural motoru (evaluate_rules) + classpath/
         │                        #   JVM/oyun argüman üretimi → LaunchRequest
         └── models/
             ├── account.rs       # Account, AccountType, offline UUID
-            ├── instance.rs      # Instance, LoaderKind
-            ├── java.rs          # JavaInstallation, required_major()
             ├── download.rs      # DownloadProgress/Result, Sha1Check
+            ├── install.rs       # InstallStage/Progress/Result
+            ├── instance.rs      # Instance, InstanceStore, izole alt klasörler
+            ├── java.rs          # JavaInstallation, required_major()
             ├── launch.rs        # LaunchRequest, LaunchResult
             ├── modrinth.rs      # ModrinthProject, SearchResponse
             ├── version.rs       # Manifest: VersionType, VersionSummary
@@ -143,12 +146,21 @@ Rust parametreleri `snake_case`, JS tarafı `camelCase` gönderir (Tauri otomati
 | `versions_fetch_manifest` | `forceRefresh?` | `VersionManifestResponse` |
 | `versions_fetch_detail` | `versionId`, `forceRefresh?` | `VersionDetail` |
 | `versions_build_launch_plan` | `args: { versionId, librariesDir, nativesDir, assetsDir, gameDir, clientJar? }` | `LaunchPlan` |
+| `installer_install_version` | `versionId`, `instanceId?` | `InstallResult` |
+| `installer_cancel_install` | `taskId` | `()` |
+| `instances_list` | — | `Instance[]` |
+| `instances_create` | `args: { name, mcVersion, memoryMb?, javaPath? }` | `Instance` |
+| `instances_delete` | `instanceId` | `()` |
+| `instances_update_settings` | `instanceId`, `memoryMb?`, `javaPath?` | `Instance` |
+| `instances_sub_dirs` | — | `string[]` |
+| `launcher_launch_instance` | `instanceId` | `LaunchResult` |
 
 ### Event'ler
 
 | Event | Yük | Dinleyen |
 | --- | --- | --- |
-| `download://progress` | `DownloadProgress` | `useLauncherStore` (ilerleme çubukları) |
+| `download://progress` | `DownloadProgress` | `useLauncherStore` (tek dosya ilerlemesi) |
+| `install://progress` | `InstallProgress` | `useLauncherStore` (toplu kurulum ilerlemesi) |
 
 ### Hata sözleşmesi
 
@@ -176,6 +188,11 @@ UI bunu `ErrorBanner` bileşeninde gösterir; ham panic/stacktrace asla gösteri
 - [x] Kural motoru (`evaluate_rules`): os/arch/features allow-deny + Windows/Linux/macOS birim testleri
 - [x] Classpath + JVM/oyun argüman üretimi (`LaunchPlan`) ve `LaunchRequest` dönüşümü
 - [x] "Sürüm ekle" modalı: manifest listesi, sürüm arama, tür filtresi, detay paneli
+- [x] Paralel kurulum motoru (8 eşzamanlı, 3 deneme, `AtomicBool` iptal, `install://progress`)
+- [x] Asset ağacı `assets/objects/<ilk2>/<sha1>` + `assets/indexes/<id>.json`
+- [x] Natives çıkarma (`extract.exclude` kuralları, yol geçişi koruması)
+- [x] Profil CRUD (`instances.json`) + izole `mods/resourcepacks/shaderpacks/config/saves`
+- [x] Profilden oyun başlatma (`launcher_launch_instance`): plan + Java seçimi + süreç
 - [ ] Toplu indirme kuyruğu (paralel, iptal edilebilir, yeniden denemeli)
 - [ ] Asset index + `objects/` hash ağacı kurulumu
 - [ ] Instance oluşturma/silme + `instances.json` kalıcılığı

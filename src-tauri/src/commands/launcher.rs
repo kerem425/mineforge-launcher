@@ -47,6 +47,11 @@ fn mask_command(java: &Path, args: &[String]) -> String {
 /// Başlatma isteğinden JVM + oyun argümanlarını üretir ve süreci başlatır.
 #[tauri::command]
 pub async fn launcher_build_command(request: LaunchRequest) -> AppResult<LaunchResult> {
+    spawn_request(&request).await
+}
+
+/// Süreci başlatır (komut ve iç akış aynı fonksiyonu kullanır).
+pub async fn spawn_request(request: &LaunchRequest) -> AppResult<LaunchResult> {
     let java_path = PathBuf::from(&request.java_path);
 
     if !tokio::fs::try_exists(&java_path).await.unwrap_or(false) {
@@ -152,4 +157,143 @@ pub async fn launcher_build_command(request: LaunchRequest) -> AppResult<LaunchR
         command: mask_command(&java_path, &args),
         started_at: chrono::Utc::now().to_rfc3339(),
     })
+}
+
+/* ------------------------ Profilden oyun başlatma ------------------------- */
+
+/// Profil için uygun Java yürütülebilir dosyasını seçer.
+///
+/// Öncelik: profilde tanımlı yol → gereken ana sürüme en yakın (>=) kurulum →
+/// sistemdeki en yüksek sürüm. Hiçbiri yoksa Türkçe hata.
+async fn resolve_java(
+    instance_java_path: Option<&str>,
+    required_major: Option<u32>,
+) -> AppResult<String> {
+    if let Some(path) = instance_java_path {
+        if tokio::fs::try_exists(path).await.unwrap_or(false) {
+            return Ok(path.to_string());
+        }
+    }
+
+    let installations = crate::commands::java::detect_installations().await;
+
+    if installations.is_empty() {
+        return Err(AppError::Config(
+            "Sistemde Java bulunamadı. Ayarlar sayfasından Java kurun veya profilde yol tanımlayın."
+                .to_string(),
+        ));
+    }
+
+    let required = required_major.unwrap_or(8);
+
+    // Gereken sürümü karşılayanlar arasından en küçüğü (fazla yeni JVM istemiyoruz).
+    let best = installations
+        .iter()
+        .filter(|java| java.version_major >= required)
+        .min_by_key(|java| java.version_major)
+        .or_else(|| installations.first())
+        .expect("liste boş değil");
+
+    Ok(best.path.clone())
+}
+
+/// Profili kurulu sürümüyle birlikte başlatır.
+///
+/// Akış: profil → sürüm detayı (önbellek) → `LaunchPlan` → Java seçimi →
+/// `LaunchRequest` → süreç. Başarılıysa `lastPlayedAt` güncellenir.
+///
+/// Frontend: `invoke("launcher_launch_instance", { instanceId })`
+#[tauri::command]
+pub async fn launcher_launch_instance(
+    app: tauri::AppHandle,
+    instance_id: String,
+) -> AppResult<LaunchResult> {
+    use crate::commands::installer::{install_root, instance_dir};
+    use crate::commands::instances::{load_instances, touch_last_played};
+    use crate::launch_plan::{
+        build_launch_plan, LaunchIdentity, LaunchPaths, LaunchRequestParams, RuleContext,
+    };
+
+    let store = load_instances(&app).await?;
+
+    let instance = store
+        .instances
+        .iter()
+        .find(|instance| instance.id == instance_id)
+        .cloned()
+        .ok_or_else(|| AppError::NotFound(format!("Profil bulunamadı: {instance_id}")))?;
+
+    let detail = crate::commands::versions::read_cached_detail(&app, &instance.mc_version)
+        .await?
+        .ok_or_else(|| {
+            AppError::NotFound(format!(
+                "Sürüm detayı önbellekte yok: {}. Önce sürümü kurun.",
+                instance.mc_version
+            ))
+        })?;
+
+    let root = install_root(&app)?;
+    let libraries_dir = root.join("libraries");
+    let assets_dir = root.join("assets");
+    let version_dir = root.join("versions").join(&instance.mc_version);
+    let client_jar = version_dir.join(format!("{}.jar", instance.mc_version));
+
+    if !tokio::fs::try_exists(&client_jar).await.unwrap_or(false) {
+        return Err(AppError::NotFound(format!(
+            "Client jar bulunamadı: {}. Önce sürümü kurun.",
+            client_jar.display()
+        )));
+    }
+
+    let game_dir = instance_dir(&app, &instance.id)?;
+    let natives_dir = game_dir.join("natives");
+
+    let paths = LaunchPaths::new(&libraries_dir, &natives_dir, &assets_dir, &game_dir)
+        .with_client_jar(&client_jar);
+
+    let plan = build_launch_plan(
+        &detail,
+        &RuleContext::current(),
+        &paths,
+        &LaunchIdentity::default(),
+    )?;
+
+    let java_path = resolve_java(instance.java_path.as_deref(), plan.java_major_version).await?;
+
+    let account = crate::commands::auth::read_saved_account(&app)
+        .await
+        .ok_or_else(|| {
+            AppError::Config(
+                "Giriş yapılmamış. Kütüphane sayfasından çevrimdışı giriş yapın.".to_string(),
+            )
+        })?;
+
+    let identity = LaunchIdentity {
+        username: account.username.clone(),
+        uuid: account.uuid.replace('-', ""),
+        access_token: account
+            .access_token
+            .clone()
+            .unwrap_or_else(|| "0".to_string()),
+        user_type: match account.account_type {
+            crate::models::AccountType::Offline => "legacy".to_string(),
+            crate::models::AccountType::Microsoft => "msa".to_string(),
+        },
+        client_id: String::new(),
+        xuid: String::new(),
+    };
+
+    let request = plan.to_launch_request(&LaunchRequestParams {
+        java_path,
+        instance_dir: game_dir.to_string_lossy().to_string(),
+        game_dir: game_dir.to_string_lossy().to_string(),
+        memory_mb: instance.memory_mb,
+        identity,
+    });
+
+    let result = spawn_request(&request).await?;
+
+    let _ = touch_last_played(&app, &instance.id).await;
+
+    Ok(result)
 }

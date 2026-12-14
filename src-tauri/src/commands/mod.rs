@@ -5,6 +5,8 @@
 
 pub mod auth;
 pub mod downloader;
+pub mod installer;
+pub mod instances;
 pub mod java;
 pub mod launcher;
 pub mod modrinth;

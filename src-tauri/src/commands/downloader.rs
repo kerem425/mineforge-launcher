@@ -102,6 +102,45 @@ pub async fn download_file_verified(
     expected_sha1: Option<&str>,
     task_id: &str,
 ) -> AppResult<DownloadResult> {
+    download_internal(app, http, url, dest, expected_sha1, task_id, true).await
+}
+
+/// İlerleme event'i **göndermeyen** indirme.
+///
+/// Binlerce asset dosyası indiren kurulum kuyruğu bunu kullanır: UI'a yalnızca
+/// toplu `install://progress` yayınlanır, `download://progress` spam'i olmaz.
+pub async fn download_file_verified_quiet(
+    app: &AppHandle,
+    http: &reqwest::Client,
+    url: &str,
+    dest: &Path,
+    expected_sha1: Option<&str>,
+) -> AppResult<DownloadResult> {
+    let task_id = format!("quiet-{}", uuid::Uuid::new_v4());
+    download_internal(app, http, url, dest, expected_sha1, &task_id, false).await
+}
+
+/// Dosya diskte mi ve SHA1'i beklenenle aynı mı? (önbellek kontrolü)
+pub async fn file_sha1_matches(path: &Path, expected: &str) -> bool {
+    if !tokio::fs::try_exists(path).await.unwrap_or(false) {
+        return false;
+    }
+
+    match hash_file_sha1(path).await {
+        Ok(actual) => actual.eq_ignore_ascii_case(expected),
+        Err(_) => false,
+    }
+}
+
+async fn download_internal(
+    app: &AppHandle,
+    http: &reqwest::Client,
+    url: &str,
+    dest: &Path,
+    expected_sha1: Option<&str>,
+    task_id: &str,
+    emit_progress: bool,
+) -> AppResult<DownloadResult> {
     let file_name = file_name_of(dest);
 
     if let Some(parent) = dest.parent() {
@@ -114,10 +153,12 @@ pub async fn download_file_verified(
             if let Ok(actual) = hash_file_sha1(dest).await {
                 if actual.eq_ignore_ascii_case(expected) {
                     let bytes = tokio::fs::metadata(dest).await?.len();
-                    emit(
-                        app,
-                        build_progress(task_id, &file_name, bytes, bytes, 0, true),
-                    );
+                    if emit_progress {
+                        emit(
+                            app,
+                            build_progress(task_id, &file_name, bytes, bytes, 0, true),
+                        );
+                    }
 
                     return Ok(DownloadResult {
                         task_id: task_id.to_string(),
@@ -155,10 +196,12 @@ pub async fn download_file_verified(
     let started = Instant::now();
     let mut last_emit = Instant::now();
 
-    emit(
-        app,
-        build_progress(task_id, &file_name, 0, total_bytes, 0, false),
-    );
+    if emit_progress {
+        emit(
+            app,
+            build_progress(task_id, &file_name, 0, total_bytes, 0, false),
+        );
+    }
 
     while let Some(chunk) = stream.next().await {
         let chunk = chunk?;
@@ -166,7 +209,7 @@ pub async fn download_file_verified(
         hasher.update(&chunk);
         downloaded += chunk.len() as u64;
 
-        if last_emit.elapsed() >= EMIT_INTERVAL {
+        if emit_progress && last_emit.elapsed() >= EMIT_INTERVAL {
             let elapsed = started.elapsed().as_secs_f64().max(0.001);
             let speed = (downloaded as f64 / elapsed) as u64;
             emit(
@@ -197,17 +240,19 @@ pub async fn download_file_verified(
 
     tokio::fs::rename(&part_path, dest).await?;
 
-    emit(
-        app,
-        build_progress(
-            task_id,
-            &file_name,
-            downloaded,
-            downloaded.max(total_bytes),
-            0,
-            true,
-        ),
-    );
+    if emit_progress {
+        emit(
+            app,
+            build_progress(
+                task_id,
+                &file_name,
+                downloaded,
+                downloaded.max(total_bytes),
+                0,
+                true,
+            ),
+        );
+    }
 
     Ok(DownloadResult {
         task_id: task_id.to_string(),
