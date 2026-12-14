@@ -137,6 +137,101 @@ export interface VersionManifestResponse {
   cacheAgeSeconds: number | null;
 }
 
+/* ------------------------------ Sürüm detayı ----------------------------- */
+
+/** Kuralın sonucu. */
+export type RuleAction = "allow" | "disallow";
+
+/** Kuralın işletim sistemi koşulu. */
+export interface OsRule {
+  name: string | null;
+  arch: string | null;
+  version: string | null;
+}
+
+/** `version.json` içindeki tek bir kural. */
+export interface VersionRule {
+  action: RuleAction;
+  os: OsRule | null;
+  features: Record<string, boolean> | null;
+}
+
+/** Tek bir dosya indirme bilgisi. */
+export interface VersionDownloadInfo {
+  path: string | null;
+  sha1: string;
+  size: number;
+  url: string;
+}
+
+/** Kütüphanenin indirme girdileri. */
+export interface VersionLibraryDownloads {
+  artifact: VersionDownloadInfo | null;
+  classifiers: Record<string, VersionDownloadInfo> | null;
+}
+
+/** Sürümün bağımlı olduğu kütüphane. */
+export interface VersionLibrary {
+  name: string;
+  downloads: VersionLibraryDownloads;
+  natives: Record<string, string> | null;
+  rules: VersionRule[];
+  extract: { exclude: string[] } | null;
+}
+
+/** Asset (ses/dil/doku) endeksi. */
+export interface AssetIndexRef {
+  id: string;
+  sha1: string;
+  size: number;
+  totalSize: number;
+  url: string;
+}
+
+/** Sürümün gerektirdiği Java çalışma zamanı. */
+export interface JavaVersionRef {
+  component: string;
+  majorVersion: number;
+}
+
+/** Argüman değeri: tek metin veya metin dizisi. */
+export type VersionArgumentValue = string | string[];
+
+/** Kurallı argüman. */
+export interface ConditionalArgument {
+  rules: VersionRule[];
+  value: VersionArgumentValue;
+}
+
+/** Argüman girdisi: düz metin ya da kurallı nesne. */
+export type VersionArgumentEntry = string | ConditionalArgument;
+
+/** JVM ve oyun argümanları. */
+export interface VersionArguments {
+  game: VersionArgumentEntry[];
+  jvm: VersionArgumentEntry[];
+}
+
+/** `versions_fetch_detail` yanıtı (Mojang `version.json`). */
+export interface VersionDetail {
+  id: string;
+  versionType: VersionType | null;
+  mainClass: string;
+  assets: string | null;
+  assetIndex: AssetIndexRef | null;
+  javaVersion: JavaVersionRef | null;
+  downloads: {
+    client: VersionDownloadInfo | null;
+    server: VersionDownloadInfo | null;
+    clientMappings: VersionDownloadInfo | null;
+    serverMappings: VersionDownloadInfo | null;
+  };
+  libraries: VersionLibrary[];
+  arguments: VersionArguments | null;
+  minecraftArguments: string | null;
+  inheritsFrom: string | null;
+}
+
 /* -------------------------------- Başlatma ------------------------------- */
 
 export interface LaunchRequest {

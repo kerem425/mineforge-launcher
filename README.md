@@ -107,14 +107,20 @@ minecraft launcher/
         │   ├── downloader.rs    # SHA1 doğrulamalı akış indirme + event
         │   ├── java.rs          # Java tespiti (JAVA_HOME, PATH, runtime)
         │   ├── launcher.rs      # JVM komut satırı kurulumu + süreç başlatma
-        │   └── modrinth.rs      # Modrinth mod arama
+        │   ├── modrinth.rs      # Modrinth mod arama
+        │   └── versions.rs      # Manifest + version.json indirme/önbellek,
+        │                        #   başlatma planı komutu
+        ├── launch_plan.rs       # Kural motoru (evaluate_rules) + classpath/
+        │                        #   JVM/oyun argüman üretimi → LaunchRequest
         └── models/
             ├── account.rs       # Account, AccountType, offline UUID
             ├── instance.rs      # Instance, LoaderKind
             ├── java.rs          # JavaInstallation, required_major()
             ├── download.rs      # DownloadProgress/Result, Sha1Check
             ├── launch.rs        # LaunchRequest, LaunchResult
-            └── modrinth.rs      # ModrinthProject, SearchResponse
+            ├── modrinth.rs      # ModrinthProject, SearchResponse
+            ├── version.rs       # Manifest: VersionType, VersionSummary
+            └── version_detail.rs# version.json: Library, Rule, Arguments...
 ```
 
 ---
@@ -135,6 +141,8 @@ Rust parametreleri `snake_case`, JS tarafı `camelCase` gönderir (Tauri otomati
 | `launcher_build_command` | `request: LaunchRequest` | `LaunchResult` |
 | `modrinth_search_mods` | `query`, `limit?`, `offset?`, `loaders?` | `ModrinthSearchResponse` |
 | `versions_fetch_manifest` | `forceRefresh?` | `VersionManifestResponse` |
+| `versions_fetch_detail` | `versionId`, `forceRefresh?` | `VersionDetail` |
+| `versions_build_launch_plan` | `args: { versionId, librariesDir, nativesDir, assetsDir, gameDir, clientJar? }` | `LaunchPlan` |
 
 ### Event'ler
 
@@ -164,7 +172,10 @@ UI bunu `ErrorBanner` bileşeninde gösterir; ham panic/stacktrace asla gösteri
 
 ### 🚧 Faz 1 — Sürüm Yöneticisi & İndirme Motoru
 - [x] Mojang versiyon manifesti (`version_manifest_v2.json`) çekme + önbellek (TTL 1 saat, `force_refresh`, çevrimdışı bayat önbellek)
-- [ ] `version.json` çözümleyici (kütüphane kuralları, natives, argument'lar)
+- [x] `version.json` çözümleyici (kütüphane kuralları, natives, argument'lar) — `app_cache_dir/versions/<id>.json`, SHA1 doğrulamalı
+- [x] Kural motoru (`evaluate_rules`): os/arch/features allow-deny + Windows/Linux/macOS birim testleri
+- [x] Classpath + JVM/oyun argüman üretimi (`LaunchPlan`) ve `LaunchRequest` dönüşümü
+- [x] "Sürüm ekle" modalı: manifest listesi, sürüm arama, tür filtresi, detay paneli
 - [ ] Toplu indirme kuyruğu (paralel, iptal edilebilir, yeniden denemeli)
 - [ ] Asset index + `objects/` hash ağacı kurulumu
 - [ ] Instance oluşturma/silme + `instances.json` kalıcılığı

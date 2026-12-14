@@ -9,10 +9,14 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use serde::Deserialize;
 use tauri::{AppHandle, Manager, State};
 
+use crate::commands::downloader;
 use crate::error::{AppError, AppResult};
+use crate::launch_plan::{build_launch_plan, LaunchIdentity, LaunchPaths, LaunchPlan, RuleContext};
 use crate::models::version::{ManifestSource, RawManifest, VersionManifestResponse};
+use crate::models::VersionDetail;
 use crate::AppState;
 
 /// Mojang resmi sürüm manifesti (piston-meta).
@@ -96,50 +100,51 @@ async fn fetch_network(http: &reqwest::Client) -> AppResult<Vec<u8>> {
     Ok(response.bytes().await?.to_vec())
 }
 
-/// Önbellekten üretilen yanıt.
-fn cache_response(cached: CachedManifest) -> VersionManifestResponse {
-    VersionManifestResponse {
-        latest: cached.manifest.latest,
-        versions: cached.manifest.versions,
-        source: ManifestSource::Cache,
-        cache_age_seconds: Some(cached.age_seconds),
+/// Manifest yükleme sonucu: veri + kaynak bilgisi.
+struct ManifestSnapshot {
+    manifest: RawManifest,
+    source: ManifestSource,
+    cache_age_seconds: Option<u64>,
+}
+
+impl ManifestSnapshot {
+    /// Önbellekten gelen anlık görüntü (yaş bilgisiyle).
+    fn from_cache(cached: CachedManifest) -> Self {
+        Self {
+            manifest: cached.manifest,
+            source: ManifestSource::Cache,
+            cache_age_seconds: Some(cached.age_seconds),
+        }
     }
 }
 
-/// Mojang sürüm manifestini döndürür.
+/// Manifesti önbellek/ağ akışıyla yükler.
 ///
-/// Akış:
-/// 1. `force_refresh` false ve önbellek TTL içindeyse → ağa çıkmadan önbellek döner.
-/// 2. Aksi halde ağdan çekilir, ayrıştırılır ve önbellek tazelenir.
-/// 3. Ağ veya ayrıştırma hata verirse (çevrimdışı) süresi geçmiş önbellek bile
-///    döndürülür; hiç önbellek yoksa Türkçe `AppError` fırlatılır.
-///
-/// Frontend: `invoke("versions_fetch_manifest", { forceRefresh })`
-#[tauri::command]
-pub async fn versions_fetch_manifest(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    force_refresh: Option<bool>,
-) -> AppResult<VersionManifestResponse> {
-    let force_refresh = force_refresh.unwrap_or(false);
-    let cache_path = cache_file_path(&app)?;
+/// `versions_fetch_manifest` ve `versions_fetch_detail` **aynı** akışı kullanır:
+/// 1. `force_refresh` false ve önbellek TTL içindeyse → ağa çıkmadan önbellek.
+/// 2. Aksi halde ağdan çekilir, ayrıştırılır, önbellek tazelenir.
+/// 3. Ağ/ayrıştırma hatasında bayat önbellek; hiç önbellek yoksa Türkçe hata.
+async fn load_manifest(
+    app: &AppHandle,
+    http: &reqwest::Client,
+    force_refresh: bool,
+) -> AppResult<ManifestSnapshot> {
+    let cache_path = cache_file_path(app)?;
 
-    // 1) Taze önbellek var mı? (force_refresh yoksa ağa hiç çıkma)
     if !force_refresh {
         if let Some(cached) = read_cache(&cache_path).await {
             if cached.age_seconds <= CACHE_TTL.as_secs() {
-                return Ok(cache_response(cached));
+                return Ok(ManifestSnapshot::from_cache(cached));
             }
         }
     }
 
-    // 2) Ağdan çekmeyi dene.
-    let bytes = match fetch_network(&state.http).await {
+    let bytes = match fetch_network(http).await {
         Ok(bytes) => bytes,
         Err(network_error) => {
             // Çevrimdışı senaryo: bayat önbellek, ağ hatasından iyidir.
             if let Some(cached) = read_cache(&cache_path).await {
-                return Ok(cache_response(cached));
+                return Ok(ManifestSnapshot::from_cache(cached));
             }
 
             return Err(AppError::Manifest(format!(
@@ -149,12 +154,12 @@ pub async fn versions_fetch_manifest(
         }
     };
 
-    // 3) Ayrıştır — bozuk yanıt asla önbelleğe yazılmaz.
+    // Bozuk yanıt asla önbelleğe yazılmaz.
     let manifest = match serde_json::from_slice::<RawManifest>(&bytes) {
         Ok(manifest) => manifest,
         Err(parse_error) => {
             if let Some(cached) = read_cache(&cache_path).await {
-                return Ok(cache_response(cached));
+                return Ok(ManifestSnapshot::from_cache(cached));
             }
 
             return Err(AppError::Manifest(format!(
@@ -163,15 +168,197 @@ pub async fn versions_fetch_manifest(
         }
     };
 
-    // 4) Önbelleği tazele. Yazma başarısız olsa da ağdan gelen veri döner.
+    // Önbelleği tazele. Yazma başarısız olsa da ağdan gelen veri döner.
     let _ = write_cache(&cache_path, &bytes).await;
 
-    Ok(VersionManifestResponse {
-        latest: manifest.latest,
-        versions: manifest.versions,
+    Ok(ManifestSnapshot {
+        manifest,
         source: ManifestSource::Network,
         cache_age_seconds: None,
     })
+}
+
+/// Mojang sürüm manifestini döndürür.
+///
+/// Frontend: `invoke("versions_fetch_manifest", { forceRefresh })`
+#[tauri::command]
+pub async fn versions_fetch_manifest(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    force_refresh: Option<bool>,
+) -> AppResult<VersionManifestResponse> {
+    let snapshot = load_manifest(&app, &state.http, force_refresh.unwrap_or(false)).await?;
+
+    Ok(VersionManifestResponse {
+        latest: snapshot.manifest.latest,
+        versions: snapshot.manifest.versions,
+        source: snapshot.source,
+        cache_age_seconds: snapshot.cache_age_seconds,
+    })
+}
+
+/* --------------------------- Sürüm detayı (version.json) ----------------- */
+
+/// Sürüm kimliği güvenli mi? (yol geçişi / dosya adı enjeksiyonu koruması)
+fn is_safe_version_id(version_id: &str) -> bool {
+    !version_id.is_empty()
+        && version_id.len() <= 64
+        && !version_id.contains("..")
+        && version_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '+'))
+}
+
+/// `<app_cache_dir>/versions` dizini.
+fn versions_dir(app: &AppHandle) -> AppResult<PathBuf> {
+    let dir = app
+        .path()
+        .app_cache_dir()
+        .map_err(|err| AppError::Config(format!("Önbellek dizini bulunamadı: {err}")))?;
+
+    Ok(dir.join("versions"))
+}
+
+/// `<app_cache_dir>/versions/<id>.json`
+fn detail_cache_path(app: &AppHandle, version_id: &str) -> AppResult<PathBuf> {
+    Ok(versions_dir(app)?.join(format!("{version_id}.json")))
+}
+
+/// Önbellekteki sürüm detayını okur (ağa çıkmaz).
+async fn read_cached_detail(app: &AppHandle, version_id: &str) -> AppResult<VersionDetail> {
+    if !is_safe_version_id(version_id) {
+        return Err(AppError::Manifest(format!(
+            "Geçersiz sürüm kimliği: {version_id}"
+        )));
+    }
+
+    let path = detail_cache_path(app, version_id)?;
+    let bytes = tokio::fs::read(&path).await.map_err(|_| {
+        AppError::NotFound(format!(
+            "Sürüm detayı önbellekte yok: {version_id}. Önce `versions_fetch_detail` çağırın."
+        ))
+    })?;
+
+    serde_json::from_slice::<VersionDetail>(&bytes).map_err(|parse_error| {
+        AppError::Manifest(format!(
+            "Sürüm detayı okunamadı ({version_id}): {parse_error}"
+        ))
+    })
+}
+
+/// Sürüm detayını (`version.json`) indirir ve ayrıştırır.
+///
+/// Akış:
+/// 1. Önbellekte geçerli JSON varsa ve `force_refresh` false ise doğrudan döner.
+/// 2. Manifestten sürümün `url` + `sha1` bilgisi alınır.
+/// 3. **SHA1 doğrulamalı** indirme altyapısı (`download_file_verified`) kullanılır.
+/// 4. JSON ayrıştırılır ve frontend'e camelCase alanlarla döner.
+///
+/// Frontend: `invoke("versions_fetch_detail", { versionId, forceRefresh })`
+#[tauri::command]
+pub async fn versions_fetch_detail(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    version_id: String,
+    force_refresh: Option<bool>,
+) -> AppResult<VersionDetail> {
+    let force_refresh = force_refresh.unwrap_or(false);
+
+    if !is_safe_version_id(&version_id) {
+        return Err(AppError::Manifest(format!(
+            "Geçersiz sürüm kimliği: {version_id}"
+        )));
+    }
+
+    let detail_path = detail_cache_path(&app, &version_id)?;
+
+    if force_refresh {
+        // Doğrulamalı indirme, hash tutuyorsa ağa çıkmaz; zorlamak için silinir.
+        let _ = tokio::fs::remove_file(&detail_path).await;
+    } else if let Ok(bytes) = tokio::fs::read(&detail_path).await {
+        match serde_json::from_slice::<VersionDetail>(&bytes) {
+            Ok(detail) => return Ok(detail),
+            // Bozuk önbellek: sil, ağdan yeniden çek.
+            Err(_) => {
+                let _ = tokio::fs::remove_file(&detail_path).await;
+            }
+        }
+    }
+
+    // Manifestten sürümün indirme bilgisini bul.
+    let snapshot = load_manifest(&app, &state.http, false).await?;
+    let summary = snapshot
+        .manifest
+        .versions
+        .into_iter()
+        .find(|version| version.id == version_id)
+        .ok_or_else(|| AppError::Manifest(format!("Sürüm manifestte bulunamadı: {version_id}")))?;
+
+    let task_id = format!("version-json-{version_id}");
+    let downloaded = downloader::download_file_verified(
+        &app,
+        &state.http,
+        &summary.url,
+        &detail_path,
+        summary.sha1.as_deref(),
+        &task_id,
+    )
+    .await?;
+
+    let bytes = tokio::fs::read(&downloaded.path).await?;
+
+    serde_json::from_slice::<VersionDetail>(&bytes).map_err(|parse_error| {
+        AppError::Manifest(format!(
+            "Sürüm detayı okunamadı ({version_id}): {parse_error}"
+        ))
+    })
+}
+
+/* ---------------------------- Başlatma planı ----------------------------- */
+
+/// `versions_build_launch_plan` parametreleri.
+///
+/// Frontend: `invoke("versions_build_launch_plan", { args: { ... } })`
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildLaunchPlanArgs {
+    pub version_id: String,
+    pub libraries_dir: String,
+    pub natives_dir: String,
+    pub assets_dir: String,
+    pub game_dir: String,
+    /// Client jar yolu (`versions/<id>/<id>.jar`); opsiyonel.
+    #[serde(default)]
+    pub client_jar: Option<String>,
+}
+
+/// Sürüm detayından classpath + JVM/oyun argümanlarını üretir.
+///
+/// Önbellekteki `version.json` kullanılır (önce `versions_fetch_detail`).
+#[tauri::command]
+pub async fn versions_build_launch_plan(
+    app: AppHandle,
+    args: BuildLaunchPlanArgs,
+) -> AppResult<LaunchPlan> {
+    let detail = read_cached_detail(&app, &args.version_id).await?;
+
+    let mut paths = LaunchPaths::new(
+        &args.libraries_dir,
+        &args.natives_dir,
+        &args.assets_dir,
+        &args.game_dir,
+    );
+
+    if let Some(client_jar) = args.client_jar.as_ref() {
+        paths = paths.with_client_jar(client_jar);
+    }
+
+    build_launch_plan(
+        &detail,
+        &RuleContext::current(),
+        &paths,
+        &LaunchIdentity::default(),
+    )
 }
 
 #[cfg(test)]
@@ -247,5 +434,66 @@ mod tests {
                 .any(|v| v.version_type.is_release()),
             "en az bir release sürümü olmalı"
         );
+    }
+
+    /// Canlı doğrulama: gerçek bir sürümün `version.json` dosyası modelimize
+    /// ve plan üretimine uyuyor mu?
+    /// `cargo test --lib -- --ignored --nocapture`
+    #[tokio::test]
+    #[ignore = "ağ erişimi gerektirir"]
+    async fn canli_surum_detayi_ayristiriliyor() {
+        let http = reqwest::Client::new();
+        let manifest_bytes = fetch_network(&http).await.expect("manifest indirilemedi");
+        let manifest: RawManifest =
+            serde_json::from_slice(&manifest_bytes).expect("manifest ayrıştırılamadı");
+
+        let latest = manifest
+            .versions
+            .iter()
+            .find(|version| version.version_type.is_release())
+            .expect("release sürümü bulunamadı");
+
+        let body = http
+            .get(&latest.url)
+            .timeout(REQUEST_TIMEOUT)
+            .send()
+            .await
+            .expect("sürüm detayı istenemedi")
+            .bytes()
+            .await
+            .expect("sürüm detayı okunamadı");
+
+        let detail: VersionDetail =
+            serde_json::from_slice(&body).expect("sürüm detayı ayrıştırılamadı");
+
+        assert_eq!(detail.id, latest.id);
+        assert!(!detail.main_class.is_empty(), "mainClass boş");
+        assert!(!detail.libraries.is_empty(), "kütüphane listesi boş");
+        assert!(detail.downloads.client.is_some(), "client jar bilgisi yok");
+        assert!(detail.required_java_major().unwrap_or(0) >= 8);
+
+        if let Some(arguments) = detail.arguments.as_ref() {
+            assert!(!arguments.game.is_empty(), "oyun argümanları boş");
+        }
+
+        // Plan üretimi gerçek veriyle de çalışmalı.
+        let paths = crate::launch_plan::LaunchPaths::new(
+            "/mc/libraries",
+            "/mc/natives",
+            "/mc/assets",
+            "/mc/game",
+        );
+
+        let plan = crate::launch_plan::build_launch_plan(
+            &detail,
+            &crate::launch_plan::RuleContext::current(),
+            &paths,
+            &crate::launch_plan::LaunchIdentity::default(),
+        )
+        .expect("plan üretilemedi");
+
+        assert!(!plan.classpath.is_empty(), "classpath boş");
+        assert!(!plan.jvm_args.is_empty(), "JVM argümanları boş");
+        assert!(!plan.game_args.is_empty(), "oyun argümanları boş");
     }
 }

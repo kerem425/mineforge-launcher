@@ -6,6 +6,7 @@
 
 pub mod commands;
 pub mod error;
+pub mod launch_plan;
 pub mod models;
 
 use commands::{auth, downloader, java, launcher, modrinth, versions};
@@ -47,6 +48,8 @@ pub fn run() {
             modrinth::modrinth_search_mods,
             // versions
             versions::versions_fetch_manifest,
+            versions::versions_fetch_detail,
+            versions::versions_build_launch_plan,
         ])
         .run(tauri::generate_context!())
         .expect("MineForge başlatılırken hata oluştu");

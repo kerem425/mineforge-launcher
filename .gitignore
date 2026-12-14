@@ -64,3 +64,4 @@ src-tauri/target/release/bundle/
 # Playwright / dogrulama ciktilari
 .playwright-mcp/
 mineforge-home.png
+*-check.png

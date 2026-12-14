@@ -6,6 +6,7 @@ import type {
   JavaInstallation,
   LauncherPage,
   ModrinthSearchResponse,
+  VersionDetail,
   VersionManifestResponse,
 } from "@/types";
 
@@ -45,6 +46,13 @@ interface LauncherState {
   versionManifest: VersionManifestResponse | null;
   isLoadingManifest: boolean;
   loadVersionManifest: (forceRefresh?: boolean) => Promise<void>;
+
+  /* Seçili sürüm detayı (version.json) */
+  selectedVersionId: string | null;
+  versionDetail: VersionDetail | null;
+  isLoadingDetail: boolean;
+  loadVersionDetail: (versionId: string, forceRefresh?: boolean) => Promise<void>;
+  clearVersionDetail: () => void;
 
   /* Instance listesi */
   instances: Instance[];
@@ -191,6 +199,39 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       set({ error: toErrorMessage(err), isLoadingManifest: false });
     }
   },
+
+  /* --------------------------- Sürüm detayı ------------------------------ */
+  selectedVersionId: null,
+  versionDetail: null,
+  isLoadingDetail: false,
+
+  loadVersionDetail: async (versionId, forceRefresh = false) => {
+    if (!isTauriRuntime()) {
+      set({ error: DEFAULT_ERROR });
+      return;
+    }
+
+    set({
+      isLoadingDetail: true,
+      selectedVersionId: versionId,
+      versionDetail: null,
+      error: null,
+    });
+
+    try {
+      // Rust: SHA1 doğrulamalı indirme + `app_cache_dir/versions/<id>.json` önbelleği.
+      const versionDetail = await invoke<VersionDetail>("versions_fetch_detail", {
+        versionId,
+        forceRefresh,
+      });
+      set({ versionDetail, isLoadingDetail: false });
+    } catch (err) {
+      set({ error: toErrorMessage(err), isLoadingDetail: false });
+    }
+  },
+
+  clearVersionDetail: () =>
+    set({ versionDetail: null, selectedVersionId: null, isLoadingDetail: false }),
 
   /* ------------------------------- Ayarlar ------------------------------- */
   memoryMb: 4096,

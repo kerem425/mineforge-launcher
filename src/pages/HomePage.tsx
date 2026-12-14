@@ -1,7 +1,9 @@
+import { useState } from "react";
 import { Boxes, Coffee, FolderPlus, MemoryStick } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import InstanceCard from "@/components/InstanceCard";
 import OfflineLoginCard from "@/components/OfflineLoginCard";
+import VersionPickerModal from "@/components/VersionPickerModal";
 import { useLauncherStore } from "@/store/useLauncherStore";
 
 interface StatCardProps {
@@ -25,6 +27,8 @@ function StatCard({ label, value, hint, icon: Icon }: StatCardProps) {
 }
 
 export default function HomePage() {
+  const [isPickerOpen, setIsPickerOpen] = useState(false);
+
   const account = useLauncherStore((state) => state.account);
   const instances = useLauncherStore((state) => state.instances);
   const memoryMb = useLauncherStore((state) => state.memoryMb);
@@ -71,6 +75,7 @@ export default function HomePage() {
             <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">Sürümler</h2>
             <button
               type="button"
+              onClick={() => setIsPickerOpen(true)}
               className="flex items-center gap-2 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:border-forge-500/40 hover:text-forge-300"
             >
               <FolderPlus className="size-3.5" />
@@ -133,6 +138,8 @@ export default function HomePage() {
           </section>
         </aside>
       </div>
+
+      <VersionPickerModal open={isPickerOpen} onClose={() => setIsPickerOpen(false)} />
     </div>
   );
 }
