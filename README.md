@@ -134,6 +134,7 @@ Rust parametreleri `snake_case`, JS tarafı `camelCase` gönderir (Tauri otomati
 | `java_detect_installations` | — | `JavaInstallation[]` |
 | `launcher_build_command` | `request: LaunchRequest` | `LaunchResult` |
 | `modrinth_search_mods` | `query`, `limit?`, `offset?`, `loaders?` | `ModrinthSearchResponse` |
+| `versions_fetch_manifest` | `forceRefresh?` | `VersionManifestResponse` |
 
 ### Event'ler
 
@@ -162,7 +163,7 @@ UI bunu `ErrorBanner` bileşeninde gösterir; ham panic/stacktrace asla gösteri
 - [x] Sidebar + 3 sayfa (Kütüphane, Modlar, Ayarlar) arayüz iskeleti
 
 ### 🚧 Faz 1 — Sürüm Yöneticisi & İndirme Motoru
-- [ ] Mojang versiyon manifesti (`version_manifest_v2.json`) çekme + önbellek
+- [x] Mojang versiyon manifesti (`version_manifest_v2.json`) çekme + önbellek (TTL 1 saat, `force_refresh`, çevrimdışı bayat önbellek)
 - [ ] `version.json` çözümleyici (kütüphane kuralları, natives, argument'lar)
 - [ ] Toplu indirme kuyruğu (paralel, iptal edilebilir, yeniden denemeli)
 - [ ] Asset index + `objects/` hash ağacı kurulumu

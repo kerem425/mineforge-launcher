@@ -8,3 +8,4 @@ pub mod downloader;
 pub mod java;
 pub mod launcher;
 pub mod modrinth;
+pub mod versions;

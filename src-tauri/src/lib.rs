@@ -8,7 +8,7 @@ pub mod commands;
 pub mod error;
 pub mod models;
 
-use commands::{auth, downloader, java, launcher, modrinth};
+use commands::{auth, downloader, java, launcher, modrinth, versions};
 
 /// Uygulama durumu: paylaşılan HTTP istemcisi ve aktif indirme sayacı.
 pub struct AppState {
@@ -45,6 +45,8 @@ pub fn run() {
             launcher::launcher_build_command,
             // modrinth
             modrinth::modrinth_search_mods,
+            // versions
+            versions::versions_fetch_manifest,
         ])
         .run(tauri::generate_context!())
         .expect("MineForge başlatılırken hata oluştu");

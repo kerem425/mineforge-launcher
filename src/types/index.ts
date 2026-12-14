@@ -100,6 +100,43 @@ export interface ModrinthSearchResponse {
   totalHits: number;
 }
 
+/* --------------------------- Mojang sürüm manifesti ----------------------- */
+
+/**
+ * Mojang yayın türleri (`type` alanı).
+ * Bilinmeyen yeni türler için serbest metne açıktır (Rust: `VersionType::Other`).
+ */
+export type VersionType = "release" | "snapshot" | "old_beta" | "old_alpha" | (string & {});
+
+/** Manifestin `latest` alanı: son kararlı ve son snapshot sürüm kimlikleri. */
+export interface LatestVersions {
+  release: string;
+  snapshot: string;
+}
+
+/** Manifestteki tek bir sürüm özeti (`url` → sürümün `version.json` adresi). */
+export interface VersionSummary {
+  id: string;
+  versionType: VersionType;
+  url: string;
+  time: string;
+  releaseTime: string;
+  sha1: string | null;
+  complianceLevel: number | null;
+}
+
+/** Manifest verisinin kaynağı. */
+export type ManifestSource = "network" | "cache";
+
+/** `versions_fetch_manifest` komutunun yanıtı. */
+export interface VersionManifestResponse {
+  latest: LatestVersions;
+  versions: VersionSummary[];
+  source: ManifestSource;
+  /** Önbellekten geldiyse dosyanın yaşı (saniye), ağdan geldiyse `null`. */
+  cacheAgeSeconds: number | null;
+}
+
 /* -------------------------------- Başlatma ------------------------------- */
 
 export interface LaunchRequest {

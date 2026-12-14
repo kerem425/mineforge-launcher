@@ -9,6 +9,7 @@ pub mod instance;
 pub mod java;
 pub mod launch;
 pub mod modrinth;
+pub mod version;
 
 pub use account::{Account, AccountType};
 pub use download::{DownloadProgress, DownloadResult, Sha1Check};
@@ -16,3 +17,6 @@ pub use instance::{Instance, LoaderKind};
 pub use java::JavaInstallation;
 pub use launch::{LaunchRequest, LaunchResult};
 pub use modrinth::{ModrinthProject, ModrinthSearchResponse};
+pub use version::{
+    LatestVersions, ManifestSource, VersionManifestResponse, VersionSummary, VersionType,
+};

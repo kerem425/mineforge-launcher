@@ -6,6 +6,7 @@ import type {
   JavaInstallation,
   LauncherPage,
   ModrinthSearchResponse,
+  VersionManifestResponse,
 } from "@/types";
 
 /**
@@ -39,6 +40,11 @@ interface LauncherState {
   modrinthResults: ModrinthSearchResponse | null;
   isSearchingMods: boolean;
   searchMods: (query: string) => Promise<void>;
+
+  /* Mojang sürüm manifesti */
+  versionManifest: VersionManifestResponse | null;
+  isLoadingManifest: boolean;
+  loadVersionManifest: (forceRefresh?: boolean) => Promise<void>;
 
   /* Instance listesi */
   instances: Instance[];
@@ -159,6 +165,30 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       set({ modrinthResults, isSearchingMods: false });
     } catch (err) {
       set({ error: toErrorMessage(err), isSearchingMods: false });
+    }
+  },
+
+  /* --------------------------- Sürüm manifesti --------------------------- */
+  versionManifest: null,
+  isLoadingManifest: false,
+
+  loadVersionManifest: async (forceRefresh = false) => {
+    if (!isTauriRuntime()) {
+      set({ error: DEFAULT_ERROR });
+      return;
+    }
+
+    set({ isLoadingManifest: true, error: null });
+
+    try {
+      // Rust tarafı: TTL (1 saat) içindeyse önbellekten, aksi halde ağdan döner.
+      const versionManifest = await invoke<VersionManifestResponse>(
+        "versions_fetch_manifest",
+        { forceRefresh },
+      );
+      set({ versionManifest, isLoadingManifest: false });
+    } catch (err) {
+      set({ error: toErrorMessage(err), isLoadingManifest: false });
     }
   },
 
