@@ -27,6 +27,10 @@ dirs = "6"
 futures-util = "0.3"
 # Natives jar'larını çıkarmak için (deflate yeterli, ek codec yok)
 zip = { version = "2", default-features = false, features = ["deflate"] }
+# Adoptium JRE arşivi: .tar.gz (Linux/macOS) + SHA-256 doğrulama
+flate2 = "1"
+tar = "0.4"
+sha2 = "0.11"
 
 [dependencies.tokio]
 version = "1"

@@ -164,8 +164,12 @@ pub async fn spawn_request(request: &LaunchRequest) -> AppResult<LaunchResult> {
 /// Profil için uygun Java yürütülebilir dosyasını seçer.
 ///
 /// Öncelik: profilde tanımlı yol → gereken ana sürüme en yakın (>=) kurulum →
-/// sistemdeki en yüksek sürüm. Hiçbiri yoksa Türkçe hata.
+/// sistemdeki en yüksek sürüm. Uygun Java **hiç yoksa** kullanıcıyı hatayla
+/// bırakmak yerine Adoptium'dan otomatik JRE indirir (`java::install_runtime`)
+/// ve onun yolunu döndürür.
 async fn resolve_java(
+    app: &tauri::AppHandle,
+    http: &reqwest::Client,
     instance_java_path: Option<&str>,
     required_major: Option<u32>,
 ) -> AppResult<String> {
@@ -175,26 +179,22 @@ async fn resolve_java(
         }
     }
 
-    let installations = crate::commands::java::detect_installations().await;
-
-    if installations.is_empty() {
-        return Err(AppError::Config(
-            "Sistemde Java bulunamadı. Ayarlar sayfasından Java kurun veya profilde yol tanımlayın."
-                .to_string(),
-        ));
-    }
-
+    let installations = crate::commands::java::detect_installations(app).await;
     let required = required_major.unwrap_or(8);
 
     // Gereken sürümü karşılayanlar arasından en küçüğü (fazla yeni JVM istemiyoruz).
-    let best = installations
+    if let Some(best) = installations
         .iter()
         .filter(|java| java.version_major >= required)
-        .min_by_key(|java| java.version_major)
-        .or_else(|| installations.first())
-        .expect("liste boş değil");
+        .min_by_key(|java| (java.version_major, !java.is_managed))
+    {
+        return Ok(best.path.clone());
+    }
 
-    Ok(best.path.clone())
+    // Hiçbir kurulum gereken sürümü karşılamıyor → otomatik JRE kur.
+    let installed = crate::commands::java::install_runtime(app, http, required).await?;
+
+    Ok(installed.path)
 }
 
 /// Profili kurulu sürümüyle birlikte başlatır.
@@ -206,6 +206,7 @@ async fn resolve_java(
 #[tauri::command]
 pub async fn launcher_launch_instance(
     app: tauri::AppHandle,
+    state: tauri::State<'_, crate::AppState>,
     instance_id: String,
 ) -> AppResult<LaunchResult> {
     use crate::commands::installer::{install_root, instance_dir};
@@ -258,7 +259,13 @@ pub async fn launcher_launch_instance(
         &LaunchIdentity::default(),
     )?;
 
-    let java_path = resolve_java(instance.java_path.as_deref(), plan.java_major_version).await?;
+    let java_path = resolve_java(
+        &app,
+        &state.http,
+        instance.java_path.as_deref(),
+        plan.java_major_version,
+    )
+    .await?;
 
     let account = crate::commands::auth::read_saved_account(&app)
         .await

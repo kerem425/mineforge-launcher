@@ -51,6 +51,8 @@ pub fn run() {
             downloader::downloader_verify_sha1,
             // java
             java::java_detect_installations,
+            java::java_install_runtime,
+            java::java_get_runtime,
             // launcher
             launcher::launcher_build_command,
             launcher::launcher_launch_instance,

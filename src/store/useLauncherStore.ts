@@ -7,6 +7,8 @@ import type {
   InstallResult,
   Instance,
   JavaInstallation,
+  JavaInstallProgress,
+  JavaInstallResult,
   LauncherPage,
   LaunchResult,
   ModrinthSearchResponse,
@@ -40,6 +42,9 @@ interface LauncherState {
   javaInstallations: JavaInstallation[];
   isLoadingJava: boolean;
   loadJavaInstallations: () => Promise<void>;
+  javaProgress: JavaInstallProgress | null;
+  installingJavaMajor: number | null;
+  installJavaRuntime: (majorVersion: number) => Promise<void>;
 
   /* Modrinth */
   modrinthResults: ModrinthSearchResponse | null;
@@ -104,6 +109,9 @@ const toErrorMessage = (err: unknown): string => {
  * modül seviyesinde tutulur).
  */
 let installUnlisten: UnlistenFn | null = null;
+
+/** `java://progress` (otomatik JRE kurulumu) dinleyicisi — tek sefer kurulur. */
+let javaUnlisten: UnlistenFn | null = null;
 
 export const useLauncherStore = create<LauncherState>((set, get) => ({
   /* ------------------------------ Navigasyon ----------------------------- */
@@ -180,6 +188,32 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       set({ javaInstallations, isLoadingJava: false });
     } catch (err) {
       set({ error: toErrorMessage(err), isLoadingJava: false });
+    }
+  },
+
+  /* --------------------- Otomatik JRE kurulumu (Adoptium) ---------------- */
+  javaProgress: null,
+  installingJavaMajor: null,
+
+  installJavaRuntime: async (majorVersion) => {
+    if (!isTauriRuntime()) {
+      set({ error: DEFAULT_ERROR });
+      return;
+    }
+
+    set({ installingJavaMajor: majorVersion, javaProgress: null, error: null });
+
+    try {
+      // Rust: Adoptium API → arşiv indir (SHA-256) → runtimes/java-<major> altına çıkar.
+      await invoke<JavaInstallResult>("java_install_runtime", { majorVersion });
+
+      set({ installingJavaMajor: null });
+      await get().loadJavaInstallations();
+    } catch (err) {
+      set({
+        error: toErrorMessage(err),
+        installingJavaMajor: null,
+      });
     }
   },
 
@@ -422,11 +456,25 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
 
       useLauncherStore.setState({ installProgress: progress });
     });
+
+    javaUnlisten = await listen<JavaInstallProgress>("java://progress", (event) => {
+      const progress = event.payload;
+
+      // Yalnızca etkin JRE kurulumunun ilerlemesini göster.
+      const activeMajor = useLauncherStore.getState().installingJavaMajor;
+
+      if (activeMajor !== null && progress.majorVersion !== activeMajor) return;
+
+      useLauncherStore.setState({ javaProgress: progress });
+    });
   },
 
   detachListeners: () => {
     installUnlisten?.();
     installUnlisten = null;
+
+    javaUnlisten?.();
+    javaUnlisten = null;
   },
 
   /* ----------------------------- Genel durum ----------------------------- */

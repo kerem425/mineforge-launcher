@@ -49,6 +49,40 @@ export interface JavaInstallation {
   versionString: string;
   vendor: string;
   is64Bit: boolean;
+  /** `runtimes/` altında MineForge tarafından kuruldu mu? */
+  isManaged: boolean;
+}
+
+/** JRE indirme/kurulum aşaması. */
+export type JavaInstallStage =
+  | "resolving"
+  | "downloading"
+  | "verifying"
+  | "extracting"
+  | "finished";
+
+/** `java://progress` event yükü. */
+export interface JavaInstallProgress {
+  taskId: string;
+  majorVersion: number;
+  stage: JavaInstallStage;
+  fileName: string;
+  downloadedBytes: number;
+  totalBytes: number;
+  percent: number;
+  finished: boolean;
+  message: string;
+}
+
+/** `java_install_runtime` sonucu. */
+export interface JavaInstallResult {
+  majorVersion: number;
+  path: string;
+  home: string;
+  versionString: string;
+  vendor: string;
+  /** `false` ise zaten kuruluydu, ağa çıkılmadı. */
+  downloaded: boolean;
 }
 
 /* ------------------------------- İndirme --------------------------------- */

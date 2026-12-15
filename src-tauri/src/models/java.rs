@@ -14,6 +14,71 @@ pub struct JavaInstallation {
     /// Üretici: "Eclipse Adoptium", "Microsoft", "Oracle"...
     pub vendor: String,
     pub is64_bit: bool,
+    /// `app_data_dir/runtimes/` altında MineForge tarafından kuruldu mu?
+    #[serde(default)]
+    pub is_managed: bool,
+}
+
+/* --------------------- Otomatik JRE kurulumu (Adoptium) ------------------- */
+
+/// JRE indirme/kurulum aşaması.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum JavaInstallStage {
+    /// Adoptium API'sinden uygun arşiv aranıyor.
+    Resolving,
+    /// Arşiv indiriliyor.
+    Downloading,
+    /// SHA-256 bütünlük kontrolü.
+    Verifying,
+    /// Arşiv hedef klasöre çıkarılıyor.
+    Extracting,
+    /// Bitti.
+    Finished,
+}
+
+impl JavaInstallStage {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Resolving => "resolving",
+            Self::Downloading => "downloading",
+            Self::Verifying => "verifying",
+            Self::Extracting => "extracting",
+            Self::Finished => "finished",
+        }
+    }
+}
+
+/// `java://progress` event'i ile UI'a taşınan JRE kurulum ilerlemesi.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JavaInstallProgress {
+    pub task_id: String,
+    pub major_version: u32,
+    pub stage: JavaInstallStage,
+    /// İndirilen arşivin adı.
+    pub file_name: String,
+    pub downloaded_bytes: u64,
+    pub total_bytes: u64,
+    pub percent: f64,
+    pub finished: bool,
+    /// Türkçe aşama açıklaması.
+    pub message: String,
+}
+
+/// JRE kurulumu tamamlandığında dönen özet.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JavaInstallResult {
+    pub major_version: u32,
+    /// Çalıştırılabilir dosya yolu (`javaw.exe` / `java`).
+    pub path: String,
+    /// Kurulum dizini: `<app_data_dir>/runtimes/java-<major>`.
+    pub home: String,
+    pub version_string: String,
+    pub vendor: String,
+    /// `false` ise zaten kuruluydu, ağa hiç çıkılmadı.
+    pub downloaded: bool,
 }
 
 impl JavaInstallation {

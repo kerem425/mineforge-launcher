@@ -108,7 +108,8 @@ minecraft launcher/
         │   ├── installer.rs     # Paralel kurulum kuyruğu, asset ağacı,
         │   │                    #   natives çıkarma, install://progress
         │   ├── instances.rs     # Profil CRUD + instances.json
-        │   ├── java.rs          # Java tespiti (JAVA_HOME, PATH, runtime)
+        │   ├── java.rs          # Java tespiti + Adoptium JRE kurulumu
+        │   │                    #   (runtimes/, java://progress, SHA-256)
         │   ├── launcher.rs      # JVM komut satırı + süreç + profil başlatma
         │   ├── modrinth.rs      # Modrinth mod arama
         │   └── versions.rs      # Manifest + version.json indirme/önbellek
@@ -119,7 +120,8 @@ minecraft launcher/
             ├── download.rs      # DownloadProgress/Result, Sha1Check
             ├── install.rs       # InstallStage/Progress/Result
             ├── instance.rs      # Instance, InstanceStore, izole alt klasörler
-            ├── java.rs          # JavaInstallation, required_major()
+            ├── java.rs          # JavaInstallation, required_major(),
+            │                    #   JavaInstallProgress/Result/Stage
             ├── launch.rs        # LaunchRequest, LaunchResult
             ├── modrinth.rs      # ModrinthProject, SearchResponse
             ├── version.rs       # Manifest: VersionType, VersionSummary
@@ -141,6 +143,8 @@ Rust parametreleri `snake_case`, JS tarafı `camelCase` gönderir (Tauri otomati
 | `downloader_download_file` | `url`, `destPath`, `expectedSha1?`, `taskId?` | `DownloadResult` |
 | `downloader_verify_sha1` | `path`, `expected` | `Sha1Check` |
 | `java_detect_installations` | — | `JavaInstallation[]` |
+| `java_install_runtime` | `majorVersion` | `JavaInstallResult` |
+| `java_get_runtime` | `majorVersion` | `JavaInstallation \| null` |
 | `launcher_build_command` | `request: LaunchRequest` | `LaunchResult` |
 | `modrinth_search_mods` | `query`, `limit?`, `offset?`, `loaders?` | `ModrinthSearchResponse` |
 | `versions_fetch_manifest` | `forceRefresh?` | `VersionManifestResponse` |
@@ -161,6 +165,7 @@ Rust parametreleri `snake_case`, JS tarafı `camelCase` gönderir (Tauri otomati
 | --- | --- | --- |
 | `download://progress` | `DownloadProgress` | `useLauncherStore` (tek dosya ilerlemesi) |
 | `install://progress` | `InstallProgress` | `useLauncherStore` (toplu kurulum ilerlemesi) |
+| `java://progress` | `JavaInstallProgress` | `useLauncherStore` (Adoptium JRE indirme/çıkarma) |
 
 ### Hata sözleşmesi
 
@@ -199,8 +204,9 @@ UI bunu `ErrorBanner` bileşeninde gösterir; ham panic/stacktrace asla gösteri
 - [ ] Arayüzde ilerleme çubuğu (event tabanlı, 60 FPS)
 
 ### 🚧 Faz 2 — Java & Oyun Başlatma
-- [ ] Sürüme göre otomatik Java seçimi (`required_major`)
-- [ ] Eksikse Adoptium'dan JRE indirme + `runtimes/` yönetimi
+- [x] Sürüme göre otomatik Java seçimi (`required_major`)
+- [x] Eksikse Adoptium'dan JRE indirme + `runtimes/` yönetimi (`java://progress`, SHA-256, `.zip`/`.tar.gz`)
+- [x] `runtimes/java-*` taraması (`isManaged`) + başlatmada otomatik JRE kurulumu
 - [ ] Oyun çıktısını (`stdout/stderr`) event ile UI'a akıtma
 - [ ] Çökme analizi (exit code → Türkçe açıklama)
 

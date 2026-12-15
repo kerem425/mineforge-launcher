@@ -17,7 +17,7 @@ pub use account::{Account, AccountType};
 pub use download::{DownloadProgress, DownloadResult, Sha1Check};
 pub use install::{InstallProgress, InstallResult, InstallStage};
 pub use instance::{Instance, InstanceStore, LoaderKind, INSTANCE_SUB_DIRS};
-pub use java::JavaInstallation;
+pub use java::{JavaInstallProgress, JavaInstallResult, JavaInstallStage, JavaInstallation};
 pub use launch::{LaunchRequest, LaunchResult};
 pub use modrinth::{ModrinthProject, ModrinthSearchResponse};
 pub use version::{
