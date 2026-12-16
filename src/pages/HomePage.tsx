@@ -4,6 +4,7 @@ import type { LucideIcon } from "lucide-react";
 import GameConsole from "@/components/GameConsole";
 import InstanceCard from "@/components/InstanceCard";
 import InstanceSettingsModal from "@/components/InstanceSettingsModal";
+import MicrosoftLoginCard from "@/components/MicrosoftLoginCard";
 import MrpackImportModal from "@/components/MrpackImportModal";
 import OfflineLoginCard from "@/components/OfflineLoginCard";
 import VersionPickerModal from "@/components/VersionPickerModal";
@@ -159,10 +160,34 @@ export default function HomePage() {
                   <dt className="shrink-0 text-slate-500">UUID</dt>
                   <dd className="text-right font-mono text-[11px] break-all text-slate-300">{account.uuid}</dd>
                 </div>
+                {account.accountType === "microsoft" ? (
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-slate-500">Token deposu</dt>
+                    <dd
+                      className={[
+                        "font-medium",
+                        account.tokenStorage === "file" ? "text-amber-300" : "text-forge-300",
+                      ].join(" ")}
+                    >
+                      {account.tokenStorage === "file" ? "Dosya (keyring yok)" : "OS Keyring"}
+                    </dd>
+                  </div>
+                ) : null}
               </dl>
+
+              {account.tokenStorage === "file" ? (
+                <p className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[10px] leading-relaxed text-amber-200/90">
+                  Sistem güvenlik kasası (keyring) kullanılamadı; token'lar kısıtlı izinli bir
+                  dosyaya yazıldı. Güvenlik için işletim sisteminizin kimlik bilgisi yöneticisini
+                  etkinleştirmeniz önerilir.
+                </p>
+              ) : null}
             </section>
           ) : (
-            <OfflineLoginCard />
+            <>
+              <MicrosoftLoginCard />
+              <OfflineLoginCard />
+            </>
           )}
 
           <section className="rounded-2xl border border-white/5 bg-white/[0.03] p-6">

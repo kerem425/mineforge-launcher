@@ -89,7 +89,8 @@ minecraft launcher/
 │   ├── index.css                # Tailwind v4 + tema tokenları
 │   ├── components/              # Sidebar, InstanceCard, VersionPickerModal,
 │   │                            #   InstanceSettingsModal, GameConsole,
-│   │                            #   InstalledModsPanel, MrpackImportModal, ...
+│   │                            #   InstalledModsPanel, MrpackImportModal,
+│   │                            #   MicrosoftLoginCard, ...
 │   ├── pages/                   # HomePage, ModsPage, SettingsPage
 │   ├── store/                   # useLauncherStore (Zustand)
 │   └── types/                   # Rust modelleriyle birebir eşleşen TS tipleri
@@ -105,7 +106,8 @@ minecraft launcher/
         ├── lib.rs               # Tauri builder + AppState + komut kaydı
         ├── error.rs             # AppError (Serialize → Türkçe mesaj)
         ├── commands/
-        │   ├── auth.rs          # Offline login, logout, kayıtlı hesap
+        │   ├── auth.rs          # Offline login + Microsoft cihaz kodu akışı
+        │   │                    #   (XBL → XSTS → MC), keyring token deposu
         │   ├── downloader.rs    # SHA1 doğrulamalı akış indirme + event
         │   ├── installer.rs     # Paralel kurulum kuyruğu, asset ağacı,
         │   │                    #   natives çıkarma, install://progress
@@ -147,6 +149,9 @@ Rust parametreleri `snake_case`, JS tarafı `camelCase` gönderir (Tauri otomati
 | `auth_login_offline` | `username` | `Account` |
 | `auth_logout` | — | `()` |
 | `auth_get_saved_account` | — | `Account \| null` |
+| `auth_microsoft_start` | — | `MsDeviceCode` |
+| `auth_microsoft_poll` | `deviceCode` | `MsPollStatus` (`pending` \| `complete`) |
+| `auth_microsoft_refresh` | — | `Account` |
 | `downloader_download_file` | `url`, `destPath`, `expectedSha1?`, `taskId?` | `DownloadResult` |
 | `downloader_verify_sha1` | `path`, `expected` | `Sha1Check` |
 | `java_detect_installations` | — | `JavaInstallation[]` |
@@ -191,6 +196,23 @@ Rust parametreleri `snake_case`, JS tarafı `camelCase` gönderir (Tauri otomati
 
 Rust tarafındaki `AppError` `Serialize` edilir → UI'a **düz Türkçe metin** döner.
 UI bunu `ErrorBanner` bileşeninde gösterir; ham panic/stacktrace asla gösterilmez.
+
+### Microsoft girişi (cihaz kodu) yapılandırması
+
+`auth_microsoft_start` bir Azure uygulama (`client_id`) kimliği ister. Tanımlı değilse
+Türkçe bir yapılandırma hatası döner. İki yolla verilebilir:
+
+1. **Ortam değişkeni (önerilen):** `MINEFORGE_MS_CLIENT_ID=<azure-client-id>` ile uygulamayı başlatın.
+2. **Sabit:** `src-tauri/src/commands/auth.rs` içindeki `DEFAULT_MS_CLIENT_ID` değerini değiştirin.
+
+Azure Portal'da uygulama: *Kimlik doğrulama → Genel istemci akışlarına izin ver = Evet*
+("cihaz kodu akışı" etkin) ve **kişisel Microsoft hesapları** için `consumers` uç noktası kullanılır.
+
+Token'lar **OS keyring**'inde saklanır (`com.mineforge.launcher` / `microsoft-tokens`):
+Windows Credential Manager, macOS Keychain veya Linux Secret Service. Keyring kullanılamazsa
+`app_config_dir/tokens.fallback.json` dosyasına (Unix'te `0600` izinleriyle) yazılır ve hesap
+`tokenStorage: "file"` olarak işaretlenip arayüzde uyarı gösterilir. `account.json` dosyası
+**hiçbir zaman** `access_token` / `refresh_token` içermez.
 
 ---
 
@@ -240,9 +262,11 @@ UI bunu `ErrorBanner` bileşeninde gösterir; ham panic/stacktrace asla gösteri
 - [x] `.mrpack` mod paketi içe aktarma: `modrinth.index.json` → profil oluştur → paralel SHA1 indirme → `overrides/` kopyala
 
 ### 🚧 Faz 4 — Microsoft Hesabı
-- [ ] Cihaz kodu akışı (OAuth 2.0) + Xbox Live/XSTS zinciri
-- [ ] Token yenileme + OS keyring'de saklama
+- [x] Cihaz kodu akışı (OAuth 2.0) + Xbox Live/XSTS zinciri → Minecraft token + profil
+- [x] Token yenileme (`auth_microsoft_refresh`) + OS keyring'de saklama (dosya geri dönüşü + uyarı)
+- [x] Giriş arayüzü: kod/bağlantı gösterimi + otomatik yoklama (`MicrosoftLoginCard`)
 - [ ] Cilt (skin) önizleme
+- [ ] `client_id` yapılandırması: `MINEFORGE_MS_CLIENT_ID` ortam değişkeni veya `DEFAULT_MS_CLIENT_ID`
 
 ### 🚧 Faz 5 — Cila & Yayın
 - [ ] Otomatik güncelleme (Tauri updater)

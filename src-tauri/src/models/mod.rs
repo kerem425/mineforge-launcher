@@ -15,7 +15,7 @@ pub mod mrpack;
 pub mod version;
 pub mod version_detail;
 
-pub use account::{Account, AccountType};
+pub use account::{Account, AccountType, MsDeviceCode, MsPollStatus, TokenStorage};
 pub use download::{DownloadProgress, DownloadResult, Sha1Check};
 pub use install::{InstallProgress, InstallResult, InstallStage};
 pub use instance::{Instance, InstanceStore, LoaderKind, INSTANCE_SUB_DIRS};

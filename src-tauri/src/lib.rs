@@ -47,6 +47,9 @@ pub fn run() {
             auth::auth_login_offline,
             auth::auth_logout,
             auth::auth_get_saved_account,
+            auth::auth_microsoft_start,
+            auth::auth_microsoft_poll,
+            auth::auth_microsoft_refresh,
             // downloader
             downloader::downloader_download_file,
             downloader::downloader_verify_sha1,

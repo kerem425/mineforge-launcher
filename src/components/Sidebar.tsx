@@ -87,7 +87,7 @@ export default function Sidebar() {
           <p className="text-center text-[11px] leading-relaxed text-slate-500">
             Giriş yapılmadı.
             <br />
-            Kütüphane sayfasından çevrimdışı giriş yapabilirsiniz.
+            Kütüphane sayfasından Microsoft veya çevrimdışı giriş yapabilirsiniz.
           </p>
         )}
       </div>

@@ -19,6 +19,9 @@ import type {
   ModrinthProjectDetail,
   ModrinthSearchResponse,
   ModrinthVersion,
+  MsDeviceCode,
+  MsLoginStatus,
+  MsPollStatus,
   MrpackImportResult,
   MrpackInfo,
   MrpackProgress,
@@ -47,6 +50,14 @@ interface LauncherState {
   loginOffline: (username: string) => Promise<void>;
   logout: () => Promise<void>;
   restoreAccount: () => Promise<void>;
+
+  /* Microsoft girişi (cihaz kodu akışı) */
+  msDeviceCode: MsDeviceCode | null;
+  msLoginStatus: MsLoginStatus;
+  isStartingMsLogin: boolean;
+  startMicrosoftLogin: () => Promise<void>;
+  cancelMicrosoftLogin: () => void;
+  refreshMicrosoftAccount: () => Promise<void>;
 
   /* Java */
   javaInstallations: JavaInstallation[];
@@ -186,6 +197,68 @@ let mrpackProgressUnlisten: UnlistenFn | null = null;
 /** Konsolda tutulacak en fazla satır sayısı (bellek dostu). */
 const MAX_CONSOLE_LINES = 300;
 
+/** Microsoft cihaz kodu yoklama zamanlayıcısı (tek sefer). */
+let msPollTimer: ReturnType<typeof setTimeout> | null = null;
+
+const clearMsPollTimer = () => {
+  if (msPollTimer !== null) {
+    clearTimeout(msPollTimer);
+    msPollTimer = null;
+  }
+};
+
+/** Bir sonraki yoklamayı `intervalSeconds` sonra planlar. */
+const scheduleMsPoll = (deviceCode: string, intervalSeconds: number) => {
+  clearMsPollTimer();
+  msPollTimer = setTimeout(
+    () => {
+      void pollMsDeviceCode(deviceCode);
+    },
+    Math.max(1, intervalSeconds) * 1000,
+  );
+};
+
+/**
+ * Cihaz kodunu yoklar: `pending` → yeniden planla, `complete` → hesabı yaz.
+ * Kullanıcı iptal ettiyse ya da kod değiştiyse sessizce durur.
+ */
+const pollMsDeviceCode = async (deviceCode: string) => {
+  const current = useLauncherStore.getState();
+
+  if (current.msDeviceCode?.deviceCode !== deviceCode) return;
+
+  useLauncherStore.setState({ msLoginStatus: "checking" });
+
+  try {
+    const result = await invoke<MsPollStatus>("auth_microsoft_poll", { deviceCode });
+
+    if (useLauncherStore.getState().msDeviceCode?.deviceCode !== deviceCode) return;
+
+    if (result.status === "pending") {
+      useLauncherStore.setState({ msLoginStatus: "waiting" });
+      scheduleMsPoll(deviceCode, result.interval);
+      return;
+    }
+
+    // Giriş tamamlandı.
+    clearMsPollTimer();
+    useLauncherStore.setState({
+      account: result.account,
+      msDeviceCode: null,
+      msLoginStatus: "idle",
+      isStartingMsLogin: false,
+      isLoggingIn: false,
+    });
+  } catch (err) {
+    clearMsPollTimer();
+    useLauncherStore.setState({
+      error: toErrorMessage(err),
+      msDeviceCode: null,
+      msLoginStatus: "error",
+    });
+  }
+};
+
 export const useLauncherStore = create<LauncherState>((set, get) => ({
   /* ------------------------------ Navigasyon ----------------------------- */
   activePage: "home",
@@ -214,13 +287,23 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       const account = await invoke<Account>("auth_login_offline", {
         username: trimmed,
       });
-      set({ account, isLoggingIn: false });
+
+      // Çevrimdışı giriş, yarım kalmış Microsoft akışını iptal eder.
+      clearMsPollTimer();
+      set({
+        account,
+        isLoggingIn: false,
+        msDeviceCode: null,
+        msLoginStatus: "idle",
+      });
     } catch (err) {
       set({ error: toErrorMessage(err), isLoggingIn: false });
     }
   },
 
   logout: async () => {
+    clearMsPollTimer();
+
     if (!isTauriRuntime()) {
       set({ account: null });
       return;
@@ -228,7 +311,7 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
 
     try {
       await invoke("auth_logout");
-      set({ account: null });
+      set({ account: null, msDeviceCode: null, msLoginStatus: "idle" });
     } catch (err) {
       set({ error: toErrorMessage(err) });
     }
@@ -242,6 +325,67 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       if (account) set({ account });
     } catch {
       // Kayıtlı hesap yoksa sessizce devam et.
+    }
+  },
+
+  /* ------------------- Microsoft girişi (cihaz kodu akışı) --------------- */
+  msDeviceCode: null,
+  msLoginStatus: "idle",
+  isStartingMsLogin: false,
+
+  startMicrosoftLogin: async () => {
+    if (!isTauriRuntime()) {
+      set({ error: DEFAULT_ERROR });
+      return;
+    }
+
+    clearMsPollTimer();
+
+    set({
+      isStartingMsLogin: true,
+      msLoginStatus: "starting",
+      msDeviceCode: null,
+      error: null,
+    });
+
+    try {
+      // Rust: devicecode uç noktası → kullanıcı kodu + doğrulama adresi.
+      const msDeviceCode = await invoke<MsDeviceCode>("auth_microsoft_start");
+
+      set({
+        msDeviceCode,
+        isStartingMsLogin: false,
+        msLoginStatus: "waiting",
+      });
+
+      // Yoklama döngüsü: onaylanana kadar `interval` saniyede bir sorar.
+      scheduleMsPoll(msDeviceCode.deviceCode, msDeviceCode.interval);
+    } catch (err) {
+      set({
+        error: toErrorMessage(err),
+        isStartingMsLogin: false,
+        msLoginStatus: "error",
+      });
+    }
+  },
+
+  cancelMicrosoftLogin: () => {
+    clearMsPollTimer();
+    set({ msDeviceCode: null, msLoginStatus: "idle", isStartingMsLogin: false });
+  },
+
+  refreshMicrosoftAccount: async () => {
+    if (!isTauriRuntime()) {
+      set({ error: DEFAULT_ERROR });
+      return;
+    }
+
+    try {
+      // Rust: refresh_token → XBL → XSTS → Minecraft token zinciri.
+      const account = await invoke<Account>("auth_microsoft_refresh");
+      set({ account });
+    } catch (err) {
+      set({ error: toErrorMessage(err) });
     }
   },
 

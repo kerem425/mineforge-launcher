@@ -1,18 +1,63 @@
-//! Hesap işlemleri: çevrimdışı (crack) giriş, çıkış, kayıtlı hesabı geri yükleme.
+//! Hesap işlemleri: çevrimdışı (crack) giriş, **Microsoft OAuth (cihaz kodu
+//! akışı)**, çıkış ve kayıtlı hesabı geri yükleme.
 //!
-//! Faz 4'te Microsoft OAuth (cihaz kodu akışı) buraya eklenecek. Token'lar
-//! düz metin olarak değil, OS keyring'inde saklanacak.
+//! Microsoft akışı (sırayla):
+//! 1. `devicecode` → kullanıcı kodu + doğrulama adresi
+//! 2. `token` yoklaması → Microsoft erişim/yenileme token'ı
+//! 3. Xbox Live (`user.auth.xboxlive.com`) → XBL token + `uhs`
+//! 4. XSTS (`xsts.auth.xboxlive.com`) → XSTS token
+//! 5. Minecraft Services (`login_with_xbox`) → Minecraft erişim token'ı
+//! 6. Minecraft profili (`id` / `name`)
+//!
+//! Güvenlik: `access_token` / `refresh_token` **düz metin olarak
+//! `account.json`'a yazılmaz**; OS keyring'de (Windows Credential Manager,
+//! macOS Keychain, Secret Service) saklanır. Keyring kullanılamazsa kısıtlı
+//! izinli bir geri dönüş dosyasına yazılır ve hesapta `tokenStorage: "file"`
+//! olarak işaretlenir (kullanıcıya uyarı gösterilebilir).
 //!
 //! Kalıcılık: `account.json`, Tauri'nin `app_config_dir()` dizininde tutulur.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
-use tauri::{AppHandle, Manager};
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Manager, State};
 
 use crate::error::{AppError, AppResult};
-use crate::models::{Account, AccountType};
+use crate::models::{Account, AccountType, MsDeviceCode, MsPollStatus, TokenStorage};
+use crate::AppState;
 
 const ACCOUNT_FILE: &str = "account.json";
+/// Keyring kullanılamadığında token'ların yazıldığı geri dönüş dosyası.
+const TOKEN_FALLBACK_FILE: &str = "tokens.fallback.json";
+
+/// OS keyring servis/hesap adları (Windows Credential Manager girdisi).
+const KEYRING_SERVICE: &str = "com.mineforge.launcher";
+const KEYRING_USER: &str = "microsoft-tokens";
+
+/// Varsayılan Azure uygulama (client) kimliği.
+///
+/// Bu depo herkese açık olduğu için gerçek bir kimlik gömülü değildir. Kendi
+/// Azure uygulamanızı (genel istemci + "cihaz kodu akışı" etkin) kaydedip bu
+/// sabiti değiştirin **veya** `MINEFORGE_MS_CLIENT_ID` ortam değişkeniyle
+/// çalışma zamanında geçersiz kılın.
+const DEFAULT_MS_CLIENT_ID: &str = "00000000-0000-0000-0000-000000000000";
+
+/// Microsoft uç noktaları (`consumers` = kişisel Microsoft hesapları).
+const MS_DEVICE_CODE_URL: &str =
+    "https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode";
+const MS_TOKEN_URL: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token";
+const MS_SCOPE: &str = "XboxLive.signin offline_access";
+
+const XBL_AUTH_URL: &str = "https://user.auth.xboxlive.com/user/authenticate";
+const XSTS_AUTH_URL: &str = "https://xsts.auth.xboxlive.com/xsts/authorize";
+const MC_LOGIN_URL: &str = "https://api.minecraftservices.com/authentication/login_with_xbox";
+const MC_PROFILE_URL: &str = "https://api.minecraftservices.com/minecraft/profile";
+
+/// OAuth/Xbox istekleri için zaman aşımı.
+const OAUTH_TIMEOUT: Duration = Duration::from_secs(30);
+
+/* ------------------------------ Yardımcılar ------------------------------ */
 
 fn validate_username(username: &str) -> AppResult<()> {
     if !(3..=16).contains(&username.len()) {
@@ -33,13 +78,154 @@ fn validate_username(username: &str) -> AppResult<()> {
     Ok(())
 }
 
-fn account_file(app: &AppHandle) -> AppResult<PathBuf> {
-    let dir = app
-        .path()
+fn config_dir(app: &AppHandle) -> AppResult<PathBuf> {
+    app.path()
         .app_config_dir()
-        .map_err(|err| AppError::Config(format!("Ayar dizini bulunamadı: {err}")))?;
+        .map_err(|err| AppError::Config(format!("Ayar dizini bulunamadı: {err}")))
+}
 
-    Ok(dir.join(ACCOUNT_FILE))
+fn account_file(app: &AppHandle) -> AppResult<PathBuf> {
+    Ok(config_dir(app)?.join(ACCOUNT_FILE))
+}
+
+fn fallback_token_file(app: &AppHandle) -> AppResult<PathBuf> {
+    Ok(config_dir(app)?.join(TOKEN_FALLBACK_FILE))
+}
+
+/// Azure istemci kimliğini çözer (ortam değişkeni → varsayılan sabit).
+///
+/// Yer tutucu değer kullanılıyorsa Türkçe, yönlendirici bir hata döner.
+pub(crate) fn resolve_client_id(env_value: Option<&str>) -> AppResult<String> {
+    let value = env_value
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(DEFAULT_MS_CLIENT_ID);
+
+    if value == DEFAULT_MS_CLIENT_ID {
+        return Err(AppError::Config(
+            "Microsoft girişi için Azure uygulama kimliği (client_id) tanımlı değil. \
+             `MINEFORGE_MS_CLIENT_ID` ortam değişkenini ayarlayın veya kaynak koddaki \
+             `DEFAULT_MS_CLIENT_ID` sabitini güncelleyin."
+                .to_string(),
+        ));
+    }
+
+    Ok(value.to_string())
+}
+
+fn microsoft_client_id() -> AppResult<String> {
+    let env_value = std::env::var("MINEFORGE_MS_CLIENT_ID").ok();
+    resolve_client_id(env_value.as_deref())
+}
+
+/* ------------------------------ Token deposu ----------------------------- */
+
+/// Keyring'de (veya geri dönüş dosyasında) saklanan Microsoft token'ları.
+///
+/// `access_token` = **Minecraft** erişim token'ı (oyun başlatmada kullanılır).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct StoredTokens {
+    pub access_token: String,
+    #[serde(default)]
+    pub refresh_token: Option<String>,
+    #[serde(default)]
+    pub expires_at: Option<String>,
+}
+
+/// Token'ları OS keyring'ine yazar; başarısız olursa dosya geri dönüşüne düşer.
+pub(crate) async fn save_tokens(app: &AppHandle, tokens: &StoredTokens) -> AppResult<TokenStorage> {
+    let json = serde_json::to_string(tokens)?;
+    let for_keyring = json.clone();
+
+    let keyring_result = tokio::task::spawn_blocking(move || -> Result<(), keyring::Error> {
+        let entry = keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER)?;
+        entry.set_password(&for_keyring)
+    })
+    .await;
+
+    match keyring_result {
+        Ok(Ok(())) => {
+            // Eski geri dönüş dosyası varsa temizle.
+            if let Ok(path) = fallback_token_file(app) {
+                let _ = tokio::fs::remove_file(path).await;
+            }
+
+            Ok(TokenStorage::Keyring)
+        }
+        // Keyring yok/erişilemez: kısıtlı izinli dosyaya geri dön.
+        _ => {
+            write_fallback_tokens(app, &json).await?;
+            Ok(TokenStorage::File)
+        }
+    }
+}
+
+async fn write_fallback_tokens(app: &AppHandle, json: &str) -> AppResult<()> {
+    let path = fallback_token_file(app)?;
+
+    if let Some(parent) = path.parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+
+    tokio::fs::write(&path, json).await?;
+
+    // Unix'te yalnızca sahibi okuyabilsin.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        let _ = tokio::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).await;
+    }
+
+    Ok(())
+}
+
+/// Saklanan token'ları okur: önce keyring, sonra geri dönüş dosyası.
+pub(crate) async fn load_tokens(app: &AppHandle) -> Option<StoredTokens> {
+    let from_keyring = tokio::task::spawn_blocking(|| -> Result<String, keyring::Error> {
+        let entry = keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER)?;
+        entry.get_password()
+    })
+    .await;
+
+    if let Ok(Ok(json)) = from_keyring {
+        if let Ok(tokens) = serde_json::from_str::<StoredTokens>(&json) {
+            return Some(tokens);
+        }
+    }
+
+    let path = fallback_token_file(app).ok()?;
+    let bytes = tokio::fs::read(path).await.ok()?;
+
+    serde_json::from_slice::<StoredTokens>(&bytes).ok()
+}
+
+/// Saklanan token'ları siler (çıkış / hesap değiştirme).
+pub(crate) async fn delete_tokens(app: &AppHandle) {
+    let _ = tokio::task::spawn_blocking(|| -> Result<(), keyring::Error> {
+        let entry = keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER)?;
+        entry.delete_credential()
+    })
+    .await;
+
+    if let Ok(path) = fallback_token_file(app) {
+        let _ = tokio::fs::remove_file(path).await;
+    }
+}
+
+/// Hesabı `account.json`'a **token'sız** yazar.
+async fn persist_account(app: &AppHandle, account: &Account) -> AppResult<()> {
+    let path = account_file(app)?;
+
+    if let Some(parent) = path.parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+
+    let json = serde_json::to_vec_pretty(&account.redacted())?;
+    tokio::fs::write(&path, json).await?;
+
+    Ok(())
 }
 
 /// Çevrimdışı (crack) giriş: kullanıcı adı + Mojang uyumlu offline UUID.
@@ -56,21 +242,18 @@ pub async fn auth_login_offline(app: AppHandle, username: String) -> AppResult<A
         access_token: None,
         skin_url: None,
         created_at: chrono::Utc::now().to_rfc3339(),
+        expires_at: None,
+        token_storage: None,
     };
 
-    let path = account_file(&app)?;
-
-    if let Some(parent) = path.parent() {
-        tokio::fs::create_dir_all(parent).await?;
-    }
-
-    let json = serde_json::to_vec_pretty(&account)?;
-    tokio::fs::write(&path, json).await?;
+    // Önceki Microsoft oturumunun token'ları kalmasın.
+    delete_tokens(&app).await;
+    persist_account(&app, &account).await?;
 
     Ok(account)
 }
 
-/// Kayıtlı hesabı siler (çıkış).
+/// Kayıtlı hesabı ve **saklanan token'ları** siler (çıkış).
 #[tauri::command]
 pub async fn auth_logout(app: AppHandle) -> AppResult<()> {
     let path = account_file(&app)?;
@@ -79,16 +262,24 @@ pub async fn auth_logout(app: AppHandle) -> AppResult<()> {
         tokio::fs::remove_file(&path).await?;
     }
 
+    delete_tokens(&app).await;
+
     Ok(())
 }
 
 /// Uygulama açılışında kayıtlı hesabı döndürür (yoksa `None`).
+///
+/// Token alanı **temizlenmiş** kopya döner; gerçek token yalnızca Rust
+/// tarafında (oyun başlatma akışında) kullanılır.
 #[tauri::command]
 pub async fn auth_get_saved_account(app: AppHandle) -> AppResult<Option<Account>> {
-    Ok(read_saved_account(&app).await)
+    Ok(read_saved_account(&app).await.map(|account| account.redacted()))
 }
 
 /// Komut dışından da kullanılabilen hesap okuma (oyun başlatma akışı için).
+///
+/// Microsoft hesabında `access_token` keyring'den (veya geri dönüş dosyasından)
+/// yüklenir; böylece token `account.json`'da hiçbir zaman düz metin durmaz.
 pub async fn read_saved_account(app: &AppHandle) -> Option<Account> {
     let path = account_file(app).ok()?;
 
@@ -99,5 +290,707 @@ pub async fn read_saved_account(app: &AppHandle) -> Option<Account> {
     let bytes = tokio::fs::read(&path).await.ok()?;
 
     // Bozuk dosya uygulamayı kilitlemesin: sessizce yok say.
-    serde_json::from_slice::<Account>(&bytes).ok()
+    let mut account = serde_json::from_slice::<Account>(&bytes).ok()?;
+
+    if account.account_type == AccountType::Microsoft {
+        if let Some(tokens) = load_tokens(app).await {
+            account.access_token = Some(tokens.access_token);
+            if tokens.expires_at.is_some() {
+                account.expires_at = tokens.expires_at;
+            }
+        }
+    }
+
+    Some(account)
+}
+
+/* -------------------- Microsoft cihaz kodu: API yanıt tipleri ------------ */
+
+/// `POST /devicecode` yanıtı (Microsoft snake_case döner).
+#[derive(Debug, Deserialize)]
+struct DeviceCodeResponse {
+    device_code: String,
+    user_code: String,
+    verification_uri: String,
+    expires_in: u64,
+    #[serde(default)]
+    interval: Option<u64>,
+    #[serde(default)]
+    message: String,
+}
+
+/// `POST /token` yanıtı: başarı alanları **veya** hata alanları.
+#[derive(Debug, Default, Deserialize)]
+struct TokenResponse {
+    #[serde(default)]
+    access_token: Option<String>,
+    #[serde(default)]
+    refresh_token: Option<String>,
+    #[serde(default)]
+    error: Option<String>,
+    #[serde(default)]
+    error_description: Option<String>,
+}
+
+/// Xbox Live / XSTS ortak yanıtı (`Token` + `DisplayClaims.xui[].uhs`).
+#[derive(Debug, Deserialize)]
+struct XboxAuthResponse {
+    #[serde(rename = "Token")]
+    token: String,
+    #[serde(rename = "DisplayClaims", default)]
+    display_claims: XboxDisplayClaims,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct XboxDisplayClaims {
+    #[serde(default)]
+    xui: Vec<XboxUserClaims>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct XboxUserClaims {
+    #[serde(default)]
+    uhs: String,
+}
+
+impl XboxAuthResponse {
+    /// Kullanıcı hash'i (`uhs`) — XSTS/`login_with_xbox` için gerekir.
+    fn uhs(&self) -> Option<&str> {
+        self.display_claims
+            .xui
+            .first()
+            .map(|claims| claims.uhs.as_str())
+            .filter(|uhs| !uhs.is_empty())
+    }
+}
+
+/// XSTS 401 gövdesi: `{ "XErr": 2148916233, "Message": "...", ... }`.
+#[derive(Debug, Deserialize)]
+struct XstsErrorBody {
+    #[serde(rename = "XErr")]
+    x_err: Option<u64>,
+    #[serde(rename = "Message")]
+    message: Option<String>,
+}
+
+/// `login_with_xbox` yanıtı: Minecraft erişim token'ı.
+#[derive(Debug, Deserialize)]
+struct MinecraftLoginResponse {
+    access_token: String,
+    #[serde(default)]
+    expires_in: Option<u64>,
+}
+
+/// Minecraft profili (`/minecraft/profile`).
+#[derive(Debug, Deserialize)]
+struct MinecraftProfile {
+    id: String,
+    name: String,
+    #[serde(default)]
+    skins: Vec<MinecraftSkin>,
+}
+
+#[derive(Debug, Deserialize)]
+struct MinecraftSkin {
+    #[serde(default)]
+    url: String,
+}
+
+impl MinecraftProfile {
+    fn skin_url(&self) -> Option<String> {
+        self.skins
+            .iter()
+            .map(|skin| skin.url.trim())
+            .find(|url| !url.is_empty())
+            .map(str::to_string)
+    }
+}
+
+/// XSTS `XErr` kodunu Türkçe açıklamaya çevirir.
+pub(crate) fn xsts_error_message(code: u64) -> String {
+    match code {
+        2148916233 => {
+            "Bu Microsoft hesabına bağlı Xbox profili yok. Önce xbox.com üzerinden Xbox hesabı \
+             oluşturun."
+                .to_string()
+        }
+        2148916235 => "Xbox Live bulunduğunuz ülkede/bölgede kullanılamıyor.".to_string(),
+        2148916236 | 2148916237 => {
+            "Bu hesap için yetişkin onayı gerekiyor. Hesabı Microsoft aile ayarlarından doğrulayın."
+                .to_string()
+        }
+        2148916238 => {
+            "Çocuk hesabı Xbox Live'a eklenmemiş. Bir aile üyesi bu hesabı Microsoft ailesine \
+             eklemelidir."
+                .to_string()
+        }
+        other => format!("Xbox kimlik doğrulaması başarısız (XErr {other})."),
+    }
+}
+
+/// XSTS hata gövdesinden Türkçe mesaj üretir.
+pub(crate) fn xsts_error_from_body(body: &str) -> String {
+    match serde_json::from_str::<XstsErrorBody>(body) {
+        Ok(parsed) => match parsed.x_err {
+            Some(code) => xsts_error_message(code),
+            None => parsed
+                .message
+                .filter(|message| !message.trim().is_empty())
+                .unwrap_or_else(|| "Xbox kimlik doğrulaması başarısız.".to_string()),
+        },
+        Err(_) => "Xbox kimlik doğrulaması başarısız. Lütfen tekrar deneyin.".to_string(),
+    }
+}
+
+/// Cihaz kodu yoklama hatalarını anlamlı sonuca çevirir.
+///
+/// `Ok(Some(interval))` → henüz onaylanmadı (bu kadar saniye sonra tekrar yokla).
+/// `Err(...)` → kullanıcıya gösterilecek Türkçe hata.
+pub(crate) fn map_poll_error(error: &str, description: Option<&str>) -> AppResult<Option<u64>> {
+    match error {
+        "authorization_pending" => Ok(Some(5)),
+        "slow_down" => Ok(Some(8)),
+        "expired_token" => Err(AppError::Config(
+            "Doğrulama kodunun süresi doldu. Lütfen girişi yeniden başlatın.".to_string(),
+        )),
+        "access_denied" | "declined" => Err(AppError::Config(
+            "Microsoft girişi reddedildi. İptal ettiyseniz yeniden deneyebilirsiniz.".to_string(),
+        )),
+        "bad_verification_code" => Err(AppError::Config(
+            "Doğrulama kodu geçersiz. Lütfen girişi yeniden başlatın.".to_string(),
+        )),
+        other => Err(AppError::Config(format!(
+            "Microsoft girişi başarısız: {other}. {}",
+            description.unwrap_or("").trim()
+        ))),
+    }
+}
+
+/* -------------------- Microsoft cihaz kodu: akış adımları ----------------- */
+
+/// Ağ hatasını Türkçe mesaja çevirir.
+fn network_error(what: &str, err: reqwest::Error) -> AppError {
+    AppError::Other(format!(
+        "{what}: sunucuya ulaşılamadı ({err}). İnternet bağlantınızı kontrol edin."
+    ))
+}
+
+/// Xbox Live kullanıcı kimlik doğrulaması → `(xbl_token, uhs)`.
+async fn xbox_live_auth(
+    http: &reqwest::Client,
+    ms_access_token: &str,
+) -> AppResult<(String, String)> {
+    let payload = serde_json::json!({
+        "Properties": {
+            "AuthMethod": "RPS",
+            "SiteName": "user.auth.xboxlive.com",
+            "RpsTicket": format!("d={ms_access_token}"),
+        },
+        "RelyingParty": "http://auth.xboxlive.com",
+        "TokenType": "JWT",
+    });
+
+    let response = http
+        .post(XBL_AUTH_URL)
+        .json(&payload)
+        .timeout(OAUTH_TIMEOUT)
+        .send()
+        .await
+        .map_err(|err| network_error("Xbox Live girişi", err))?;
+
+    if !response.status().is_success() {
+        return Err(AppError::Other(format!(
+            "Xbox Live kimlik doğrulaması başarısız (HTTP {}).",
+            response.status()
+        )));
+    }
+
+    let body: XboxAuthResponse = response.json().await?;
+    let uhs = body
+        .uhs()
+        .ok_or_else(|| AppError::Other("Xbox Live yanıtında kullanıcı bilgisi (uhs) yok.".to_string()))?
+        .to_string();
+
+    Ok((body.token, uhs))
+}
+
+/// XSTS yetkilendirmesi → `(xsts_token, uhs)`.
+///
+/// 401 yanıtında gövdedeki `XErr` kodu Türkçe açıklamaya çevrilir.
+async fn xsts_auth(http: &reqwest::Client, xbl_token: &str) -> AppResult<(String, String)> {
+    let payload = serde_json::json!({
+        "Properties": { "SandboxId": "RETAIL", "UserTokens": [xbl_token] },
+        "RelyingParty": "rp://api.minecraftservices.com/",
+        "TokenType": "JWT",
+    });
+
+    let response = http
+        .post(XSTS_AUTH_URL)
+        .json(&payload)
+        .timeout(OAUTH_TIMEOUT)
+        .send()
+        .await
+        .map_err(|err| network_error("XSTS yetkilendirmesi", err))?;
+
+    let status = response.status();
+    let text = response.text().await?;
+
+    if !status.is_success() {
+        return Err(AppError::Other(xsts_error_from_body(&text)));
+    }
+
+    let body: XboxAuthResponse = serde_json::from_str(&text)?;
+    let uhs = body
+        .uhs()
+        .ok_or_else(|| AppError::Other("XSTS yanıtında kullanıcı bilgisi (uhs) yok.".to_string()))?
+        .to_string();
+
+    Ok((body.token, uhs))
+}
+
+/// Minecraft Services girişi (`login_with_xbox`) → Minecraft erişim token'ı.
+async fn minecraft_login(
+    http: &reqwest::Client,
+    uhs: &str,
+    xsts_token: &str,
+) -> AppResult<MinecraftLoginResponse> {
+    let payload = serde_json::json!({
+        "identityToken": format!("XBL3.0 x={uhs};{xsts_token}"),
+    });
+
+    let response = http
+        .post(MC_LOGIN_URL)
+        .json(&payload)
+        .timeout(OAUTH_TIMEOUT)
+        .send()
+        .await
+        .map_err(|err| network_error("Minecraft girişi", err))?;
+
+    if !response.status().is_success() {
+        return Err(AppError::Other(format!(
+            "Minecraft hesabına giriş yapılamadı (HTTP {}).",
+            response.status()
+        )));
+    }
+
+    Ok(response.json().await?)
+}
+
+/// Minecraft profili (`id` / `name` / cilt).
+async fn minecraft_profile(
+    http: &reqwest::Client,
+    mc_access_token: &str,
+) -> AppResult<MinecraftProfile> {
+    let response = http
+        .get(MC_PROFILE_URL)
+        .bearer_auth(mc_access_token)
+        .timeout(OAUTH_TIMEOUT)
+        .send()
+        .await
+        .map_err(|err| network_error("Minecraft profili", err))?;
+
+    if response.status() == reqwest::StatusCode::NOT_FOUND {
+        return Err(AppError::Other(
+            "Bu Microsoft hesabında Minecraft: Java Edition profili yok. Oyunun bu hesapta \
+             satın alınmış olması gerekir."
+                .to_string(),
+        ));
+    }
+
+    if !response.status().is_success() {
+        return Err(AppError::Other(format!(
+            "Minecraft profili alınamadı (HTTP {}).",
+            response.status()
+        )));
+    }
+
+    Ok(response.json().await?)
+}
+
+/// Microsoft erişim token'ından Minecraft hesabına kadar tüm zinciri yürütür.
+///
+/// XBL → XSTS → Minecraft girişi → profil → hesap + token kaydı.
+async fn complete_microsoft_login(
+    app: &AppHandle,
+    http: &reqwest::Client,
+    ms_access_token: &str,
+    refresh_token: Option<String>,
+) -> AppResult<Account> {
+    let (xbl_token, _xbl_uhs) = xbox_live_auth(http, ms_access_token).await?;
+    let (xsts_token, uhs) = xsts_auth(http, &xbl_token).await?;
+    let login = minecraft_login(http, &uhs, &xsts_token).await?;
+    let profile = minecraft_profile(http, &login.access_token).await?;
+
+    let expires_at = login.expires_in.map(|seconds| {
+        (chrono::Utc::now() + chrono::Duration::seconds(seconds as i64)).to_rfc3339()
+    });
+
+    let mut account = Account {
+        id: uuid::Uuid::new_v4().to_string(),
+        uuid: Account::dashed_uuid(&profile.id),
+        username: profile.name.clone(),
+        account_type: AccountType::Microsoft,
+        access_token: Some(login.access_token.clone()),
+        skin_url: profile.skin_url(),
+        created_at: chrono::Utc::now().to_rfc3339(),
+        expires_at: expires_at.clone(),
+        token_storage: None,
+    };
+
+    let tokens = StoredTokens {
+        access_token: login.access_token,
+        refresh_token,
+        expires_at,
+    };
+
+    // Token'lar keyring'e (gerekirse dosya geri dönüşüne) gider.
+    let storage = save_tokens(app, &tokens).await?;
+    account.token_storage = Some(storage);
+
+    // `account.json` **token'sız** yazılır.
+    persist_account(app, &account).await?;
+
+    Ok(account)
+}
+
+/* ------------------------- Microsoft giriş komutları --------------------- */
+
+/// Cihaz kodu akışını başlatır: kullanıcıya gösterilecek kodu döndürür.
+///
+/// Frontend: `invoke("auth_microsoft_start")`
+#[tauri::command]
+pub async fn auth_microsoft_start(state: State<'_, AppState>) -> AppResult<MsDeviceCode> {
+    let client_id = microsoft_client_id()?;
+
+    let response = state
+        .http
+        .post(MS_DEVICE_CODE_URL)
+        .form(&[("client_id", client_id.as_str()), ("scope", MS_SCOPE)])
+        .timeout(OAUTH_TIMEOUT)
+        .send()
+        .await
+        .map_err(|err| network_error("Microsoft girişi", err))?;
+
+    if !response.status().is_success() {
+        return Err(AppError::Other(format!(
+            "Microsoft cihaz kodu isteği başarısız (HTTP {}).",
+            response.status()
+        )));
+    }
+
+    let body: DeviceCodeResponse = response.json().await?;
+
+    Ok(MsDeviceCode {
+        device_code: body.device_code,
+        user_code: body.user_code,
+        verification_uri: body.verification_uri,
+        expires_in: body.expires_in,
+        interval: body.interval.unwrap_or(5).max(1),
+        message: body.message,
+    })
+}
+
+/// Cihaz kodunu yoklar.
+///
+/// - `{ status: "pending", interval }` → kullanıcı henüz onaylamadı.
+/// - `{ status: "complete", account }` → giriş tamam (token alanı temizlenmiş).
+///
+/// Onay tamamlandığında tüm zincir (XBL → XSTS → Minecraft → profil) işletilir,
+/// token'lar keyring'e yazılır ve hesap `account.json`'a kaydedilir.
+///
+/// Frontend: `invoke("auth_microsoft_poll", { deviceCode })`
+#[tauri::command]
+pub async fn auth_microsoft_poll(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    device_code: String,
+) -> AppResult<MsPollStatus> {
+    let client_id = microsoft_client_id()?;
+
+    let response = state
+        .http
+        .post(MS_TOKEN_URL)
+        .form(&[
+            ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+            ("client_id", client_id.as_str()),
+            ("device_code", device_code.as_str()),
+        ])
+        .timeout(OAUTH_TIMEOUT)
+        .send()
+        .await
+        .map_err(|err| network_error("Microsoft girişi", err))?;
+
+    let payload: TokenResponse = response.json().await?;
+
+    if let Some(error) = payload.error.as_deref() {
+        let interval = map_poll_error(error, payload.error_description.as_deref())?.unwrap_or(5);
+        return Ok(MsPollStatus::Pending { interval });
+    }
+
+    let ms_access_token = payload
+        .access_token
+        .as_deref()
+        .ok_or_else(|| AppError::Other("Microsoft yanıtında erişim token'ı yok.".to_string()))?;
+
+    let account = complete_microsoft_login(
+        &app,
+        &state.http,
+        ms_access_token,
+        payload.refresh_token.clone(),
+    )
+    .await?;
+
+    Ok(MsPollStatus::Complete {
+        account: account.redacted(),
+    })
+}
+
+/// Kayıtlı Microsoft hesabının token'larını yenileme token'ı ile tazeler.
+///
+/// Frontend: `invoke("auth_microsoft_refresh")`
+#[tauri::command]
+pub async fn auth_microsoft_refresh(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> AppResult<Account> {
+    let client_id = microsoft_client_id()?;
+
+    let saved = read_saved_account(&app).await.ok_or_else(|| {
+        AppError::NotFound("Kayıtlı hesap yok. Önce Microsoft ile giriş yapın.".to_string())
+    })?;
+
+    if saved.account_type != AccountType::Microsoft {
+        return Err(AppError::Config(
+            "Yalnızca Microsoft hesaplarının oturumu yenilenebilir.".to_string(),
+        ));
+    }
+
+    let tokens = load_tokens(&app).await.ok_or_else(|| {
+        AppError::NotFound(
+            "Saklanan Microsoft token'ları bulunamadı. Lütfen yeniden giriş yapın.".to_string(),
+        )
+    })?;
+
+    let refresh_token = tokens.refresh_token.ok_or_else(|| {
+        AppError::Config("Yenileme token'ı yok. Lütfen yeniden giriş yapın.".to_string())
+    })?;
+
+    let response = state
+        .http
+        .post(MS_TOKEN_URL)
+        .form(&[
+            ("grant_type", "refresh_token"),
+            ("client_id", client_id.as_str()),
+            ("refresh_token", refresh_token.as_str()),
+            ("scope", MS_SCOPE),
+        ])
+        .timeout(OAUTH_TIMEOUT)
+        .send()
+        .await
+        .map_err(|err| network_error("Microsoft oturum yenileme", err))?;
+
+    let payload: TokenResponse = response.json().await?;
+
+    if let Some(error) = payload.error.as_deref() {
+        return Err(AppError::Config(format!(
+            "Oturum yenilenemedi ({error}). Lütfen yeniden giriş yapın."
+        )));
+    }
+
+    let ms_access_token = payload
+        .access_token
+        .as_deref()
+        .ok_or_else(|| AppError::Other("Microsoft yanıtında erişim token'ı yok.".to_string()))?;
+
+    // Yenileme token'ı döndüyse onu kullan, dönmediyse eskisini koru.
+    let next_refresh = payload.refresh_token.clone().or(Some(refresh_token));
+
+    let mut refreshed =
+        complete_microsoft_login(&app, &state.http, ms_access_token, next_refresh).await?;
+
+    // Kimlik ve oluşturulma tarihi korunur.
+    refreshed.id = saved.id;
+    refreshed.created_at = saved.created_at;
+    persist_account(&app, &refreshed).await?;
+
+    Ok(refreshed.redacted())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn istemci_kimligi_cozuluyor() {
+        assert_eq!(resolve_client_id(Some("abc-123")).unwrap(), "abc-123");
+
+        // Boş / yer tutucu değerler Türkçe yönlendirmeli hata verir.
+        assert!(resolve_client_id(None).is_err());
+        assert!(resolve_client_id(Some("   ")).is_err());
+        assert!(resolve_client_id(Some(DEFAULT_MS_CLIENT_ID)).is_err());
+
+        let message = resolve_client_id(None).unwrap_err().to_string();
+        assert!(message.contains("MINEFORGE_MS_CLIENT_ID"));
+    }
+
+    #[test]
+    fn cihaz_kodu_yaniti_ayristiriliyor() {
+        let body = r#"{
+            "device_code": "DEV123",
+            "user_code": "AB12CD34",
+            "verification_uri": "https://www.microsoft.com/link",
+            "expires_in": 900,
+            "interval": 5,
+            "message": "To sign in, use a web browser..."
+        }"#;
+
+        let parsed: DeviceCodeResponse = serde_json::from_str(body).unwrap();
+        assert_eq!(parsed.device_code, "DEV123");
+        assert_eq!(parsed.user_code, "AB12CD34");
+        assert_eq!(parsed.expires_in, 900);
+        assert_eq!(parsed.interval, Some(5));
+    }
+
+    #[test]
+    fn yoklama_hatalari_turkceye_cevriliyor() {
+        assert_eq!(
+            map_poll_error("authorization_pending", None).unwrap(),
+            Some(5)
+        );
+        assert_eq!(map_poll_error("slow_down", None).unwrap(), Some(8));
+
+        let expired = map_poll_error("expired_token", None)
+            .unwrap_err()
+            .to_string();
+        assert!(expired.contains("süresi doldu"));
+
+        let denied = map_poll_error("access_denied", None)
+            .unwrap_err()
+            .to_string();
+        assert!(denied.contains("reddedildi"));
+
+        let other = map_poll_error("invalid_client", Some("AADSTS7000218"))
+            .unwrap_err()
+            .to_string();
+        assert!(other.contains("invalid_client"));
+        assert!(other.contains("AADSTS7000218"));
+    }
+
+    #[test]
+    fn token_yaniti_basarili_ve_hatali_okunuyor() {
+        let ok: TokenResponse = serde_json::from_str(
+            r#"{"access_token":"ms-tok","refresh_token":"ref","expires_in":3600}"#,
+        )
+        .unwrap();
+        assert!(ok.error.is_none());
+        assert_eq!(ok.access_token.as_deref(), Some("ms-tok"));
+        assert_eq!(ok.refresh_token.as_deref(), Some("ref"));
+
+        let pending: TokenResponse = serde_json::from_str(
+            r#"{"error":"authorization_pending","error_description":"waiting"}"#,
+        )
+        .unwrap();
+        assert_eq!(pending.error.as_deref(), Some("authorization_pending"));
+        assert!(pending.access_token.is_none());
+    }
+
+    #[test]
+    fn xbox_yaniti_uhs_bulunuyor() {
+        let body = r#"{
+            "IssueInstant":"2026-01-01T00:00:00Z",
+            "Token":"xbl-token-abc",
+            "DisplayClaims":{"xui":[{"uhs":"1234567890"}]}
+        }"#;
+
+        let parsed: XboxAuthResponse = serde_json::from_str(body).unwrap();
+        assert_eq!(parsed.token, "xbl-token-abc");
+        assert_eq!(parsed.uhs(), Some("1234567890"));
+
+        let empty: XboxAuthResponse =
+            serde_json::from_str(r#"{"Token":"t","DisplayClaims":{"xui":[]}}"#).unwrap();
+        assert!(empty.uhs().is_none());
+    }
+
+    #[test]
+    fn xsts_hatalari_turkce_mesaja_cevriliyor() {
+        assert!(xsts_error_message(2148916233).contains("Xbox profili yok"));
+        assert!(xsts_error_message(2148916238).contains("Çocuk hesabı"));
+
+        assert!(
+            xsts_error_from_body(r#"{"XErr":2148916233,"Message":"No Xbox account"}"#)
+                .contains("Xbox profili yok")
+        );
+        assert!(
+            xsts_error_from_body(r#"{"Message":"Custom failure"}"#).contains("Custom failure")
+        );
+        assert!(xsts_error_from_body("not json").contains("tekrar deneyin"));
+        assert!(xsts_error_from_body(r#"{"XErr":999}"#).contains("XErr 999"));
+    }
+
+    #[test]
+    fn minecraft_profili_ve_cilt_okunuyor() {
+        let body = r#"{
+            "id":"069a79f444e94726a5befca90e38aaf5",
+            "name":"Notch",
+            "skins":[{"id":"x","state":"ACTIVE","url":"http://textures.minecraft.net/texture/abc","variant":"CLASSIC"}]
+        }"#;
+
+        let profile: MinecraftProfile = serde_json::from_str(body).unwrap();
+        assert_eq!(profile.name, "Notch");
+        assert_eq!(
+            Account::dashed_uuid(&profile.id),
+            "069a79f4-44e9-4726-a5be-fca90e38aaf5"
+        );
+        assert_eq!(
+            profile.skin_url().as_deref(),
+            Some("http://textures.minecraft.net/texture/abc")
+        );
+
+        let no_skins: MinecraftProfile =
+            serde_json::from_str(r#"{"id":"abc","name":"Steve"}"#).unwrap();
+        assert!(no_skins.skin_url().is_none());
+    }
+
+    #[test]
+    fn saklanan_token_jsonu_camelcase_uretilir() {
+        let tokens = StoredTokens {
+            access_token: "mc".to_string(),
+            refresh_token: Some("r".to_string()),
+            expires_at: None,
+        };
+
+        let value = serde_json::to_value(&tokens).unwrap();
+        assert_eq!(value["accessToken"], "mc");
+        assert_eq!(value["refreshToken"], "r");
+        assert!(value.get("refresh_token").is_none());
+    }
+
+    #[test]
+    fn yoklama_durumu_status_alaniyla_serilesiyor() {
+        let pending = serde_json::to_value(MsPollStatus::Pending { interval: 5 }).unwrap();
+        assert_eq!(pending["status"], "pending");
+        assert_eq!(pending["interval"], 5);
+
+        let account = Account {
+            id: "id".to_string(),
+            username: "Steve".to_string(),
+            uuid: "uuid".to_string(),
+            account_type: AccountType::Microsoft,
+            access_token: Some("gizli".to_string()),
+            skin_url: None,
+            created_at: chrono::Utc::now().to_rfc3339(),
+            expires_at: None,
+            token_storage: Some(TokenStorage::Keyring),
+        };
+
+        let complete = serde_json::to_value(MsPollStatus::Complete {
+            account: account.redacted(),
+        })
+        .unwrap();
+        assert_eq!(complete["status"], "complete");
+        assert_eq!(complete["account"]["username"], "Steve");
+        // Token frontend'e sızmaz.
+        assert!(complete["account"]["accessToken"].is_null());
+        assert_eq!(complete["account"]["tokenStorage"], "keyring");
+    }
 }

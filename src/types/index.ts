@@ -14,15 +14,42 @@ export type LauncherPage = "home" | "mods" | "settings";
 
 export type AccountType = "offline" | "microsoft";
 
+/** Hassas token'ların saklandığı yer (`file` = keyring geri dönüşü). */
+export type TokenStorage = "keyring" | "file";
+
 export interface Account {
   id: string;
   username: string;
   uuid: string;
   accountType: AccountType;
+  /** Frontend'e her zaman `null` gelir; token Rust tarafında tutulur. */
   accessToken: string | null;
   skinUrl: string | null;
   createdAt: string;
+  /** Erişim token'ının son kullanma zamanı (RFC3339). */
+  expiresAt: string | null;
+  /** Token'ların saklandığı yer (Microsoft hesabı). */
+  tokenStorage: TokenStorage | null;
 }
+
+/** Microsoft cihaz kodu akışı: kullanıcıya gösterilecek kod ve bilgiler. */
+export interface MsDeviceCode {
+  deviceCode: string;
+  userCode: string;
+  verificationUri: string;
+  expiresIn: number;
+  interval: number;
+  message: string;
+}
+
+/** `auth_microsoft_poll` yanıtı (`status` alanı ile ayrılır). */
+export type MsPollStatus =
+  | { status: "pending"; interval: number }
+  | { status: "complete"; account: Account };
+
+/** Microsoft giriş arayüzü durumu. */
+export type MsLoginStatus = "idle" | "starting" | "waiting" | "checking" | "error";
+
 
 /* ------------------------------- Instance -------------------------------- */
 
