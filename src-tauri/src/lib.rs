@@ -58,6 +58,9 @@ pub fn run() {
             launcher::launcher_launch_instance,
             // modrinth
             modrinth::modrinth_search_mods,
+            modrinth::modrinth_get_project,
+            modrinth::modrinth_list_versions,
+            modrinth::modrinth_install_mod,
             // versions
             versions::versions_fetch_manifest,
             versions::versions_fetch_detail,

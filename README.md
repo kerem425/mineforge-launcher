@@ -111,8 +111,9 @@ minecraft launcher/
         │   ├── instances.rs     # Profil CRUD + instances.json
         │   ├── java.rs          # Java tespiti + Adoptium JRE kurulumu
         │   │                    #   (runtimes/, java://progress, SHA-256)
-        │   ├── launcher.rs      # JVM komut satırı + süreç + profil başlatma
-        │   ├── modrinth.rs      # Modrinth mod arama
+        │   ├── launcher.rs      # JVM komut satırı + çıktı akışı + çökme analizi
+        │   ├── modrinth.rs      # Modrinth arama, detay, sürümler, bağımlılık
+        │   │                    #   çözümleme ve mods/ kurulumu
         │   └── versions.rs      # Manifest + version.json indirme/önbellek
         ├── launch_plan.rs       # Kural motoru (evaluate_rules) + classpath/
         │                        #   JVM/oyun argüman üretimi → LaunchRequest
@@ -125,7 +126,8 @@ minecraft launcher/
             │                    #   JavaInstallProgress/Result/Stage
             ├── launch.rs        # LaunchRequest/Result, LaunchOutputLine,
             │                    #   LaunchExit, CrashAnalysis (Türkçe teşhis)
-            ├── modrinth.rs      # ModrinthProject, SearchResponse
+            ├── modrinth.rs      # Project(Detail), Version, File/Hashes,
+            │                    #   Dependency, ModInstallProgress/Result
             ├── version.rs       # Manifest: VersionType, VersionSummary
             └── version_detail.rs# version.json: Library, Rule, Arguments...
 ```
@@ -149,6 +151,9 @@ Rust parametreleri `snake_case`, JS tarafı `camelCase` gönderir (Tauri otomati
 | `java_get_runtime` | `majorVersion` | `JavaInstallation \| null` |
 | `launcher_build_command` | `request: LaunchRequest` | `LaunchResult` |
 | `modrinth_search_mods` | `query`, `limit?`, `offset?`, `loaders?` | `ModrinthSearchResponse` |
+| `modrinth_get_project` | `projectId` | `ModrinthProjectDetail` |
+| `modrinth_list_versions` | `projectId`, `mcVersion?`, `loader?` | `ModrinthVersion[]` |
+| `modrinth_install_mod` | `instanceId`, `projectId`, `versionId?` | `ModInstallResult` |
 | `versions_fetch_manifest` | `forceRefresh?` | `VersionManifestResponse` |
 | `versions_fetch_detail` | `versionId`, `forceRefresh?` | `VersionDetail` |
 | `versions_build_launch_plan` | `args: { versionId, librariesDir, nativesDir, assetsDir, gameDir, clientJar? }` | `LaunchPlan` |
@@ -171,6 +176,7 @@ Rust parametreleri `snake_case`, JS tarafı `camelCase` gönderir (Tauri otomati
 | `java://progress` | `JavaInstallProgress` | `useLauncherStore` (Adoptium JRE indirme/çıkarma) |
 | `launch://output` | `LaunchOutputLine` | `useLauncherStore` (canlı oyun konsolu, son 300 satır) |
 | `launch://exit` | `LaunchExit` | `useLauncherStore` (çıkış kodu + Türkçe çökme analizi) |
+| `mods://progress` | `ModInstallProgress` | `useLauncherStore` (mod + bağımlılık kurulumu) |
 
 ### Hata sözleşmesi
 
@@ -218,9 +224,9 @@ UI bunu `ErrorBanner` bileşeninde gösterir; ham panic/stacktrace asla gösteri
 - [x] Profil ayarları (minMb/maxMb RAM, özel Java yolu) + "Klasörü Aç"
 
 ### 🚧 Faz 3 — Modrinth Entegrasyonu
-- [ ] Mod sürüm listeleme + uyumluluk filtresi
-- [ ] Bağımlılık çözümleme (`dependencies`)
-- [ ] Tek tıkla `mods/` kurulumu
+- [x] Mod sürüm listeleme + uyumluluk filtresi (`game_versions` + `loaders`, profil bazlı)
+- [x] Bağımlılık çözümleme (`required`, BFS + `VisitedProjects` döngü koruması)
+- [x] Tek tıkla `mods/` kurulumu (SHA1 doğrulamalı, `mods://progress`, önbellek farkındalığı)
 - [ ] `.mrpack` mod paketi kurulumu
 
 ### 🚧 Faz 4 — Microsoft Hesabı

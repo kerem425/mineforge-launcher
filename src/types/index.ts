@@ -136,6 +136,115 @@ export interface ModrinthSearchResponse {
   totalHits: number;
 }
 
+/** Proje lisansı. */
+export interface ModrinthLicense {
+  id: string;
+  name: string;
+}
+
+/** `modrinth_get_project` yanıtı (detay paneli). */
+export interface ModrinthProjectDetail {
+  id: string;
+  slug: string;
+  title: string;
+  description: string;
+  body: string;
+  projectType: string;
+  downloads: number;
+  followers: number;
+  categories: string[];
+  loaders: string[];
+  gameVersions: string[];
+  iconUrl: string | null;
+  sourceUrl: string | null;
+  issuesUrl: string | null;
+  published: string;
+  updated: string;
+  license: ModrinthLicense | null;
+}
+
+/** Modrinth dosya hash'leri. */
+export interface ModrinthHashes {
+  sha1: string;
+  sha512: string;
+}
+
+/** Sürüme ait indirilebilir dosya. */
+export interface ModrinthFile {
+  filename: string;
+  primary: boolean;
+  size: number;
+  url: string;
+  hashes: ModrinthHashes;
+}
+
+/** `required` | `optional` | `incompatible` */
+export type ModrinthDependencyType = "required" | "optional" | "incompatible" | (string & {});
+
+/** Sürümün bağımlılık kaydı. */
+export interface ModrinthDependency {
+  versionId: string | null;
+  projectId: string | null;
+  fileName: string | null;
+  dependencyType: ModrinthDependencyType;
+}
+
+/** `modrinth_list_versions` dizisinin elemanı. */
+export interface ModrinthVersion {
+  id: string;
+  projectId: string;
+  name: string;
+  versionNumber: string;
+  versionType: "release" | "beta" | "alpha" | (string & {});
+  datePublished: string;
+  downloads: number;
+  gameVersions: string[];
+  loaders: string[];
+  files: ModrinthFile[];
+  dependencies: ModrinthDependency[];
+}
+
+/** `mods://progress` event yükü. */
+export interface ModInstallProgress {
+  taskId: string;
+  instanceId: string;
+  projectId: string;
+  fileName: string;
+  completedFiles: number;
+  totalFiles: number;
+  downloadedBytes: number;
+  totalBytes: number;
+  percent: number;
+  finished: boolean;
+  message: string;
+}
+
+/** Kurulumu yapılan tek mod dosyası. */
+export interface InstalledModFile {
+  projectId: string;
+  versionId: string;
+  name: string;
+  fileName: string;
+  path: string;
+  sha1: string;
+  size: number;
+  isDependency: boolean;
+  cached: boolean;
+}
+
+/** `modrinth_install_mod` yanıtı. */
+export interface ModInstallResult {
+  taskId: string;
+  instanceId: string;
+  projectId: string;
+  installed: InstalledModFile[];
+  warnings: string[];
+  downloadedFiles: number;
+  cachedFiles: number;
+  totalBytes: number;
+}
+
+
 /* --------------------------- Mojang sürüm manifesti ----------------------- */
 
 /**

@@ -1,17 +1,147 @@
-import { LoaderCircle, Search, Sparkles } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  Boxes,
+  CheckCircle2,
+  DownloadCloud,
+  ExternalLink,
+  Layers,
+  LoaderCircle,
+  Package,
+  Search,
+  Sparkles,
+  User,
+  X,
+} from "lucide-react";
 import { useLauncherStore } from "@/store/useLauncherStore";
+import type { Instance, ModrinthVersion } from "@/types";
+
+/** Vanilla profil için Modrinth yükleyici filtresi uygulanmaz. */
+const loaderFilter = (profile: Instance): string | null =>
+  profile.loader === "vanilla" ? null : profile.loader;
+
+const VERSION_BADGES: Record<string, string> = {
+  release: "bg-forge-500/15 text-forge-300",
+  beta: "bg-amber-500/15 text-amber-300",
+  alpha: "bg-red-500/15 text-red-300",
+};
+
+const versionBadgeClass = (versionType: string): string =>
+  VERSION_BADGES[versionType] ?? "bg-slate-500/15 text-slate-300";
+
+const formatBytes = (bytes: number): string => {
+  if (!bytes) return "—";
+
+  const units = ["B", "KB", "MB", "GB"];
+  const exponent = Math.min(
+    Math.floor(Math.log(bytes) / Math.log(1024)),
+    units.length - 1,
+  );
+
+  return `${(bytes / 1024 ** exponent).toFixed(exponent === 0 ? 0 : 1)} ${units[exponent]}`;
+};
+
+const formatDate = (value: string): string => {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+
+  return date.toLocaleDateString("tr-TR", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+};
+
+/** Sürümün indirilecek ana dosyasını seçer (Rust `pick_primary_file` ile aynı sıra). */
+const primaryFile = (version: ModrinthVersion) =>
+  version.files.find((file) => file.primary) ??
+  version.files.find((file) => file.filename.toLowerCase().endsWith(".jar")) ??
+  version.files[0] ??
+  null;
 
 export default function ModsPage() {
   const [query, setQuery] = useState("sodium");
+  const [profileId, setProfileId] = useState("");
+
   const searchMods = useLauncherStore((state) => state.searchMods);
   const results = useLauncherStore((state) => state.modrinthResults);
   const isSearching = useLauncherStore((state) => state.isSearchingMods);
+
+  const instances = useLauncherStore((state) => state.instances);
+
+  const modProject = useLauncherStore((state) => state.modProject);
+  const modVersions = useLauncherStore((state) => state.modVersions);
+  const isLoadingModProject = useLauncherStore((state) => state.isLoadingModProject);
+  const isLoadingModVersions = useLauncherStore((state) => state.isLoadingModVersions);
+  const selectedModVersionId = useLauncherStore((state) => state.selectedModVersionId);
+  const isInstallingMod = useLauncherStore((state) => state.isInstallingMod);
+  const modInstallProgress = useLauncherStore((state) => state.modInstallProgress);
+  const lastModInstall = useLauncherStore((state) => state.lastModInstall);
+  const loadModProject = useLauncherStore((state) => state.loadModProject);
+  const selectModVersion = useLauncherStore((state) => state.selectModVersion);
+  const installMod = useLauncherStore((state) => state.installMod);
+  const clearModProject = useLauncherStore((state) => state.clearModProject);
+
+  // Varsayılan hedef profil: listedeki ilk profil.
+  useEffect(() => {
+    if (instances.length === 0) return;
+    if (!profileId || !instances.some((instance) => instance.id === profileId)) {
+      setProfileId(instances[0].id);
+    }
+  }, [instances, profileId]);
+
+  const selectedProfile = useMemo(
+    () => instances.find((instance) => instance.id === profileId) ?? null,
+    [instances, profileId],
+  );
+
+  const selectedVersion = useMemo(
+    () => modVersions.find((version) => version.id === selectedModVersionId) ?? null,
+    [modVersions, selectedModVersionId],
+  );
+
+  const selectedFile = useMemo(
+    () => (selectedVersion ? primaryFile(selectedVersion) : null),
+    [selectedVersion],
+  );
+
+  const requiredDeps = useMemo(
+    () =>
+      selectedVersion
+        ? selectedVersion.dependencies.filter(
+            (dependency) => dependency.dependencyType === "required",
+          )
+        : [],
+    [selectedVersion],
+  );
 
   const handleSearch = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!query.trim()) return;
     await searchMods(query.trim());
+  };
+
+  const handleOpenProject = async (projectId: string) => {
+    await loadModProject(
+      projectId,
+      selectedProfile?.mcVersion ?? null,
+      selectedProfile ? loaderFilter(selectedProfile) : null,
+    );
+  };
+
+  const handleProfileChange = (nextProfileId: string) => {
+    setProfileId(nextProfileId);
+
+    // Açık bir mod varsa sürüm listesi yeni profile göre yenilenir.
+    const profile = instances.find((instance) => instance.id === nextProfileId);
+    if (modProject && profile) {
+      void loadModProject(modProject.id, profile.mcVersion, loaderFilter(profile));
+    }
+  };
+
+  const handleInstall = async () => {
+    if (!selectedProfile || !modProject) return;
+    await installMod(selectedProfile.id, modProject.id, selectedModVersionId);
   };
 
   return (
@@ -20,10 +150,44 @@ export default function ModsPage() {
         <p className="text-[11px] font-semibold uppercase tracking-[0.35em] text-forge-400">Modrinth</p>
         <h1 className="mt-2 text-3xl font-semibold tracking-tight">Modlar</h1>
         <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-slate-400">
-          Modrinth API'si üzerinden mod arayın. İstekler Rust (`reqwest`) tarafından yapılır, sonuçlar
-          doğrudan arayüze aktarılır.
+          Mod arayın, profilinize uygun sürümü seçin ve tek tıkla kurun. Zorunlu bağımlılıklar
+          otomatik çözülür; tüm indirmeler Rust tarafında SHA1 doğrulamalı yapılır.
         </p>
       </header>
+
+      {/* Hedef profil seçimi */}
+      <section className="rounded-2xl border border-white/5 bg-white/[0.03] px-4 py-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="grid size-9 place-items-center rounded-lg bg-forge-500/15 text-forge-300">
+            <Boxes className="size-4" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-slate-200">Hedef profil</p>
+            <p className="text-[11px] text-slate-500">
+              Sürüm listesi bu profilin Minecraft sürümü ve yükleyicisine göre filtrelenir
+            </p>
+          </div>
+
+          {instances.length === 0 ? (
+            <p className="ml-auto text-[11px] text-amber-300/90">
+              Henüz profil yok — önce Kütüphane sayfasından bir sürüm kurun.
+            </p>
+          ) : (
+            <select
+              value={profileId}
+              onChange={(event) => handleProfileChange(event.target.value)}
+              className="ml-auto rounded-lg border border-white/10 bg-slate-950/60 px-3 py-2 text-xs text-slate-100 outline-none transition-colors focus:border-forge-500/60 focus:ring-2 focus:ring-forge-500/20"
+            >
+              {instances.map((instance) => (
+                <option key={instance.id} value={instance.id}>
+                  {instance.name} · {instance.mcVersion}
+                  {instance.loader === "vanilla" ? "" : ` · ${instance.loader}`}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+      </section>
 
       <form onSubmit={handleSearch} className="flex gap-2">
         <div className="relative flex-1">
@@ -40,66 +204,410 @@ export default function ModsPage() {
           disabled={isSearching || query.trim().length === 0}
           className="flex items-center gap-2 rounded-lg bg-forge-500 px-5 text-sm font-semibold text-slate-950 transition-colors hover:bg-forge-400 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
         >
-          {isSearching ? <LoaderCircle className="size-4 animate-spin" /> : <Search className="size-4" />}
+          {isSearching ? (
+            <LoaderCircle className="size-4 animate-spin" />
+          ) : (
+            <Search className="size-4" />
+          )}
           Ara
         </button>
       </form>
 
-      {!results && !isSearching ? (
-        <div className="rounded-2xl border border-dashed border-white/10 bg-white/[0.02] px-6 py-16 text-center">
-          <Sparkles className="mx-auto size-8 text-slate-700" />
-          <p className="mt-3 text-sm font-medium text-slate-300">Aramaya hazır</p>
-          <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-slate-500">
-            Bir mod adı yazıp "Ara" butonuna basın. Faz 3'te sürüm filtreleri, mod paketleri ve tek tıkla
-            kurulum eklenecek.
-          </p>
-        </div>
-      ) : null}
 
-      {results ? (
-        <section className="space-y-4">
-          <p className="text-xs text-slate-500">
-            <span className="font-semibold text-slate-300">{results.totalHits.toLocaleString("tr-TR")}</span> sonuç
-            bulundu — ilk {results.hits.length} tanesi gösteriliyor.
-          </p>
+      <div className="grid gap-6 lg:grid-cols-[1fr_1.05fr]">
+        {/* Sonuç listesi */}
+        <section className="space-y-3">
+          {!results && !isSearching ? (
+            <div className="rounded-2xl border border-dashed border-white/10 bg-white/[0.02] px-6 py-14 text-center">
+              <Sparkles className="mx-auto size-8 text-slate-700" />
+              <p className="mt-3 text-sm font-medium text-slate-300">Aramaya hazır</p>
+              <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-slate-500">
+                Bir mod adı yazıp "Ara" butonuna basın; sonuçlardan birine tıklayarak sürümleri
+                görün ve kurun.
+              </p>
+            </div>
+          ) : null}
 
-          <div className="grid gap-3">
-            {results.hits.map((project) => (
-              <article
-                key={project.projectId}
-                className="flex items-start gap-4 rounded-xl border border-white/5 bg-white/[0.03] p-4 transition-colors hover:border-forge-500/30"
-              >
-                <div className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-lg bg-slate-900/80">
-                  {project.iconUrl ? (
-                    <img src={project.iconUrl} alt="" className="size-12 object-cover" loading="lazy" />
-                  ) : (
-                    <Sparkles className="size-5 text-slate-600" />
-                  )}
-                </div>
+          {results ? (
+            <>
+              <p className="text-xs text-slate-500">
+                <span className="font-semibold text-slate-300">
+                  {results.totalHits.toLocaleString("tr-TR")}
+                </span>{" "}
+                sonuç — ilk {results.hits.length} tanesi gösteriliyor.
+              </p>
 
-                <div className="min-w-0 flex-1">
-                  <h3 className="truncate text-sm font-semibold text-slate-100">{project.title}</h3>
-                  <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-slate-400">
-                    {project.description}
-                  </p>
-                  <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
-                    <span>{project.downloads.toLocaleString("tr-TR")} indirme</span>
-                    {project.author ? <span>· {project.author}</span> : null}
-                    {project.categories.slice(0, 3).map((category) => (
-                      <span
-                        key={category}
-                        className="rounded-full bg-white/5 px-2 py-0.5 text-[10px] text-slate-400"
+              <div className="grid gap-3">
+                {results.hits.map((project) => {
+                  const isActive = modProject?.id === project.projectId;
+
+                  return (
+                    <button
+                      key={project.projectId}
+                      type="button"
+                      onClick={() => void handleOpenProject(project.projectId)}
+                      className={[
+                        "flex w-full items-start gap-4 rounded-xl border p-4 text-left transition-colors",
+                        isActive
+                          ? "border-forge-500/50 bg-forge-500/10"
+                          : "border-white/5 bg-white/[0.03] hover:border-forge-500/30",
+                      ].join(" ")}
+                    >
+                      <div className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-lg bg-slate-900/80">
+                        {project.iconUrl ? (
+                          <img
+                            src={project.iconUrl}
+                            alt=""
+                            className="size-12 object-cover"
+                            loading="lazy"
+                          />
+                        ) : (
+                          <Sparkles className="size-5 text-slate-600" />
+                        )}
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <h3 className="truncate text-sm font-semibold text-slate-100">
+                          {project.title}
+                        </h3>
+                        <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-slate-400">
+                          {project.description}
+                        </p>
+                        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+                          <span>{project.downloads.toLocaleString("tr-TR")} indirme</span>
+                          {project.author ? <span>· {project.author}</span> : null}
+                          {project.categories.slice(0, 3).map((category) => (
+                            <span
+                              key={category}
+                              className="rounded-full bg-white/5 px-2 py-0.5 text-[10px] text-slate-400"
+                            >
+                              {category}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          ) : null}
+        </section>
+
+        {/* Detay paneli */}
+        <aside className="lg:sticky lg:top-6 lg:self-start">
+          {isLoadingModProject ? (
+            <div className="flex items-center justify-center gap-2 rounded-2xl border border-white/5 bg-white/[0.03] px-6 py-16 text-xs text-slate-500">
+              <LoaderCircle className="size-4 animate-spin" />
+              Mod bilgileri alınıyor...
+            </div>
+          ) : modProject ? (
+            <div className="space-y-4">
+              {/* Proje kartı */}
+              <section className="rounded-2xl border border-white/5 bg-white/[0.03] p-5">
+                <div className="flex items-start gap-4">
+                  <div className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-xl bg-slate-900/80">
+                    {modProject.iconUrl ? (
+                      <img src={modProject.iconUrl} alt="" className="size-16 object-cover" />
+                    ) : (
+                      <Package className="size-6 text-slate-600" />
+                    )}
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-start gap-2">
+                      <h2 className="min-w-0 flex-1 truncate text-base font-semibold text-slate-100">
+                        {modProject.title}
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={clearModProject}
+                        title="Detayı kapat"
+                        className="rounded-md p-1 text-slate-500 transition-colors hover:bg-white/5 hover:text-slate-200"
                       >
-                        {category}
+                        <X className="size-3.5" />
+                      </button>
+                    </div>
+                    <p className="mt-1 text-xs leading-relaxed text-slate-400">
+                      {modProject.description}
+                    </p>
+
+                    <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+                      <span className="flex items-center gap-1">
+                        <DownloadCloud className="size-3" />
+                        {modProject.downloads.toLocaleString("tr-TR")}
                       </span>
-                    ))}
+                      <span className="flex items-center gap-1">
+                        <User className="size-3" />
+                        {modProject.followers.toLocaleString("tr-TR")} takipçi
+                      </span>
+                      {modProject.license?.name ? <span>· {modProject.license.name}</span> : null}
+                      {modProject.sourceUrl ? (
+                        <a
+                          href={modProject.sourceUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="flex items-center gap-1 text-forge-300 hover:underline"
+                        >
+                          <ExternalLink className="size-3" />
+                          Kaynak
+                        </a>
+                      ) : null}
+                    </div>
+
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {modProject.loaders.map((loader) => (
+                        <span
+                          key={loader}
+                          className="rounded-full bg-white/5 px-2 py-0.5 text-[10px] text-slate-400"
+                        >
+                          {loader}
+                        </span>
+                      ))}
+                      {modProject.categories.slice(0, 4).map((category) => (
+                        <span
+                          key={category}
+                          className="rounded-full bg-white/5 px-2 py-0.5 text-[10px] text-slate-400"
+                        >
+                          {category}
+                        </span>
+                      ))}
+                    </div>
                   </div>
                 </div>
-              </article>
-            ))}
-          </div>
-        </section>
-      ) : null}
+              </section>
+
+              {/* Sürüm seçimi */}
+              <section className="rounded-2xl border border-white/5 bg-white/[0.03] p-5">
+                <div className="flex items-center justify-between gap-3">
+                  <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-100">
+                    <Layers className="size-4 text-forge-300" />
+                    Sürümler
+                  </h3>
+                  <span className="text-[11px] text-slate-500">
+                    {isLoadingModVersions ? "Yükleniyor..." : `${modVersions.length} uyumlu sürüm`}
+                  </span>
+                </div>
+
+                {isLoadingModVersions ? (
+                  <div className="mt-4 flex items-center gap-2 text-xs text-slate-500">
+                    <LoaderCircle className="size-4 animate-spin" />
+                    Sürümler yükleniyor...
+                  </div>
+                ) : modVersions.length === 0 ? (
+                  <p className="mt-4 rounded-lg border border-dashed border-white/10 px-3 py-4 text-center text-[11px] leading-relaxed text-slate-500">
+                    Bu profil için uyumlu sürüm bulunamadı
+                    {selectedProfile
+                      ? ` (Minecraft ${selectedProfile.mcVersion}${
+                          selectedProfile.loader === "vanilla"
+                            ? ""
+                            : `, ${selectedProfile.loader}`
+                        })`
+                      : ""}
+                    . Farklı bir profil seçmeyi deneyin.
+                  </p>
+                ) : (
+                  <ul className="mt-3 max-h-72 space-y-1.5 overflow-y-auto pr-1">
+                    {modVersions.slice(0, 40).map((version) => {
+                      const isSelected = version.id === selectedModVersionId;
+                      const file = primaryFile(version);
+
+                      return (
+                        <li key={version.id}>
+                          <button
+                            type="button"
+                            onClick={() => selectModVersion(version.id)}
+                            className={[
+                              "w-full rounded-lg border px-3 py-2.5 text-left transition-colors",
+                              isSelected
+                                ? "border-forge-500/50 bg-forge-500/10"
+                                : "border-white/5 bg-slate-950/40 hover:border-white/15",
+                            ].join(" ")}
+                          >
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${versionBadgeClass(
+                                  version.versionType,
+                                )}`}
+                              >
+                                {version.versionType}
+                              </span>
+                              <span className="truncate text-xs font-medium text-slate-200">
+                                {version.name}
+                              </span>
+                              <span className="ml-auto shrink-0 font-mono text-[10px] text-slate-500">
+                                {formatDate(version.datePublished)}
+                              </span>
+                            </div>
+                            <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-slate-500">
+                              <span className="font-mono">{version.versionNumber}</span>
+                              <span>· {version.gameVersions.slice(0, 3).join(", ")}</span>
+                              <span>· {version.loaders.join(", ")}</span>
+                              {file ? <span>· {formatBytes(file.size)}</span> : null}
+                            </div>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </section>
+
+              {/* Kurulum */}
+              <section className="rounded-2xl border border-white/5 bg-white/[0.03] p-5">
+                <div className="flex items-center justify-between gap-3">
+                  <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-100">
+                    <DownloadCloud className="size-4 text-forge-300" />
+                    Kurulum
+                  </h3>
+                  {selectedProfile ? (
+                    <span className="truncate text-[11px] text-slate-500">
+                      Hedef: {selectedProfile.name}
+                    </span>
+                  ) : null}
+                </div>
+
+                {selectedVersion && selectedFile ? (
+                  <p className="mt-3 rounded-lg bg-slate-950/40 px-3 py-2 text-[11px] text-slate-400">
+                    Seçili: <span className="text-slate-200">{selectedVersion.name}</span> ·{" "}
+                    <span className="font-mono text-[10px]">{selectedFile.filename}</span> ·{" "}
+                    {formatBytes(selectedFile.size)}
+                  </p>
+                ) : (
+                  <p className="mt-3 text-[11px] text-slate-500">
+                    Kurmak için listeden bir sürüm seçin.
+                  </p>
+                )}
+
+                {selectedVersion && requiredDeps.length > 0 ? (
+                  <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
+                    <span className="font-semibold text-slate-300">{requiredDeps.length}</span>{" "}
+                    zorunlu bağımlılık otomatik olarak çözülüp kurulacak.
+                  </p>
+                ) : null}
+
+                <div className="mt-3">
+                  <button
+                    type="button"
+                    onClick={() => void handleInstall()}
+                    disabled={!selectedProfile || !selectedVersion || isInstallingMod}
+                    className="flex w-full items-center justify-center gap-2 rounded-lg bg-forge-500 px-4 py-2.5 text-xs font-semibold text-slate-950 transition-colors hover:bg-forge-400 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
+                  >
+                    {isInstallingMod ? (
+                      <>
+                        <LoaderCircle className="size-4 animate-spin" />
+                        Kuruluyor...
+                      </>
+                    ) : (
+                      <>
+                        <DownloadCloud className="size-4" />
+                        Kur
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                {!selectedProfile ? (
+                  <p className="mt-2 text-[11px] text-amber-300/90">
+                    Kurulum için önce bir profil oluşturun.
+                  </p>
+                ) : null}
+
+                {modInstallProgress ? (
+                  <div className="mt-3 space-y-1.5 rounded-lg border border-white/5 bg-slate-950/40 p-3">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="flex items-center gap-1.5 text-slate-300">
+                        {modInstallProgress.finished ? (
+                          <CheckCircle2 className="size-3.5 text-forge-400" />
+                        ) : (
+                          <LoaderCircle className="size-3.5 animate-spin text-forge-400" />
+                        )}
+                        {modInstallProgress.message}
+                      </span>
+                      <span className="font-mono text-slate-400">
+                        {modInstallProgress.percent.toFixed(0)}%
+                      </span>
+                    </div>
+
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                      <div
+                        className="h-full rounded-full bg-forge-500 transition-[width] duration-200"
+                        style={{ width: `${modInstallProgress.percent}%` }}
+                      />
+                    </div>
+
+                    <p className="truncate font-mono text-[10px] text-slate-600">
+                      {modInstallProgress.completedFiles}/{modInstallProgress.totalFiles} dosya ·{" "}
+                      {formatBytes(modInstallProgress.downloadedBytes)} /{" "}
+                      {formatBytes(modInstallProgress.totalBytes)}
+                    </p>
+                  </div>
+                ) : null}
+
+                {lastModInstall ? (
+                  <div className="mt-3 space-y-1.5 rounded-lg border border-white/5 bg-slate-950/40 p-3">
+                    <p className="flex items-center gap-1.5 text-[11px] text-slate-300">
+                      <CheckCircle2 className="size-3.5 text-forge-400" />
+                      {lastModInstall.installed.length} dosya kuruldu
+                      {lastModInstall.cachedFiles > 0
+                        ? ` · ${lastModInstall.cachedFiles} önbellekten`
+                        : ""}
+                      {lastModInstall.downloadedFiles > 0
+                        ? ` · ${lastModInstall.downloadedFiles} indirildi`
+                        : ""}
+                    </p>
+
+                    <ul className="space-y-1">
+                      {lastModInstall.installed.map((file) => (
+                        <li
+                          key={file.fileName}
+                          className="flex items-center gap-2 font-mono text-[10px] text-slate-500"
+                        >
+                          <span className="truncate">{file.fileName}</span>
+                          {file.isDependency ? (
+                            <span className="shrink-0 rounded-full bg-sky-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-sky-300">
+                              bağımlılık
+                            </span>
+                          ) : null}
+                          {file.cached ? (
+                            <span className="shrink-0 rounded-full bg-white/5 px-1.5 py-0.5 text-[9px] text-slate-400">
+                              önbellek
+                            </span>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+
+                {lastModInstall && lastModInstall.warnings.length > 0 ? (
+                  <div className="mt-2 space-y-1 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3">
+                    {lastModInstall.warnings.map((warning) => (
+                      <p
+                        key={warning}
+                        className="flex items-start gap-1.5 text-[10px] leading-relaxed text-amber-200/90"
+                      >
+                        <AlertTriangle className="mt-0.5 size-3 shrink-0" />
+                        {warning}
+                      </p>
+                    ))}
+                  </div>
+                ) : null}
+              </section>
+            </div>
+          ) : (
+            <div className="rounded-2xl border border-dashed border-white/10 bg-white/[0.02] px-6 py-14 text-center">
+              <Package className="mx-auto size-8 text-slate-700" />
+              <p className="mt-3 text-sm font-medium text-slate-300">Bir mod seçin</p>
+              <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-slate-500">
+                Soldaki sonuçlardan birine tıkladığınızda detayları, uyumlu sürümler ve kurulum
+                seçenekleri burada görünecek.
+              </p>
+            </div>
+          )}
+        </aside>
+      </div>
     </div>
   );
 }
+

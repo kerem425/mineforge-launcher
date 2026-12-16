@@ -22,7 +22,11 @@ pub use launch::{
     CrashAnalysis, CrashSeverity, LaunchExit, LaunchOutputLine, LaunchRequest, LaunchResult,
     LaunchStream, LAUNCH_EXIT_EVENT, LAUNCH_OUTPUT_EVENT,
 };
-pub use modrinth::{ModrinthProject, ModrinthSearchResponse};
+pub use modrinth::{
+    InstalledModFile, ModInstallProgress, ModInstallResult, ModrinthDependency, ModrinthFile,
+    ModrinthHashes, ModrinthLicense, ModrinthProject, ModrinthProjectDetail,
+    ModrinthSearchResponse, ModrinthVersion, MODS_PROGRESS_EVENT,
+};
 pub use version::{
     LatestVersions, ManifestSource, VersionManifestResponse, VersionSummary, VersionType,
 };

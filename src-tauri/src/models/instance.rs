@@ -22,6 +22,28 @@ impl Default for LoaderKind {
     }
 }
 
+impl LoaderKind {
+    /// Küçük harfli yükleyici adı (`fabric`, `forge`, `neoforge`, `quilt`, `vanilla`).
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Vanilla => "vanilla",
+            Self::Fabric => "fabric",
+            Self::Forge => "forge",
+            Self::Neoforge => "neoforge",
+            Self::Quilt => "quilt",
+        }
+    }
+
+    /// Modrinth `loaders` filtresi. Vanilla için filtre yok (`None`).
+    pub fn modrinth_loader(&self) -> Option<&'static str> {
+        match self {
+            Self::Vanilla => None,
+            other => Some(other.as_str()),
+        }
+    }
+}
+
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Instance {

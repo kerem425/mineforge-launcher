@@ -13,7 +13,11 @@ import type {
   LaunchExit,
   LaunchOutputLine,
   LaunchResult,
+  ModInstallProgress,
+  ModInstallResult,
+  ModrinthProjectDetail,
   ModrinthSearchResponse,
+  ModrinthVersion,
   VersionDetail,
   VersionManifestResponse,
 } from "@/types";
@@ -52,6 +56,25 @@ interface LauncherState {
   modrinthResults: ModrinthSearchResponse | null;
   isSearchingMods: boolean;
   searchMods: (query: string) => Promise<void>;
+
+  /* Modrinth proje detayı, sürüm seçimi ve kurulum */
+  modProject: ModrinthProjectDetail | null;
+  modVersions: ModrinthVersion[];
+  isLoadingModProject: boolean;
+  isLoadingModVersions: boolean;
+  selectedModVersionId: string | null;
+  isInstallingMod: boolean;
+  modInstallTaskId: string | null;
+  modInstallProgress: ModInstallProgress | null;
+  lastModInstall: ModInstallResult | null;
+  loadModProject: (
+    projectId: string,
+    mcVersion?: string | null,
+    loader?: string | null,
+  ) => Promise<void>;
+  selectModVersion: (versionId: string | null) => void;
+  installMod: (instanceId: string, projectId: string, versionId?: string | null) => Promise<void>;
+  clearModProject: () => void;
 
   /* Mojang sürüm manifesti */
   versionManifest: VersionManifestResponse | null;
@@ -129,6 +152,9 @@ let javaUnlisten: UnlistenFn | null = null;
 /** `launch://output` ve `launch://exit` dinleyicileri. */
 let launchOutputUnlisten: UnlistenFn | null = null;
 let launchExitUnlisten: UnlistenFn | null = null;
+
+/** `mods://progress` (Modrinth mod kurulumu) dinleyicisi — tek sefer kurulur. */
+let modsProgressUnlisten: UnlistenFn | null = null;
 
 /** Konsolda tutulacak en fazla satır sayısı (bellek dostu). */
 const MAX_CONSOLE_LINES = 300;
@@ -259,6 +285,106 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       set({ error: toErrorMessage(err), isSearchingMods: false });
     }
   },
+
+  /* ------------------- Modrinth detay / sürüm / kurulum ------------------ */
+  modProject: null,
+  modVersions: [],
+  isLoadingModProject: false,
+  isLoadingModVersions: false,
+  selectedModVersionId: null,
+  isInstallingMod: false,
+  modInstallTaskId: null,
+  modInstallProgress: null,
+  lastModInstall: null,
+
+  loadModProject: async (projectId, mcVersion = null, loader = null) => {
+    if (!isTauriRuntime()) {
+      set({ error: DEFAULT_ERROR });
+      return;
+    }
+
+    set({
+      isLoadingModProject: true,
+      isLoadingModVersions: true,
+      modProject: null,
+      modVersions: [],
+      selectedModVersionId: null,
+      modInstallProgress: null,
+      lastModInstall: null,
+      error: null,
+    });
+
+    try {
+      // Proje detayı + profille uyumlu sürümler paralel çekilir.
+      const [modProject, modVersions] = await Promise.all([
+        invoke<ModrinthProjectDetail>("modrinth_get_project", { projectId }),
+        invoke<ModrinthVersion[]>("modrinth_list_versions", { projectId, mcVersion, loader }),
+      ]);
+
+      set({
+        modProject,
+        modVersions,
+        selectedModVersionId: modVersions[0]?.id ?? null,
+        isLoadingModProject: false,
+        isLoadingModVersions: false,
+      });
+    } catch (err) {
+      set({
+        error: toErrorMessage(err),
+        isLoadingModProject: false,
+        isLoadingModVersions: false,
+      });
+    }
+  },
+
+  selectModVersion: (versionId) => set({ selectedModVersionId: versionId }),
+
+  installMod: async (instanceId, projectId, versionId = null) => {
+    if (!isTauriRuntime()) {
+      set({ error: DEFAULT_ERROR });
+      return;
+    }
+
+    // Rust tarafındaki görev kimliğiyle aynı formül (ilerleme filtresi için).
+    const taskId = `mod-${instanceId}-${projectId}`;
+
+    set({
+      isInstallingMod: true,
+      modInstallTaskId: taskId,
+      modInstallProgress: null,
+      lastModInstall: null,
+      error: null,
+    });
+
+    try {
+      const result = await invoke<ModInstallResult>("modrinth_install_mod", {
+        instanceId,
+        projectId,
+        versionId,
+      });
+
+      set({
+        isInstallingMod: false,
+        modInstallTaskId: null,
+        lastModInstall: result,
+      });
+    } catch (err) {
+      set({
+        error: toErrorMessage(err),
+        isInstallingMod: false,
+        modInstallTaskId: null,
+      });
+    }
+  },
+
+  clearModProject: () =>
+    set({
+      modProject: null,
+      modVersions: [],
+      selectedModVersionId: null,
+      modInstallProgress: null,
+      lastModInstall: null,
+    }),
 
   /* --------------------------- Sürüm manifesti --------------------------- */
   versionManifest: null,
@@ -567,6 +693,16 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
 
       void useLauncherStore.getState().refreshInstances();
     });
+
+    // Mod kurulumu ilerlemesi (yalnızca etkin görevin olayları).
+    modsProgressUnlisten = await listen<ModInstallProgress>("mods://progress", (event) => {
+      const progress = event.payload;
+      const state = useLauncherStore.getState();
+
+      if (state.modInstallTaskId && progress.taskId !== state.modInstallTaskId) return;
+
+      useLauncherStore.setState({ modInstallProgress: progress });
+    });
   },
 
   detachListeners: () => {
@@ -581,6 +717,9 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
 
     launchExitUnlisten?.();
     launchExitUnlisten = null;
+
+    modsProgressUnlisten?.();
+    modsProgressUnlisten = null;
   },
 
   /* ----------------------------- Genel durum ----------------------------- */
