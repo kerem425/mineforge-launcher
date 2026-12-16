@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { Boxes, Coffee, FolderPlus, MemoryStick } from "lucide-react";
+import { Boxes, Coffee, FileArchive, FolderPlus, MemoryStick } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import GameConsole from "@/components/GameConsole";
 import InstanceCard from "@/components/InstanceCard";
 import InstanceSettingsModal from "@/components/InstanceSettingsModal";
+import MrpackImportModal from "@/components/MrpackImportModal";
 import OfflineLoginCard from "@/components/OfflineLoginCard";
 import VersionPickerModal from "@/components/VersionPickerModal";
 import { useLauncherStore } from "@/store/useLauncherStore";
@@ -31,6 +32,7 @@ function StatCard({ label, value, hint, icon: Icon }: StatCardProps) {
 
 export default function HomePage() {
   const [isPickerOpen, setIsPickerOpen] = useState(false);
+  const [isMrpackOpen, setIsMrpackOpen] = useState(false);
   const [settingsInstance, setSettingsInstance] = useState<Instance | null>(null);
 
   const account = useLauncherStore((state) => state.account);
@@ -86,16 +88,27 @@ export default function HomePage() {
 
       <div className="grid gap-6 lg:grid-cols-[1.6fr_1fr]">
         <section className="space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">Sürümler</h2>
-            <button
-              type="button"
-              onClick={() => setIsPickerOpen(true)}
-              className="flex items-center gap-2 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:border-forge-500/40 hover:text-forge-300"
-            >
-              <FolderPlus className="size-3.5" />
-              Sürüm ekle
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setIsMrpackOpen(true)}
+                title="Modrinth .mrpack mod paketi içe aktar"
+                className="flex items-center gap-2 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:border-forge-500/40 hover:text-forge-300"
+              >
+                <FileArchive className="size-3.5" />
+                Mod paketi içe aktar
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsPickerOpen(true)}
+                className="flex items-center gap-2 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:border-forge-500/40 hover:text-forge-300"
+              >
+                <FolderPlus className="size-3.5" />
+                Sürüm ekle
+              </button>
+            </div>
           </div>
 
           {instances.length === 0 ? (
@@ -166,6 +179,8 @@ export default function HomePage() {
       </div>
 
       <VersionPickerModal open={isPickerOpen} onClose={() => setIsPickerOpen(false)} />
+
+      <MrpackImportModal open={isMrpackOpen} onClose={() => setIsMrpackOpen(false)} />
 
       <InstanceSettingsModal
         instance={settingsInstance}

@@ -88,7 +88,8 @@ minecraft launcher/
 │   ├── App.tsx                  # Sayfa yönlendirme iskeleti
 │   ├── index.css                # Tailwind v4 + tema tokenları
 │   ├── components/              # Sidebar, InstanceCard, VersionPickerModal,
-│   │                            #   InstanceSettingsModal, GameConsole, ...
+│   │                            #   InstanceSettingsModal, GameConsole,
+│   │                            #   InstalledModsPanel, MrpackImportModal, ...
 │   ├── pages/                   # HomePage, ModsPage, SettingsPage
 │   ├── store/                   # useLauncherStore (Zustand)
 │   └── types/                   # Rust modelleriyle birebir eşleşen TS tipleri
@@ -128,6 +129,8 @@ minecraft launcher/
             │                    #   LaunchExit, CrashAnalysis (Türkçe teşhis)
             ├── modrinth.rs      # Project(Detail), Version, File/Hashes,
             │                    #   Dependency, ModInstallProgress/Result
+            ├── mods.rs          # InstalledMod + dosya adı yardımcıları
+            ├── mrpack.rs        # MrpackIndex/File/Deps, Info/Progress/Result
             ├── version.rs       # Manifest: VersionType, VersionSummary
             └── version_detail.rs# version.json: Library, Rule, Arguments...
 ```
@@ -165,6 +168,11 @@ Rust parametreleri `snake_case`, JS tarafı `camelCase` gönderir (Tauri otomati
 | `instances_update_settings` | `instanceId`, `memoryMb?`, `minMemoryMb?`, `javaPath?` | `Instance` |
 | `instances_open_folder` | `instanceId`, `subDir?` | `string` |
 | `instances_sub_dirs` | — | `string[]` |
+| `instances_list_mods` | `instanceId` | `InstalledMod[]` |
+| `mods_toggle_mod` | `instanceId`, `fileName`, `enabled` | `InstalledMod` |
+| `mods_delete_mod` | `instanceId`, `fileName` | `()` |
+| `installer_inspect_mrpack` | `mrpackPath` | `MrpackInfo` |
+| `installer_import_mrpack` | `mrpackPath`, `instanceName?` | `MrpackImportResult` |
 | `launcher_launch_instance` | `instanceId` | `LaunchResult` |
 
 ### Event'ler
@@ -177,6 +185,7 @@ Rust parametreleri `snake_case`, JS tarafı `camelCase` gönderir (Tauri otomati
 | `launch://output` | `LaunchOutputLine` | `useLauncherStore` (canlı oyun konsolu, son 300 satır) |
 | `launch://exit` | `LaunchExit` | `useLauncherStore` (çıkış kodu + Türkçe çökme analizi) |
 | `mods://progress` | `ModInstallProgress` | `useLauncherStore` (mod + bağımlılık kurulumu) |
+| `mrpack://progress` | `MrpackProgress` | `useLauncherStore` (`.mrpack` içe aktarma) |
 
 ### Hata sözleşmesi
 
@@ -227,7 +236,8 @@ UI bunu `ErrorBanner` bileşeninde gösterir; ham panic/stacktrace asla gösteri
 - [x] Mod sürüm listeleme + uyumluluk filtresi (`game_versions` + `loaders`, profil bazlı)
 - [x] Bağımlılık çözümleme (`required`, BFS + `VisitedProjects` döngü koruması)
 - [x] Tek tıkla `mods/` kurulumu (SHA1 doğrulamalı, `mods://progress`, önbellek farkındalığı)
-- [ ] `.mrpack` mod paketi kurulumu
+- [x] Kurulu mod yönetimi: listeleme, `.jar` ↔ `.jar.disabled` aç/kapat, silme (yol geçişi koruması)
+- [x] `.mrpack` mod paketi içe aktarma: `modrinth.index.json` → profil oluştur → paralel SHA1 indirme → `overrides/` kopyala
 
 ### 🚧 Faz 4 — Microsoft Hesabı
 - [ ] Cihaz kodu akışı (OAuth 2.0) + Xbox Live/XSTS zinciri

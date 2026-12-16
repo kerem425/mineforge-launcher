@@ -13,7 +13,10 @@ use tauri::{AppHandle, Manager};
 
 use crate::commands::installer::{instance_dir, is_safe_id, prepare_instance_dirs};
 use crate::error::{AppError, AppResult};
-use crate::models::{Instance, InstanceStore, INSTANCE_SUB_DIRS};
+use crate::models::mods::{
+    base_mod_name, display_mod_name, is_disabled_jar, is_mod_file, InstalledMod, DISABLED_SUFFIX,
+};
+use crate::models::{Instance, InstanceStore, LoaderKind, INSTANCE_SUB_DIRS};
 
 const STORE_FILE: &str = "instances.json";
 
@@ -104,8 +107,33 @@ pub struct CreateInstanceArgs {
 /// Frontend: `invoke("instances_create", { args: { name, mcVersion, memoryMb } })`
 #[tauri::command]
 pub async fn instances_create(app: AppHandle, args: CreateInstanceArgs) -> AppResult<Instance> {
-    let name = args.name.trim().to_string();
-    let mc_version = args.mc_version.trim().to_string();
+    create_instance_internal(
+        &app,
+        &args.name,
+        &args.mc_version,
+        LoaderKind::Vanilla,
+        None,
+        args.memory_mb.unwrap_or(4096),
+        args.java_path.as_deref(),
+    )
+    .await
+}
+
+/// Profil kaydını oluşturur (komut dışından da kullanılır: `.mrpack` içe aktarma).
+///
+/// Ad doğrulaması, aynı adlı profil kontrolü, izole klasör hazırlığı ve
+/// `instances.json` yazımı burada tek yerde toplanır.
+pub async fn create_instance_internal(
+    app: &AppHandle,
+    name: &str,
+    mc_version: &str,
+    loader: LoaderKind,
+    loader_version: Option<String>,
+    memory_mb: u32,
+    java_path: Option<&str>,
+) -> AppResult<Instance> {
+    let name = name.trim().to_string();
+    let mc_version = mc_version.trim().to_string();
 
     if name.len() < 2 || name.len() > 48 {
         return Err(AppError::Config(
@@ -119,7 +147,7 @@ pub async fn instances_create(app: AppHandle, args: CreateInstanceArgs) -> AppRe
         )));
     }
 
-    let mut store = load_instances(&app).await?;
+    let mut store = load_instances(app).await?;
 
     // Aynı adla ikinci profil oluşturulmasın (kullanıcı karışmasın).
     if store
@@ -133,15 +161,19 @@ pub async fn instances_create(app: AppHandle, args: CreateInstanceArgs) -> AppRe
     }
 
     let mut instance = Instance::new(&name, &mc_version);
-    instance.memory_mb = args.memory_mb.unwrap_or(4096).clamp(1024, 32_768);
-    instance.java_path = args.java_path.filter(|path| !path.trim().is_empty());
+    instance.loader = loader;
+    instance.loader_version = loader_version.filter(|version| !version.trim().is_empty());
+    instance.memory_mb = memory_mb.clamp(1024, 32_768);
+    instance.java_path = java_path
+        .map(|path| path.trim().to_string())
+        .filter(|path| !path.is_empty());
 
-    let instance_path = instance_dir(&app, &instance.id)?;
+    let instance_path = instance_dir(app, &instance.id)?;
     prepare_instance_dirs(&instance_path).await?;
     instance.game_dir = instance_path.to_string_lossy().to_string();
 
     store.instances.push(instance.clone());
-    save_instances(&app, &store).await?;
+    save_instances(app, &store).await?;
 
     Ok(instance)
 }
@@ -314,3 +346,241 @@ pub async fn touch_last_played(app: &AppHandle, instance_id: &str) -> AppResult<
 pub fn instances_sub_dirs() -> Vec<&'static str> {
     INSTANCE_SUB_DIRS.to_vec()
 }
+
+/* ------------------------------ Kurulu modlar ----------------------------- */
+
+/// `mods/` dizini: `<instances>/<id>/mods`.
+fn mods_dir(app: &AppHandle, instance_id: &str) -> AppResult<PathBuf> {
+    Ok(instance_dir(app, instance_id)?.join("mods"))
+}
+
+/// Dosya adı güvenli mi? (yol geçişi / ayırıcı / sürücü harfi yasak)
+///
+/// `mods/` içindeki tek bir dosyayı hedeflediğimiz için yalnızca düz dosya adı
+/// kabul edilir: ayırıcı (`/`, `\`), `..`, `:` ve kontrol karakterleri reddedilir.
+pub(crate) fn is_safe_file_name(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 200
+        && !value.contains("..")
+        && !value.contains('/')
+        && !value.contains('\\')
+        && !value.contains(':')
+        && !value.chars().any(|c| c.is_control())
+}
+
+/// Profilin `mods/` klasöründeki modları listeler (`.jar` ve `.jar.disabled`).
+///
+/// Sıralama: etkin modlar önce, sonra mod adına göre alfabetik.
+///
+/// Frontend: `invoke("instances_list_mods", { instanceId })`
+#[tauri::command]
+pub async fn instances_list_mods(
+    app: AppHandle,
+    instance_id: String,
+) -> AppResult<Vec<InstalledMod>> {
+    if !is_safe_id(&instance_id) {
+        return Err(AppError::Config(format!(
+            "Geçersiz profil kimliği: {instance_id}"
+        )));
+    }
+
+    let dir = mods_dir(&app, &instance_id)?;
+
+    if !tokio::fs::try_exists(&dir).await.unwrap_or(false) {
+        return Ok(Vec::new());
+    }
+
+    let mut entries = tokio::fs::read_dir(&dir).await?;
+    let mut mods: Vec<InstalledMod> = Vec::new();
+
+    while let Some(entry) = entries.next_entry().await? {
+        let file_name = entry.file_name().to_string_lossy().to_string();
+
+        if !is_mod_file(&file_name) {
+            continue;
+        }
+
+        let metadata = match entry.metadata().await {
+            Ok(metadata) if metadata.is_file() => metadata,
+            _ => continue,
+        };
+
+        let enabled = !is_disabled_jar(&file_name);
+        let base = base_mod_name(&file_name).to_string();
+        let modified_at = metadata
+            .modified()
+            .ok()
+            .map(|time| chrono::DateTime::<chrono::Utc>::from(time).to_rfc3339());
+
+        mods.push(InstalledMod {
+            mod_name: display_mod_name(&base),
+            base_name: base,
+            file_name,
+            size: metadata.len(),
+            enabled,
+            modified_at,
+        });
+    }
+
+    mods.sort_by(|a, b| {
+        b.enabled
+            .cmp(&a.enabled)
+            .then_with(|| a.mod_name.to_lowercase().cmp(&b.mod_name.to_lowercase()))
+            .then_with(|| a.file_name.cmp(&b.file_name))
+    });
+
+    Ok(mods)
+}
+
+/// Modu etkinleştirir / devre dışı bırakır (`.jar` ↔ `.jar.disabled`).
+///
+/// Diskteki dosya adı `file_name` ile verilir (`.disabled` dahil). Hedef ad
+/// zaten varsa Türkçe hata döner (üzerine yazılmaz).
+///
+/// Frontend: `invoke("mods_toggle_mod", { instanceId, fileName, enabled })`
+#[tauri::command]
+pub async fn mods_toggle_mod(
+    app: AppHandle,
+    instance_id: String,
+    file_name: String,
+    enabled: bool,
+) -> AppResult<InstalledMod> {
+    if !is_safe_id(&instance_id) {
+        return Err(AppError::Config(format!(
+            "Geçersiz profil kimliği: {instance_id}"
+        )));
+    }
+
+    if !is_safe_file_name(&file_name) || !is_mod_file(&file_name) {
+        return Err(AppError::Config(format!(
+            "Geçersiz mod dosyası adı: {file_name}"
+        )));
+    }
+
+    let dir = mods_dir(&app, &instance_id)?;
+    let source = dir.join(&file_name);
+
+    if !tokio::fs::try_exists(&source).await.unwrap_or(false) {
+        return Err(AppError::NotFound(format!(
+            "Mod dosyası bulunamadı: {file_name}"
+        )));
+    }
+
+    let base = base_mod_name(&file_name).to_string();
+    let target_name = if enabled {
+        base.clone()
+    } else {
+        format!("{base}{DISABLED_SUFFIX}")
+    };
+
+    if target_name != file_name {
+        let target = dir.join(&target_name);
+
+        if tokio::fs::try_exists(&target).await.unwrap_or(false) {
+            return Err(AppError::Config(format!(
+                "Hedef dosya zaten var: {target_name}. Önce mevcut kopyayı kaldırın."
+            )));
+        }
+
+        tokio::fs::rename(&source, &target).await?;
+    }
+
+    let metadata = tokio::fs::metadata(dir.join(&target_name)).await?;
+    let modified_at = metadata
+        .modified()
+        .ok()
+        .map(|time| chrono::DateTime::<chrono::Utc>::from(time).to_rfc3339());
+
+    Ok(InstalledMod {
+        mod_name: display_mod_name(&base),
+        base_name: base,
+        file_name: target_name,
+        size: metadata.len(),
+        enabled,
+        modified_at,
+    })
+}
+
+/// Mod dosyasını `mods/` klasöründen siler.
+///
+/// Frontend: `invoke("mods_delete_mod", { instanceId, fileName })`
+#[tauri::command]
+pub async fn mods_delete_mod(
+    app: AppHandle,
+    instance_id: String,
+    file_name: String,
+) -> AppResult<()> {
+    if !is_safe_id(&instance_id) {
+        return Err(AppError::Config(format!(
+            "Geçersiz profil kimliği: {instance_id}"
+        )));
+    }
+
+    if !is_safe_file_name(&file_name) || !is_mod_file(&file_name) {
+        return Err(AppError::Config(format!(
+            "Geçersiz mod dosyası adı: {file_name}"
+        )));
+    }
+
+    let path = mods_dir(&app, &instance_id)?.join(&file_name);
+
+    if !tokio::fs::try_exists(&path).await.unwrap_or(false) {
+        return Err(AppError::NotFound(format!(
+            "Mod dosyası bulunamadı: {file_name}"
+        )));
+    }
+
+    tokio::fs::remove_file(&path).await?;
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn guvenli_dosya_adi_kontrolu() {
+        assert!(is_safe_file_name("sodium-fabric-0.9.4.jar"));
+        assert!(is_safe_file_name("fabric-api-0.115.0.jar.disabled"));
+
+        // Yol geçişi / ayırıcı / sürücü harfi reddedilir.
+        assert!(!is_safe_file_name(""));
+        assert!(!is_safe_file_name("../evil.jar"));
+        assert!(!is_safe_file_name("sub/mod.jar"));
+        assert!(!is_safe_file_name("sub\\mod.jar"));
+        assert!(!is_safe_file_name("C:mod.jar"));
+        assert!(!is_safe_file_name("a..jar"));
+        assert!(!is_safe_file_name(&"x".repeat(201)));
+    }
+
+    #[test]
+    fn mod_dosyasi_tanima_ve_temel_ad() {
+        assert!(is_mod_file("sodium.jar"));
+        assert!(is_mod_file("sodium.jar.disabled"));
+        assert!(!is_mod_file("sodium.zip"));
+        assert!(!is_mod_file("notes.txt"));
+
+        assert!(!is_disabled_jar("sodium.jar"));
+        assert!(is_disabled_jar("sodium.jar.disabled"));
+
+        assert_eq!(base_mod_name("sodium.jar"), "sodium.jar");
+        assert_eq!(base_mod_name("sodium.jar.disabled"), "sodium.jar");
+    }
+
+    #[test]
+    fn gorunen_mod_adi_turetiliyor() {
+        assert_eq!(
+            display_mod_name("sodium-fabric-0.9.4.jar"),
+            "sodium fabric"
+        );
+        assert_eq!(
+            display_mod_name("fabric-api-0.115.0+1.21.4.jar"),
+            "fabric api"
+        );
+        assert_eq!(display_mod_name("iris-1.8.0.jar.disabled"), "iris");
+        // Sürüm bilgisi olmayan isimler olduğu gibi kalır.
+        assert_eq!(display_mod_name("jei.jar"), "jei");
+    }
+}
+

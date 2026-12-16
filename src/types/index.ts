@@ -244,6 +244,66 @@ export interface ModInstallResult {
   totalBytes: number;
 }
 
+/* --------------------------- Kurulu modlar (mods/) ------------------------ */
+
+/** `mods/` klasöründeki tek bir mod dosyası. */
+export interface InstalledMod {
+  /** Diskteki gerçek dosya adı (`.jar` veya `.jar.disabled`). */
+  fileName: string;
+  /** `.disabled` atılmış temel ad. */
+  baseName: string;
+  /** Kullanıcıya gösterilen okunaklı mod adı (dosya adından türetilir). */
+  modName: string;
+  size: number;
+  enabled: boolean;
+  modifiedAt: string | null;
+}
+
+/* ------------------------ `.mrpack` mod paketi ---------------------------- */
+
+/** `installer_inspect_mrpack` yanıtı: içe aktarma öncesi paket özeti. */
+export interface MrpackInfo {
+  name: string;
+  versionId: string;
+  summary: string;
+  mcVersion: string;
+  loader: LoaderKind;
+  loaderVersion: string | null;
+  fileCount: number;
+  skippedCount: number;
+  totalSize: number;
+}
+
+/** `mrpack://progress` event yükü. */
+export interface MrpackProgress {
+  taskId: string;
+  packName: string;
+  stage: "preparing" | "downloading" | "overrides" | "finished" | (string & {});
+  fileName: string;
+  completedFiles: number;
+  totalFiles: number;
+  downloadedBytes: number;
+  totalBytes: number;
+  percent: number;
+  finished: boolean;
+  message: string;
+}
+
+/** `installer_import_mrpack` sonucu. */
+export interface MrpackImportResult {
+  taskId: string;
+  instance: Instance;
+  packName: string;
+  filesInstalled: number;
+  filesSkipped: number;
+  overridesCopied: number;
+  downloadedFiles: number;
+  cachedFiles: number;
+  totalBytes: number;
+  warnings: string[];
+}
+
+
 
 /* --------------------------- Mojang sürüm manifesti ----------------------- */
 

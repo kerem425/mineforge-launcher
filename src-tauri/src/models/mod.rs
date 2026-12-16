@@ -10,6 +10,8 @@ pub mod instance;
 pub mod java;
 pub mod launch;
 pub mod modrinth;
+pub mod mods;
+pub mod mrpack;
 pub mod version;
 pub mod version_detail;
 
@@ -26,6 +28,11 @@ pub use modrinth::{
     InstalledModFile, ModInstallProgress, ModInstallResult, ModrinthDependency, ModrinthFile,
     ModrinthHashes, ModrinthLicense, ModrinthProject, ModrinthProjectDetail,
     ModrinthSearchResponse, ModrinthVersion, MODS_PROGRESS_EVENT,
+};
+pub use mods::InstalledMod;
+pub use mrpack::{
+    MrpackDependencies, MrpackFile, MrpackHashes, MrpackImportResult, MrpackIndex, MrpackInfo,
+    MrpackProgress, MRPACK_PROGRESS_EVENT,
 };
 pub use version::{
     LatestVersions, ManifestSource, VersionManifestResponse, VersionSummary, VersionType,

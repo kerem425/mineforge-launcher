@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "MineForge ana penceresi için temel yetkiler",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "dialog:default"]
 }

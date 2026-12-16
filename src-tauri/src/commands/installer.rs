@@ -19,8 +19,12 @@ use crate::commands::downloader;
 use crate::error::{AppError, AppResult};
 use crate::launch_plan::{build_launch_plan, LaunchPaths, RuleContext};
 use crate::models::install::{InstallProgress, InstallResult, InstallStage};
+use crate::models::mrpack::client_supported;
 use crate::models::version_detail::{ExtractRules, VersionDetail};
-use crate::models::INSTANCE_SUB_DIRS;
+use crate::models::{
+    MrpackImportResult, MrpackIndex, MrpackInfo, MrpackProgress, INSTANCE_SUB_DIRS,
+    MRPACK_PROGRESS_EVENT,
+};
 use crate::AppState;
 
 /// Aynı anda indirilecek dosya sayısı.
@@ -787,6 +791,446 @@ async fn install_inner(
     Ok(result)
 }
 
+/* ----------------------- .mrpack mod paketi içe aktarma ------------------- */
+
+/// `.mrpack` zip arşivinden `modrinth.index.json` içeriğini okur (bloke etmez).
+fn read_mrpack_index(archive: &Path) -> AppResult<MrpackIndex> {
+    let file = std::fs::File::open(archive).map_err(|err| {
+        AppError::NotFound(format!(
+            "Mod paketi açılamadı ({}): {err}",
+            archive.display()
+        ))
+    })?;
+
+    let mut zip = zip::ZipArchive::new(file)
+        .map_err(|err| AppError::Config(format!("Geçersiz .mrpack dosyası (zip okunamadı): {err}")))?;
+
+    let mut entry = zip.by_name("modrinth.index.json").map_err(|_| {
+        AppError::Config(
+            "Paket geçerli bir .mrpack değil: `modrinth.index.json` bulunamadı.".to_string(),
+        )
+    })?;
+
+    let mut contents = String::new();
+    std::io::Read::read_to_string(&mut entry, &mut contents)?;
+
+    serde_json::from_str::<MrpackIndex>(&contents)
+        .map_err(|err| AppError::Config(format!("`modrinth.index.json` okunamadı: {err}")))
+}
+
+/// Paket dosyasının göreli yolunu doğrular ve parçalara ayırır.
+///
+/// Mutlak yollar, sürücü harfleri ve `..` bileşenleri reddedilir; boş bileşen
+/// ve ters bölü (`\`) normalize edilir. Güvenli değilse `None` döner.
+pub(crate) fn safe_relative_parts(path: &str) -> Option<Vec<String>> {
+    let normalized = path.trim().replace('\\', "/");
+
+    if normalized.is_empty() || normalized.starts_with('/') || normalized.contains(':') {
+        return None;
+    }
+
+    let mut parts: Vec<String> = Vec::new();
+
+    for part in normalized.split('/') {
+        if part.is_empty() || part == "." {
+            continue;
+        }
+
+        if part == ".." {
+            return None;
+        }
+
+        parts.push(part.to_string());
+    }
+
+    (!parts.is_empty()).then_some(parts)
+}
+
+/// Index'ten içe aktarma özetini üretir (indirme yapmaz).
+fn summarize_index(index: &MrpackIndex, source: &str) -> AppResult<MrpackInfo> {
+    if !index.game.is_empty() && !index.game.eq_ignore_ascii_case("minecraft") {
+        return Err(AppError::Config(format!(
+            "Desteklenmeyen paket oyunu: {} (yalnızca Minecraft desteklenir).",
+            index.game
+        )));
+    }
+
+    if index.dependencies.minecraft.trim().is_empty() {
+        return Err(AppError::Config(format!(
+            "Paket Minecraft sürümü belirtmiyor: {source}"
+        )));
+    }
+
+    let (loader, loader_version) = index.dependencies.loader();
+    let mut file_count = 0u32;
+    let mut skipped_count = 0u32;
+    let mut total_size = 0u64;
+
+    for file in &index.files {
+        if !client_supported(file) {
+            skipped_count += 1;
+            continue;
+        }
+
+        file_count += 1;
+        total_size += file.file_size;
+    }
+
+    Ok(MrpackInfo {
+        name: if index.name.trim().is_empty() {
+            "Mod Paketi".to_string()
+        } else {
+            index.name.trim().to_string()
+        },
+        version_id: index.version_id.clone(),
+        summary: index.summary.clone(),
+        mc_version: index.dependencies.minecraft.trim().to_string(),
+        loader,
+        loader_version,
+        file_count,
+        skipped_count,
+        total_size,
+    })
+}
+
+/// `.mrpack` paketini açmadan özetini döndürür (UI önizlemesi için).
+///
+/// Frontend: `invoke("installer_inspect_mrpack", { mrpackPath })`
+#[tauri::command]
+pub async fn installer_inspect_mrpack(mrpack_path: String) -> AppResult<MrpackInfo> {
+    let path = PathBuf::from(mrpack_path.trim());
+    let archive = path.clone();
+
+    let index = tokio::task::spawn_blocking(move || read_mrpack_index(&archive))
+        .await
+        .map_err(|err| AppError::Other(format!("Paket okuma görevi iptal edildi: {err}")))??;
+
+    summarize_index(&index, &path.to_string_lossy())
+}
+
+/// Paket içindeki `overrides/` ve `client-overrides/` klasörlerini hedefe kopyalar.
+///
+/// `server-overrides/` atlanır. Yol geçişi (`..`) içeren girdiler yok sayılır.
+/// Döndürülen değer kopyalanan dosya sayısıdır.
+fn extract_mrpack_overrides(archive: &Path, dest: &Path) -> AppResult<u64> {
+    use std::io::copy;
+
+    let file = std::fs::File::open(archive)?;
+    let mut zip = zip::ZipArchive::new(file)
+        .map_err(|err| AppError::Config(format!("Paket açılamadı: {err}")))?;
+
+    let mut copied: u64 = 0;
+
+    for index in 0..zip.len() {
+        let Ok(mut entry) = zip.by_index(index) else {
+            continue;
+        };
+
+        if entry.is_dir() {
+            continue;
+        }
+
+        let Some(enclosed) = entry.enclosed_name() else {
+            continue;
+        };
+
+        let name = enclosed.to_string_lossy().replace('\\', "/");
+
+        let relative = name
+            .strip_prefix("overrides/")
+            .or_else(|| name.strip_prefix("client-overrides/"));
+
+        let Some(relative) = relative else {
+            continue;
+        };
+
+        let Some(parts) = safe_relative_parts(relative) else {
+            continue;
+        };
+
+        let mut target = dest.to_path_buf();
+        for part in &parts {
+            target.push(part);
+        }
+
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+
+        let mut out = std::fs::File::create(&target)?;
+        copy(&mut entry, &mut out)?;
+        copied += 1;
+    }
+
+    Ok(copied)
+}
+
+/// `.mrpack` ilerleme yayınlayıcı (throttle + sayaçlar).
+struct MrpackReporter<'a> {
+    app: &'a AppHandle,
+    task_id: &'a str,
+    pack_name: &'a str,
+    stage: Mutex<&'static str>,
+    total_files: u64,
+    total_bytes: u64,
+    completed: u64,
+    bytes: u64,
+    last_emit: Instant,
+}
+
+impl MrpackReporter<'_> {
+    fn set_stage(&self, stage: &'static str) {
+        if let Ok(mut guard) = self.stage.lock() {
+            *guard = stage;
+        }
+    }
+
+    fn emit(&mut self, file_name: &str, finished: bool, message: &str, force: bool) {
+        if !force && self.last_emit.elapsed() < EMIT_INTERVAL {
+            return;
+        }
+
+        self.last_emit = Instant::now();
+
+        let stage = self
+            .stage
+            .lock()
+            .map(|guard| *guard)
+            .unwrap_or("preparing");
+
+        let percent = if self.total_files > 0 {
+            (self.completed as f64 / self.total_files as f64 * 100.0).clamp(0.0, 100.0)
+        } else if finished {
+            100.0
+        } else {
+            0.0
+        };
+
+        let _ = self.app.emit(
+            MRPACK_PROGRESS_EVENT,
+            MrpackProgress {
+                task_id: self.task_id.to_string(),
+                pack_name: self.pack_name.to_string(),
+                stage: stage.to_string(),
+                file_name: file_name.to_string(),
+                completed_files: self.completed,
+                total_files: self.total_files,
+                downloaded_bytes: self.bytes,
+                total_bytes: self.total_bytes,
+                percent,
+                finished,
+                message: message.to_string(),
+            },
+        );
+    }
+}
+
+/// Kuyruğu kontrollü eşzamanlılıkla işler (ilerleme `MrpackReporter` ile).
+async fn run_mrpack_queue(
+    app: &AppHandle,
+    http: &reqwest::Client,
+    tasks: Vec<DownloadTask>,
+    reporter: &mut MrpackReporter<'_>,
+) -> AppResult<()> {
+    let cancel = Arc::new(AtomicBool::new(false));
+    let mut in_flight: FuturesUnordered<_> = FuturesUnordered::new();
+    let mut pending = tasks.into_iter();
+
+    loop {
+        while in_flight.len() < MAX_CONCURRENT_DOWNLOADS {
+            let Some(task) = pending.next() else {
+                break;
+            };
+
+            let app = app.clone();
+            let http = http.clone();
+            let cancel = Arc::clone(&cancel);
+
+            in_flight.push(async move {
+                download_with_retry(&app, &http, &task, &cancel).await?;
+                Ok::<DownloadTask, AppError>(task)
+            });
+        }
+
+        if in_flight.is_empty() {
+            break;
+        }
+
+        match in_flight.next().await {
+            Some(Ok(task)) => {
+                reporter.completed += 1;
+                reporter.bytes += task.size;
+                reporter.emit(
+                    &task.label,
+                    false,
+                    &format!("İndirildi: {}", task.label),
+                    false,
+                );
+            }
+            Some(Err(err)) => return Err(err),
+            None => break,
+        }
+    }
+
+    Ok(())
+}
+
+/// `.mrpack` paketini içe aktarır: profil oluşturur, dosyaları indirir, kopyalar.
+///
+/// Akış: index oku → profil oluştur (sürüm + yükleyici index'ten) →
+/// `files[]` SHA1 doğrulamalı paralel kuyruk (`mrpack://progress`) →
+/// `overrides/` + `client-overrides/` kopyala.
+///
+/// Frontend: `invoke("installer_import_mrpack", { mrpackPath, instanceName })`
+#[tauri::command]
+pub async fn installer_import_mrpack(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    mrpack_path: String,
+    instance_name: Option<String>,
+) -> AppResult<MrpackImportResult> {
+    use crate::commands::instances::create_instance_internal;
+
+    let path = PathBuf::from(mrpack_path.trim());
+
+    if !tokio::fs::try_exists(&path).await.unwrap_or(false) {
+        return Err(AppError::NotFound(format!(
+            "Mod paketi bulunamadı: {}",
+            path.display()
+        )));
+    }
+
+    let archive = path.clone();
+    let index = tokio::task::spawn_blocking(move || read_mrpack_index(&archive))
+        .await
+        .map_err(|err| AppError::Other(format!("Paket okuma görevi iptal edildi: {err}")))??;
+
+    let info = summarize_index(&index, &path.to_string_lossy())?;
+    let task_id = format!("mrpack-{}", uuid::Uuid::new_v4());
+
+    let pack_name = instance_name
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| info.name.clone());
+
+    // 1) Profil oluştur (yükleyici + sürüm index'ten gelir).
+    let instance = create_instance_internal(
+        &app,
+        &pack_name,
+        &info.mc_version,
+        info.loader,
+        info.loader_version.clone(),
+        4096,
+        None,
+    )
+    .await?;
+
+    let target_dir = instance_dir(&app, &instance.id)?;
+
+    let mut reporter = MrpackReporter {
+        app: &app,
+        task_id: &task_id,
+        pack_name: &pack_name,
+        stage: Mutex::new("preparing"),
+        total_files: info.file_count as u64,
+        total_bytes: info.total_size,
+        completed: 0,
+        bytes: 0,
+        last_emit: Instant::now() - EMIT_INTERVAL,
+    };
+
+    reporter.emit(
+        "",
+        false,
+        &format!("{}: {} dosya hazırlanıyor...", pack_name, info.file_count),
+        true,
+    );
+
+    // 2) İndirme görevleri (sunucuya özel `unsupported` dosyalar atlanır).
+    let mut warnings: Vec<String> = Vec::new();
+    let mut tasks: Vec<DownloadTask> = Vec::new();
+    let mut files_skipped: u64 = 0;
+
+    for file in &index.files {
+        if !client_supported(file) {
+            files_skipped += 1;
+            continue;
+        }
+
+        let Some(parts) = safe_relative_parts(&file.path) else {
+            warnings.push(format!("Geçersiz dosya yolu atlandı: {}", file.path));
+            continue;
+        };
+
+        let Some(url) = file
+            .downloads
+            .iter()
+            .find(|url| url.trim().starts_with("http"))
+            .cloned()
+        else {
+            warnings.push(format!("İndirme adresi yok, atlandı: {}", file.path));
+            continue;
+        };
+
+        let mut dest = target_dir.clone();
+        for part in &parts {
+            dest.push(part);
+        }
+
+        let label = parts
+            .last()
+            .cloned()
+            .unwrap_or_else(|| file.path.clone());
+
+        tasks.push(DownloadTask {
+            url,
+            dest,
+            sha1: (!file.hashes.sha1.is_empty()).then(|| file.hashes.sha1.clone()),
+            label,
+            size: file.file_size,
+        });
+    }
+
+    // 3) Paralel indirme (SHA1 doğrulamalı, 8 eşzamanlı).
+    reporter.set_stage("downloading");
+    reporter.emit("", false, "Mod dosyaları indiriliyor...", true);
+
+    let files_installed = tasks.len() as u64;
+    run_mrpack_queue(&app, &state.http, tasks, &mut reporter).await?;
+
+    // 4) overrides kopyala.
+    reporter.set_stage("overrides");
+    reporter.emit("", false, "Yapılandırma dosyaları kopyalanıyor...", true);
+
+    let overrides_archive = path.clone();
+    let overrides_dest = target_dir.clone();
+
+    let overrides_copied = tokio::task::spawn_blocking(move || {
+        extract_mrpack_overrides(&overrides_archive, &overrides_dest)
+    })
+    .await
+    .map_err(|err| AppError::Other(format!("Overrides görevi iptal edildi: {err}")))??;
+
+    // 5) Bitti.
+    reporter.set_stage("finished");
+    reporter.emit("", true, "Mod paketi içe aktarıldı", true);
+
+    let total_bytes = reporter.bytes;
+
+    Ok(MrpackImportResult {
+        task_id,
+        instance,
+        pack_name,
+        files_installed,
+        downloaded_files: files_installed,
+        files_skipped,
+        overrides_copied,
+        cached_files: 0,
+        total_bytes,
+        warnings,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -849,5 +1293,196 @@ mod tests {
             "Natives çıkarılıyor..."
         );
         assert_eq!(stage_message(InstallStage::Finished), "Kurulum tamamlandı");
+    }
+
+    /// Modrinth `.mrpack` `modrinth.index.json` biçiminden örnek.
+    const MRPACK_INDEX: &str = r#"{
+        "formatVersion": 1,
+        "game": "minecraft",
+        "versionId": "1.2.0",
+        "name": "Performans Paketi",
+        "summary": "Sodium + Iris",
+        "files": [
+            {
+                "path": "mods/sodium-fabric-0.9.4.jar",
+                "hashes": { "sha1": "db5d21e783f2cf8d8beaaca2e4e41acf39368463", "sha512": "e4de" },
+                "env": { "client": "required", "server": "optional" },
+                "downloads": ["https://cdn.modrinth.com/data/AANobbMI/versions/Q5eO2uNw/sodium.jar"],
+                "fileSize": 2228088
+            },
+            {
+                "path": "mods/server-only.jar",
+                "hashes": { "sha1": "aaaa" },
+                "env": { "client": "unsupported", "server": "required" },
+                "downloads": ["https://cdn.modrinth.com/server-only.jar"],
+                "fileSize": 100
+            }
+        ],
+        "dependencies": { "minecraft": "1.21.4", "fabric-loader": "0.16.9" }
+    }"#;
+
+    #[test]
+    fn mrpack_indexi_ve_yukleyici_ayristiriliyor() {
+        let index: MrpackIndex =
+            serde_json::from_str(MRPACK_INDEX).expect("mrpack index ayrıştırılamadı");
+
+        assert_eq!(index.name, "Performans Paketi");
+        assert_eq!(index.version_id, "1.2.0");
+        assert_eq!(index.dependencies.minecraft, "1.21.4");
+        assert_eq!(index.files.len(), 2);
+
+        let (loader, version) = index.dependencies.loader();
+        assert_eq!(loader, crate::models::LoaderKind::Fabric);
+        assert_eq!(version.as_deref(), Some("0.16.9"));
+
+        // `env.client == "unsupported"` dosyası istemcide atlanır.
+        assert!(client_supported(&index.files[0]));
+        assert!(!client_supported(&index.files[1]));
+
+        let info = summarize_index(&index, "test.mrpack").expect("özet üretilemedi");
+        assert_eq!(info.file_count, 1);
+        assert_eq!(info.skipped_count, 1);
+        assert_eq!(info.total_size, 2228088);
+        assert_eq!(info.mc_version, "1.21.4");
+    }
+
+    #[test]
+    fn mrpack_diger_yukleyiciler_de_taninıyor() {
+        let forge: MrpackIndex = serde_json::from_str(
+            r#"{ "game": "minecraft", "dependencies": { "minecraft": "1.20.1", "forge": "47.2.0" } }"#,
+        )
+        .expect("forge ayrıştırılamadı");
+        assert_eq!(
+            forge.dependencies.loader(),
+            (
+                crate::models::LoaderKind::Forge,
+                Some("47.2.0".to_string())
+            )
+        );
+
+        let neoforge: MrpackIndex = serde_json::from_str(
+            r#"{ "game": "minecraft", "dependencies": { "minecraft": "1.21.1", "neoforge": "21.1.1" } }"#,
+        )
+        .expect("neoforge ayrıştırılamadı");
+        assert_eq!(
+            neoforge.dependencies.loader().0,
+            crate::models::LoaderKind::Neoforge
+        );
+
+        let quilt: MrpackIndex = serde_json::from_str(
+            r#"{ "game": "minecraft", "dependencies": { "minecraft": "1.21.4", "quilt-loader": "0.27.0" } }"#,
+        )
+        .expect("quilt ayrıştırılamadı");
+        assert_eq!(
+            quilt.dependencies.loader().0,
+            crate::models::LoaderKind::Quilt
+        );
+
+        let vanilla: MrpackIndex = serde_json::from_str(
+            r#"{ "game": "minecraft", "dependencies": { "minecraft": "1.21.4" } }"#,
+        )
+        .expect("vanilla ayrıştırılamadı");
+        assert_eq!(
+            vanilla.dependencies.loader(),
+            (crate::models::LoaderKind::Vanilla, None)
+        );
+    }
+
+    #[test]
+    fn mrpack_gecersiz_paket_reddediliyor() {
+        // Minecraft sürümü yok → hata.
+        let index: MrpackIndex =
+            serde_json::from_str(r#"{ "name": "X" }"#).expect("ayrıştırılamadı");
+        assert!(summarize_index(&index, "x.mrpack").is_err());
+
+        // Minecraft dışı oyun → hata.
+        let other: MrpackIndex = serde_json::from_str(
+            r#"{ "game": "terraria", "dependencies": { "minecraft": "1.21.4" } }"#,
+        )
+        .expect("ayrıştırılamadı");
+        assert!(summarize_index(&other, "x.mrpack").is_err());
+    }
+
+    #[test]
+    fn guvenli_goreli_yol_kontrolu() {
+        assert_eq!(
+            safe_relative_parts("mods/sodium.jar"),
+            Some(vec!["mods".to_string(), "sodium.jar".to_string()])
+        );
+        assert_eq!(
+            safe_relative_parts("config\\sub\\file.toml"),
+            Some(vec![
+                "config".to_string(),
+                "sub".to_string(),
+                "file.toml".to_string()
+            ])
+        );
+
+        // Yol geçişi / mutlak yol / sürücü harfi reddedilir.
+        assert_eq!(safe_relative_parts("../evil.jar"), None);
+        assert_eq!(safe_relative_parts("mods/../../evil.jar"), None);
+        assert_eq!(safe_relative_parts("/etc/passwd"), None);
+        assert_eq!(safe_relative_parts("C:/Windows/system32/x.dll"), None);
+        assert_eq!(safe_relative_parts("   "), None);
+    }
+
+    #[test]
+    fn mrpack_zip_okunuyor_ve_overrides_kopyalaniyor() {
+        use std::io::Write;
+
+        let base = std::env::temp_dir().join(format!(
+            "mineforge-mrpack-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&base).expect("geçici dizin oluşturulamadı");
+
+        let archive_path = base.join("pack.mrpack");
+
+        {
+            let file = std::fs::File::create(&archive_path).expect("mrpack oluşturulamadı");
+            let mut writer = zip::ZipWriter::new(file);
+            let options: zip::write::SimpleFileOptions = Default::default();
+
+            writer
+                .start_file("modrinth.index.json", options)
+                .expect("index yazılamadı");
+            writer
+                .write_all(MRPACK_INDEX.as_bytes())
+                .expect("index içeriği yazılamadı");
+
+            writer
+                .start_file("overrides/config/sodium-options.json", options)
+                .expect("override yazılamadı");
+            writer.write_all(br#"{"quality":2}"#).expect("override içeriği");
+
+            writer
+                .start_file("client-overrides/options.txt", options)
+                .expect("client override yazılamadı");
+            writer.write_all(b"lang:tr_tr").expect("override içeriği");
+
+            // Sunucuya özel dosyalar kopyalanmamalı.
+            writer
+                .start_file("server-overrides/server.properties", options)
+                .expect("server override yazılamadı");
+            writer.write_all(b"online-mode=true").expect("override içeriği");
+
+            writer.finish().expect("zip kapatılamadı");
+        }
+
+        let index = read_mrpack_index(&archive_path).expect("index okunamadı");
+        assert_eq!(index.name, "Performans Paketi");
+
+        let dest = base.join("instance");
+        std::fs::create_dir_all(&dest).expect("hedef dizin oluşturulamadı");
+
+        let copied =
+            extract_mrpack_overrides(&archive_path, &dest).expect("overrides kopyalanamadı");
+        assert_eq!(copied, 2, "overrides + client-overrides kopyalanmalı");
+
+        assert!(dest.join("config").join("sodium-options.json").is_file());
+        assert!(dest.join("options.txt").is_file());
+        assert!(!dest.join("server.properties").exists());
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

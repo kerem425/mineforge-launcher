@@ -5,6 +5,7 @@ import type {
   Account,
   InstallProgress,
   InstallResult,
+  InstalledMod,
   Instance,
   JavaInstallation,
   JavaInstallProgress,
@@ -18,6 +19,9 @@ import type {
   ModrinthProjectDetail,
   ModrinthSearchResponse,
   ModrinthVersion,
+  MrpackImportResult,
+  MrpackInfo,
+  MrpackProgress,
   VersionDetail,
   VersionManifestResponse,
 } from "@/types";
@@ -75,6 +79,26 @@ interface LauncherState {
   selectModVersion: (versionId: string | null) => void;
   installMod: (instanceId: string, projectId: string, versionId?: string | null) => Promise<void>;
   clearModProject: () => void;
+
+  /* Kurulu modlar (profilin mods/ klasörü) */
+  instanceMods: InstalledMod[];
+  isLoadingMods: boolean;
+  modsInstanceId: string | null;
+  loadInstanceMods: (instanceId: string) => Promise<void>;
+  toggleMod: (instanceId: string, fileName: string, enabled: boolean) => Promise<void>;
+  deleteMod: (instanceId: string, fileName: string) => Promise<void>;
+
+  /* `.mrpack` mod paketi içe aktarma */
+  mrpackPath: string | null;
+  mrpackInfo: MrpackInfo | null;
+  isInspectingMrpack: boolean;
+  isImportingMrpack: boolean;
+  mrpackImportTaskId: string | null;
+  mrpackProgress: MrpackProgress | null;
+  lastMrpackImport: MrpackImportResult | null;
+  inspectMrpack: (mrpackPath: string) => Promise<void>;
+  importMrpack: (mrpackPath: string, instanceName?: string | null) => Promise<void>;
+  clearMrpackState: () => void;
 
   /* Mojang sürüm manifesti */
   versionManifest: VersionManifestResponse | null;
@@ -155,6 +179,9 @@ let launchExitUnlisten: UnlistenFn | null = null;
 
 /** `mods://progress` (Modrinth mod kurulumu) dinleyicisi — tek sefer kurulur. */
 let modsProgressUnlisten: UnlistenFn | null = null;
+
+/** `mrpack://progress` (mod paketi içe aktarma) dinleyicisi. */
+let mrpackProgressUnlisten: UnlistenFn | null = null;
 
 /** Konsolda tutulacak en fazla satır sayısı (bellek dostu). */
 const MAX_CONSOLE_LINES = 300;
@@ -384,6 +411,137 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       selectedModVersionId: null,
       modInstallProgress: null,
       lastModInstall: null,
+    }),
+
+  /* ---------------------- Kurulu modlar (mods/ klasörü) ------------------- */
+  instanceMods: [],
+  isLoadingMods: false,
+  modsInstanceId: null,
+
+  loadInstanceMods: async (instanceId) => {
+    if (!isTauriRuntime()) return;
+
+    set({ isLoadingMods: true, modsInstanceId: instanceId });
+
+    try {
+      const instanceMods = await invoke<InstalledMod[]>("instances_list_mods", {
+        instanceId,
+      });
+
+      // Profil bu arada değiştiyse eski yanıtı yazma.
+      if (get().modsInstanceId !== instanceId) return;
+
+      set({ instanceMods, isLoadingMods: false });
+    } catch (err) {
+      set({ error: toErrorMessage(err), isLoadingMods: false });
+    }
+  },
+
+  toggleMod: async (instanceId, fileName, enabled) => {
+    if (!isTauriRuntime()) {
+      set({ error: DEFAULT_ERROR });
+      return;
+    }
+
+    try {
+      await invoke<InstalledMod>("mods_toggle_mod", { instanceId, fileName, enabled });
+      await get().loadInstanceMods(instanceId);
+    } catch (err) {
+      set({ error: toErrorMessage(err) });
+    }
+  },
+
+  deleteMod: async (instanceId, fileName) => {
+    if (!isTauriRuntime()) {
+      set({ error: DEFAULT_ERROR });
+      return;
+    }
+
+    try {
+      await invoke("mods_delete_mod", { instanceId, fileName });
+      await get().loadInstanceMods(instanceId);
+    } catch (err) {
+      set({ error: toErrorMessage(err) });
+    }
+  },
+
+  /* ------------------------- `.mrpack` içe aktarma ------------------------ */
+  mrpackPath: null,
+  mrpackInfo: null,
+  isInspectingMrpack: false,
+  isImportingMrpack: false,
+  mrpackImportTaskId: null,
+  mrpackProgress: null,
+  lastMrpackImport: null,
+
+  inspectMrpack: async (mrpackPath) => {
+    if (!isTauriRuntime()) {
+      set({ error: DEFAULT_ERROR });
+      return;
+    }
+
+    set({
+      mrpackPath,
+      mrpackInfo: null,
+      mrpackProgress: null,
+      lastMrpackImport: null,
+      isInspectingMrpack: true,
+      error: null,
+    });
+
+    try {
+      const mrpackInfo = await invoke<MrpackInfo>("installer_inspect_mrpack", {
+        mrpackPath,
+      });
+      set({ mrpackInfo, isInspectingMrpack: false });
+    } catch (err) {
+      set({ error: toErrorMessage(err), isInspectingMrpack: false });
+    }
+  },
+
+  importMrpack: async (mrpackPath, instanceName = null) => {
+    if (!isTauriRuntime()) {
+      set({ error: DEFAULT_ERROR });
+      return;
+    }
+
+    set({
+      isImportingMrpack: true,
+      mrpackProgress: null,
+      lastMrpackImport: null,
+      error: null,
+    });
+
+    try {
+      const result = await invoke<MrpackImportResult>("installer_import_mrpack", {
+        mrpackPath,
+        instanceName,
+      });
+
+      set({
+        isImportingMrpack: false,
+        mrpackImportTaskId: null,
+        lastMrpackImport: result,
+      });
+
+      await get().refreshInstances();
+    } catch (err) {
+      set({
+        error: toErrorMessage(err),
+        isImportingMrpack: false,
+        mrpackImportTaskId: null,
+      });
+    }
+  },
+
+  clearMrpackState: () =>
+    set({
+      mrpackPath: null,
+      mrpackInfo: null,
+      mrpackProgress: null,
+      lastMrpackImport: null,
+      isImportingMrpack: false,
+      mrpackImportTaskId: null,
     }),
 
   /* --------------------------- Sürüm manifesti --------------------------- */
@@ -703,6 +861,16 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
 
       useLauncherStore.setState({ modInstallProgress: progress });
     });
+
+    // Mod paketi içe aktarma ilerlemesi.
+    mrpackProgressUnlisten = await listen<MrpackProgress>("mrpack://progress", (event) => {
+      const progress = event.payload;
+      const state = useLauncherStore.getState();
+
+      if (state.mrpackImportTaskId && progress.taskId !== state.mrpackImportTaskId) return;
+
+      useLauncherStore.setState({ mrpackProgress: progress });
+    });
   },
 
   detachListeners: () => {
@@ -720,6 +888,9 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
 
     modsProgressUnlisten?.();
     modsProgressUnlisten = null;
+
+    mrpackProgressUnlisten?.();
+    mrpackProgressUnlisten = null;
   },
 
   /* ----------------------------- Genel durum ----------------------------- */

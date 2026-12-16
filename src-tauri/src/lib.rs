@@ -40,6 +40,7 @@ impl AppState {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(AppState::new())
         .invoke_handler(tauri::generate_handler![
             // auth
@@ -68,6 +69,8 @@ pub fn run() {
             // installer
             installer::installer_install_version,
             installer::installer_cancel_install,
+            installer::installer_inspect_mrpack,
+            installer::installer_import_mrpack,
             // instances
             instances::instances_list,
             instances::instances_create,
@@ -75,6 +78,9 @@ pub fn run() {
             instances::instances_update_settings,
             instances::instances_open_folder,
             instances::instances_sub_dirs,
+            instances::instances_list_mods,
+            instances::mods_toggle_mod,
+            instances::mods_delete_mod,
         ])
         .run(tauri::generate_context!())
         .expect("MineForge başlatılırken hata oluştu");

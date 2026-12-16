@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { useLauncherStore } from "@/store/useLauncherStore";
+import InstalledModsPanel from "@/components/InstalledModsPanel";
 import type { Instance, ModrinthVersion } from "@/types";
 
 /** Vanilla profil için Modrinth yükleyici filtresi uygulanmaz. */
@@ -62,6 +63,7 @@ const primaryFile = (version: ModrinthVersion) =>
 export default function ModsPage() {
   const [query, setQuery] = useState("sodium");
   const [profileId, setProfileId] = useState("");
+  const [tab, setTab] = useState<"discover" | "installed">("discover");
 
   const searchMods = useLauncherStore((state) => state.searchMods);
   const results = useLauncherStore((state) => state.modrinthResults);
@@ -189,6 +191,38 @@ export default function ModsPage() {
         </div>
       </section>
 
+      {/* Sekmeler */}
+      <div className="flex gap-1.5 border-b border-white/5 pb-3">
+        <button
+          type="button"
+          onClick={() => setTab("discover")}
+          className={[
+            "rounded-lg px-3.5 py-2 text-xs font-medium transition-colors",
+            tab === "discover"
+              ? "bg-forge-500/20 text-forge-200"
+              : "text-slate-400 hover:bg-white/5 hover:text-slate-200",
+          ].join(" ")}
+        >
+          Keşfet
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab("installed")}
+          className={[
+            "rounded-lg px-3.5 py-2 text-xs font-medium transition-colors",
+            tab === "installed"
+              ? "bg-forge-500/20 text-forge-200"
+              : "text-slate-400 hover:bg-white/5 hover:text-slate-200",
+          ].join(" ")}
+        >
+          Kurulu Modlar
+        </button>
+      </div>
+
+      {tab === "installed" ? (
+        <InstalledModsPanel profile={selectedProfile} />
+      ) : (
+        <>
       <form onSubmit={handleSearch} className="flex gap-2">
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-500" />
@@ -607,6 +641,8 @@ export default function ModsPage() {
           )}
         </aside>
       </div>
+        </>
+      )}
     </div>
   );
 }
