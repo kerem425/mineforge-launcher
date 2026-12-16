@@ -57,6 +57,34 @@ const MC_PROFILE_URL: &str = "https://api.minecraftservices.com/minecraft/profil
 /// OAuth/Xbox istekleri için zaman aşımı.
 const OAUTH_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// Token'ın süresi dolmadan bu kadar önce yenileme denenir.
+const REFRESH_SKEW: Duration = Duration::from_secs(5 * 60);
+
+/// Token'ın yenilenmesi gerekiyor mu?
+///
+/// - `None` → süre bilinmiyor (yenileme denenmez).
+/// - Geçersiz/ayrıştırılamayan tarih → güvenli tarafta kalıp yenile (`true`).
+/// - Süre dolmuş ya da `REFRESH_SKEW` içinde dolacaksa → `true`.
+pub(crate) fn token_needs_refresh(
+    expires_at: Option<&str>,
+    now: chrono::DateTime<chrono::Utc>,
+) -> bool {
+    let Some(value) = expires_at else {
+        return false;
+    };
+
+    match chrono::DateTime::parse_from_rfc3339(value) {
+        Ok(expiry) => {
+            let expiry = expiry.with_timezone(&chrono::Utc);
+            let skew = chrono::Duration::from_std(REFRESH_SKEW)
+                .unwrap_or_else(|_| chrono::Duration::seconds(300));
+
+            expiry <= now + skew
+        }
+        Err(_) => true,
+    }
+}
+
 /* ------------------------------ Yardımcılar ------------------------------ */
 
 fn validate_username(username: &str) -> AppResult<()> {
@@ -269,11 +297,40 @@ pub async fn auth_logout(app: AppHandle) -> AppResult<()> {
 
 /// Uygulama açılışında kayıtlı hesabı döndürür (yoksa `None`).
 ///
+/// Microsoft hesabında token süresi dolmuş/dolmak üzereyse **otomatik yenileme**
+/// denenir (başarısız olursa mevcut hesapla devam edilir).
 /// Token alanı **temizlenmiş** kopya döner; gerçek token yalnızca Rust
 /// tarafında (oyun başlatma akışında) kullanılır.
 #[tauri::command]
-pub async fn auth_get_saved_account(app: AppHandle) -> AppResult<Option<Account>> {
-    Ok(read_saved_account(&app).await.map(|account| account.redacted()))
+pub async fn auth_get_saved_account(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> AppResult<Option<Account>> {
+    Ok(read_valid_account(&app, &state.http)
+        .await
+        .map(|account| account.redacted()))
+}
+
+/// Kayıtlı hesabı döner; Microsoft hesabında token süresi dolmak üzereyse
+/// (veya dolmuşsa) yenilemeyi dener.
+///
+/// Yenileme başarısız olursa (çevrimdışı vb.) **mevcut hesapla** devam edilir;
+/// böylece ağ sorunu giriş yapmış kullanıcıyı kilitlemez.
+pub async fn read_valid_account(app: &AppHandle, http: &reqwest::Client) -> Option<Account> {
+    let account = read_saved_account(app).await?;
+
+    if account.account_type != AccountType::Microsoft {
+        return Some(account);
+    }
+
+    if !token_needs_refresh(account.expires_at.as_deref(), chrono::Utc::now()) {
+        return Some(account);
+    }
+
+    match refresh_microsoft_account(app, http).await {
+        Ok(refreshed) => Some(refreshed),
+        Err(_) => Some(account),
+    }
 }
 
 /// Komut dışından da kullanılabilen hesap okuma (oyun başlatma akışı için).
@@ -753,9 +810,24 @@ pub async fn auth_microsoft_refresh(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> AppResult<Account> {
+    let refreshed = refresh_microsoft_account(&app, &state.http).await?;
+
+    Ok(refreshed.redacted())
+}
+
+/// Yenileme akışının iç gövdesi: `refresh_token` → Microsoft token → XBL →
+/// XSTS → Minecraft → profil. Dönen hesapta **`access_token` doludur**; komut
+/// katmanı frontend'e göndermeden önce `redacted()` çağırır.
+///
+/// Token'lar keyring'e (gerekirse dosya geri dönüşüne) yazılır, `account.json`
+/// güncellenir; `id` ve `created_at` korunur.
+pub(crate) async fn refresh_microsoft_account(
+    app: &AppHandle,
+    http: &reqwest::Client,
+) -> AppResult<Account> {
     let client_id = microsoft_client_id()?;
 
-    let saved = read_saved_account(&app).await.ok_or_else(|| {
+    let saved = read_saved_account(app).await.ok_or_else(|| {
         AppError::NotFound("Kayıtlı hesap yok. Önce Microsoft ile giriş yapın.".to_string())
     })?;
 
@@ -765,7 +837,7 @@ pub async fn auth_microsoft_refresh(
         ));
     }
 
-    let tokens = load_tokens(&app).await.ok_or_else(|| {
+    let tokens = load_tokens(app).await.ok_or_else(|| {
         AppError::NotFound(
             "Saklanan Microsoft token'ları bulunamadı. Lütfen yeniden giriş yapın.".to_string(),
         )
@@ -775,8 +847,7 @@ pub async fn auth_microsoft_refresh(
         AppError::Config("Yenileme token'ı yok. Lütfen yeniden giriş yapın.".to_string())
     })?;
 
-    let response = state
-        .http
+    let response = http
         .post(MS_TOKEN_URL)
         .form(&[
             ("grant_type", "refresh_token"),
@@ -805,15 +876,14 @@ pub async fn auth_microsoft_refresh(
     // Yenileme token'ı döndüyse onu kullan, dönmediyse eskisini koru.
     let next_refresh = payload.refresh_token.clone().or(Some(refresh_token));
 
-    let mut refreshed =
-        complete_microsoft_login(&app, &state.http, ms_access_token, next_refresh).await?;
+    let mut refreshed = complete_microsoft_login(app, http, ms_access_token, next_refresh).await?;
 
     // Kimlik ve oluşturulma tarihi korunur.
     refreshed.id = saved.id;
     refreshed.created_at = saved.created_at;
-    persist_account(&app, &refreshed).await?;
+    persist_account(app, &refreshed).await?;
 
-    Ok(refreshed.redacted())
+    Ok(refreshed)
 }
 
 #[cfg(test)]
@@ -992,5 +1062,28 @@ mod tests {
         // Token frontend'e sızmaz.
         assert!(complete["account"]["accessToken"].is_null());
         assert_eq!(complete["account"]["tokenStorage"], "keyring");
+    }
+
+    #[test]
+    fn token_gecerlilik_kontrolu() {
+        let now = chrono::Utc::now();
+
+        // Süre bilinmiyorsa yenileme denenmez.
+        assert!(!token_needs_refresh(None, now));
+
+        // Süresi dolmuş → yenile.
+        let past = (now - chrono::Duration::minutes(1)).to_rfc3339();
+        assert!(token_needs_refresh(Some(&past), now));
+
+        // 5 dakikalık güvenlik payı içinde → yenile.
+        let soon = (now + chrono::Duration::minutes(3)).to_rfc3339();
+        assert!(token_needs_refresh(Some(&soon), now));
+
+        // Rahat süre var → dokunma.
+        let later = (now + chrono::Duration::hours(1)).to_rfc3339();
+        assert!(!token_needs_refresh(Some(&later), now));
+
+        // Bozuk tarih → güvenli tarafta kal, yenilemeyi dene.
+        assert!(token_needs_refresh(Some("bozuk-tarih"), now));
     }
 }

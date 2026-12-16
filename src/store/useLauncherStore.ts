@@ -58,6 +58,7 @@ interface LauncherState {
   startMicrosoftLogin: () => Promise<void>;
   cancelMicrosoftLogin: () => void;
   refreshMicrosoftAccount: () => Promise<void>;
+  isRefreshingAccount: boolean;
 
   /* Java */
   javaInstallations: JavaInstallation[];
@@ -332,6 +333,7 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
   msDeviceCode: null,
   msLoginStatus: "idle",
   isStartingMsLogin: false,
+  isRefreshingAccount: false,
 
   startMicrosoftLogin: async () => {
     if (!isTauriRuntime()) {
@@ -380,12 +382,14 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       return;
     }
 
+    set({ isRefreshingAccount: true, error: null });
+
     try {
       // Rust: refresh_token → XBL → XSTS → Minecraft token zinciri.
       const account = await invoke<Account>("auth_microsoft_refresh");
-      set({ account });
+      set({ account, isRefreshingAccount: false });
     } catch (err) {
-      set({ error: toErrorMessage(err) });
+      set({ error: toErrorMessage(err), isRefreshingAccount: false });
     }
   },
 

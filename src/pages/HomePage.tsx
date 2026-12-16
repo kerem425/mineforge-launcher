@@ -1,5 +1,13 @@
 import { useState } from "react";
-import { Boxes, Coffee, FileArchive, FolderPlus, MemoryStick } from "lucide-react";
+import {
+  Boxes,
+  Coffee,
+  FileArchive,
+  FolderPlus,
+  LoaderCircle,
+  MemoryStick,
+  RefreshCw,
+} from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import GameConsole from "@/components/GameConsole";
 import InstanceCard from "@/components/InstanceCard";
@@ -7,6 +15,7 @@ import InstanceSettingsModal from "@/components/InstanceSettingsModal";
 import MicrosoftLoginCard from "@/components/MicrosoftLoginCard";
 import MrpackImportModal from "@/components/MrpackImportModal";
 import OfflineLoginCard from "@/components/OfflineLoginCard";
+import SkinPreview from "@/components/SkinPreview";
 import VersionPickerModal from "@/components/VersionPickerModal";
 import { useLauncherStore } from "@/store/useLauncherStore";
 import type { Instance } from "@/types";
@@ -47,6 +56,8 @@ export default function HomePage() {
   const launchInstance = useLauncherStore((state) => state.launchInstance);
   const deleteInstance = useLauncherStore((state) => state.deleteInstance);
   const openInstanceFolder = useLauncherStore((state) => state.openInstanceFolder);
+  const refreshMicrosoftAccount = useLauncherStore((state) => state.refreshMicrosoftAccount);
+  const isRefreshingAccount = useLauncherStore((state) => state.isRefreshingAccount);
 
   // Konsol paneli yalnızca bir etkinlik varsa gösterilir (sade arayüz).
   const showConsole =
@@ -143,46 +154,87 @@ export default function HomePage() {
 
         <aside className="space-y-4">
           {account ? (
-            <section className="rounded-2xl border border-white/5 bg-white/[0.03] p-6">
-              <h2 className="text-base font-semibold">Oturum</h2>
-              <dl className="mt-4 space-y-3 text-xs">
-                <div className="flex items-center justify-between gap-3">
-                  <dt className="text-slate-500">Kullanıcı</dt>
-                  <dd className="font-medium text-slate-200">{account.username}</dd>
-                </div>
-                <div className="flex items-center justify-between gap-3">
-                  <dt className="text-slate-500">Mod</dt>
-                  <dd className="font-medium text-slate-200">
-                    {account.accountType === "offline" ? "Çevrimdışı (crack)" : "Microsoft"}
-                  </dd>
-                </div>
-                <div className="flex items-start justify-between gap-3">
-                  <dt className="shrink-0 text-slate-500">UUID</dt>
-                  <dd className="text-right font-mono text-[11px] break-all text-slate-300">{account.uuid}</dd>
-                </div>
-                {account.accountType === "microsoft" ? (
+            <>
+              <SkinPreview skinUrl={account.skinUrl} username={account.username} />
+
+              <section className="rounded-2xl border border-white/5 bg-white/[0.03] p-6">
+                <h2 className="text-base font-semibold">Oturum</h2>
+                <dl className="mt-4 space-y-3 text-xs">
                   <div className="flex items-center justify-between gap-3">
-                    <dt className="text-slate-500">Token deposu</dt>
-                    <dd
-                      className={[
-                        "font-medium",
-                        account.tokenStorage === "file" ? "text-amber-300" : "text-forge-300",
-                      ].join(" ")}
-                    >
-                      {account.tokenStorage === "file" ? "Dosya (keyring yok)" : "OS Keyring"}
+                    <dt className="text-slate-500">Kullanıcı</dt>
+                    <dd className="font-medium text-slate-200">{account.username}</dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-slate-500">Mod</dt>
+                    <dd className="font-medium text-slate-200">
+                      {account.accountType === "offline" ? "Çevrimdışı (crack)" : "Microsoft"}
                     </dd>
                   </div>
-                ) : null}
-              </dl>
+                  <div className="flex items-start justify-between gap-3">
+                    <dt className="shrink-0 text-slate-500">UUID</dt>
+                    <dd className="text-right font-mono text-[11px] break-all text-slate-300">{account.uuid}</dd>
+                  </div>
+                  {account.accountType === "microsoft" ? (
+                    <>
+                      <div className="flex items-center justify-between gap-3">
+                        <dt className="text-slate-500">Token deposu</dt>
+                        <dd
+                          className={[
+                            "font-medium",
+                            account.tokenStorage === "file" ? "text-amber-300" : "text-forge-300",
+                          ].join(" ")}
+                        >
+                          {account.tokenStorage === "file" ? "Dosya (keyring yok)" : "OS Keyring"}
+                        </dd>
+                      </div>
+                      {account.expiresAt ? (
+                        <div className="flex items-center justify-between gap-3">
+                          <dt className="text-slate-500">Token bitişi</dt>
+                          <dd className="font-medium text-slate-300">
+                            {new Date(account.expiresAt).toLocaleString("tr-TR", {
+                              day: "2-digit",
+                              month: "short",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
+                          </dd>
+                        </div>
+                      ) : null}
+                    </>
+                  ) : null}
+                </dl>
 
-              {account.tokenStorage === "file" ? (
-                <p className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[10px] leading-relaxed text-amber-200/90">
-                  Sistem güvenlik kasası (keyring) kullanılamadı; token'lar kısıtlı izinli bir
-                  dosyaya yazıldı. Güvenlik için işletim sisteminizin kimlik bilgisi yöneticisini
-                  etkinleştirmeniz önerilir.
-                </p>
-              ) : null}
-            </section>
+                {account.accountType === "microsoft" ? (
+                  <button
+                    type="button"
+                    onClick={() => void refreshMicrosoftAccount()}
+                    disabled={isRefreshingAccount}
+                    title="Oturum token'larını yenile"
+                    className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs font-medium text-sky-200 transition-colors hover:bg-sky-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {isRefreshingAccount ? (
+                      <>
+                        <LoaderCircle className="size-3.5 animate-spin" />
+                        Oturum yenileniyor...
+                      </>
+                    ) : (
+                      <>
+                        <RefreshCw className="size-3.5" />
+                        Oturumu yenile
+                      </>
+                    )}
+                  </button>
+                ) : null}
+
+                {account.tokenStorage === "file" ? (
+                  <p className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[10px] leading-relaxed text-amber-200/90">
+                    Sistem güvenlik kasası (keyring) kullanılamadı; token'lar kısıtlı izinli bir
+                    dosyaya yazıldı. Güvenlik için işletim sisteminizin kimlik bilgisi yöneticisini
+                    etkinleştirmeniz önerilir.
+                  </p>
+                ) : null}
+              </section>
+            </>
           ) : (
             <>
               <MicrosoftLoginCard />

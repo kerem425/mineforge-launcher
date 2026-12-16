@@ -90,7 +90,7 @@ minecraft launcher/
 │   ├── components/              # Sidebar, InstanceCard, VersionPickerModal,
 │   │                            #   InstanceSettingsModal, GameConsole,
 │   │                            #   InstalledModsPanel, MrpackImportModal,
-│   │                            #   MicrosoftLoginCard, ...
+│   │                            #   MicrosoftLoginCard, SkinPreview, ...
 │   ├── pages/                   # HomePage, ModsPage, SettingsPage
 │   ├── store/                   # useLauncherStore (Zustand)
 │   └── types/                   # Rust modelleriyle birebir eşleşen TS tipleri
@@ -214,6 +214,14 @@ Windows Credential Manager, macOS Keychain veya Linux Secret Service. Keyring ku
 `tokenStorage: "file"` olarak işaretlenip arayüzde uyarı gösterilir. `account.json` dosyası
 **hiçbir zaman** `access_token` / `refresh_token` içermez.
 
+**Oturum yenileme:** `read_valid_account` (`auth_get_saved_account` ve `launcher_launch_instance`
+tarafından kullanılır) token süresi dolmuşsa veya 5 dakikalık güvenlik payı içindeyse
+`refresh_token` ile otomatik yenileme dener; yenileme başarısız olursa mevcut hesapla devam eder.
+
+**Cilt önizleme:** `SkinPreview` bileşeni `skinUrl`'i `http://textures.minecraft.net` → `https://`
+olarak yükseltir (mixed-content engelini aşmak için) ve CSP `img-src` listesinde
+`https://textures.minecraft.net` bulunur. Doku yüklenemezse CSS tabanlı varsayılan karakter gösterilir.
+
 ---
 
 ## 🗺 Faz Planı
@@ -265,7 +273,9 @@ Windows Credential Manager, macOS Keychain veya Linux Secret Service. Keyring ku
 - [x] Cihaz kodu akışı (OAuth 2.0) + Xbox Live/XSTS zinciri → Minecraft token + profil
 - [x] Token yenileme (`auth_microsoft_refresh`) + OS keyring'de saklama (dosya geri dönüşü + uyarı)
 - [x] Giriş arayüzü: kod/bağlantı gösterimi + otomatik yoklama (`MicrosoftLoginCard`)
-- [ ] Cilt (skin) önizleme
+- [x] Cilt (skin) önizleme: döndürülebilir katmanlı görünüm (`SkinPreview`), bozuk URL → varsayılan görünüm
+- [x] Otomatik token yenileme: `expiresAt` yaklaşınca `auth_get_saved_account` / `launcher_launch_instance`
+- [x] Başlatmada `--userType msa` + geçerli erişim token'ı doğrulaması (token yoksa Türkçe hata)
 - [ ] `client_id` yapılandırması: `MINEFORGE_MS_CLIENT_ID` ortam değişkeni veya `DEFAULT_MS_CLIENT_ID`
 
 ### 🚧 Faz 5 — Cila & Yayın
