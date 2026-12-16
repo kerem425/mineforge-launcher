@@ -18,7 +18,10 @@ pub use download::{DownloadProgress, DownloadResult, Sha1Check};
 pub use install::{InstallProgress, InstallResult, InstallStage};
 pub use instance::{Instance, InstanceStore, LoaderKind, INSTANCE_SUB_DIRS};
 pub use java::{JavaInstallProgress, JavaInstallResult, JavaInstallStage, JavaInstallation};
-pub use launch::{LaunchRequest, LaunchResult};
+pub use launch::{
+    CrashAnalysis, CrashSeverity, LaunchExit, LaunchOutputLine, LaunchRequest, LaunchResult,
+    LaunchStream, LAUNCH_EXIT_EVENT, LAUNCH_OUTPUT_EVENT,
+};
 pub use modrinth::{ModrinthProject, ModrinthSearchResponse};
 pub use version::{
     LatestVersions, ManifestSource, VersionManifestResponse, VersionSummary, VersionType,

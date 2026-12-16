@@ -179,12 +179,13 @@ pub async fn instances_delete(app: AppHandle, instance_id: String) -> AppResult<
     Ok(())
 }
 
-/// Profil ayarlarını günceller (bellek / Java yolu).
+/// Profil ayarlarını günceller (bellek / başlangıç belleği / Java yolu).
 #[tauri::command]
 pub async fn instances_update_settings(
     app: AppHandle,
     instance_id: String,
     memory_mb: Option<u32>,
+    min_memory_mb: Option<u32>,
     java_path: Option<String>,
 ) -> AppResult<Instance> {
     let mut store = load_instances(&app).await?;
@@ -199,6 +200,12 @@ pub async fn instances_update_settings(
         instance.memory_mb = memory.clamp(1024, 32_768);
     }
 
+    if let Some(min_memory) = min_memory_mb {
+        // Başlangıç belleği, ayrılan maksimumu asla aşmamalı.
+        let max = instance.memory_mb;
+        instance.min_memory_mb = Some(min_memory.clamp(256, max));
+    }
+
     if let Some(java) = java_path {
         instance.java_path = (!java.trim().is_empty()).then_some(java);
     }
@@ -207,6 +214,83 @@ pub async fn instances_update_settings(
     save_instances(&app, &store).await?;
 
     Ok(updated)
+}
+
+/// Profil klasörünü (veya `mods`/`saves`/`config` gibi bir alt klasörünü)
+/// sistem dosya yöneticisinde açar.
+///
+/// Frontend: `invoke("instances_open_folder", { instanceId, subDir })`
+#[tauri::command]
+pub async fn instances_open_folder(
+    app: AppHandle,
+    instance_id: String,
+    sub_dir: Option<String>,
+) -> AppResult<String> {
+    if !is_safe_id(&instance_id) {
+        return Err(AppError::Config(format!(
+            "Geçersiz profil kimliği: {instance_id}"
+        )));
+    }
+
+    let mut target = instance_dir(&app, &instance_id)?;
+
+    if !tokio::fs::try_exists(&target).await.unwrap_or(false) {
+        return Err(AppError::NotFound(format!(
+            "Profil klasörü bulunamadı: {}",
+            target.display()
+        )));
+    }
+
+    if let Some(sub) = sub_dir.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        // Yalnızca izin verilen alt klasörler açılabilir (yol geçişi koruması).
+        if !INSTANCE_SUB_DIRS.contains(&sub) {
+            return Err(AppError::Config(format!(
+                "Geçersiz alt klasör: {sub}. İzin verilenler: {}",
+                INSTANCE_SUB_DIRS.join(", ")
+            )));
+        }
+
+        target = target.join(sub);
+        tokio::fs::create_dir_all(&target).await?;
+    }
+
+    open_in_file_manager(&target).await?;
+
+    Ok(target.to_string_lossy().to_string())
+}
+
+/// Platformun dosya yöneticisini verilen dizinle açar.
+async fn open_in_file_manager(path: &PathBuf) -> AppResult<()> {
+    #[cfg(target_os = "windows")]
+    let (program, args): (&str, Vec<String>) = (
+        "explorer.exe",
+        vec![path.to_string_lossy().to_string()],
+    );
+
+    #[cfg(target_os = "macos")]
+    let (program, args): (&str, Vec<String>) = (
+        "open",
+        vec![path.to_string_lossy().to_string()],
+    );
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let (program, args): (&str, Vec<String>) = (
+        "xdg-open",
+        vec![path.to_string_lossy().to_string()],
+    );
+
+    let mut command = tokio::process::Command::new(program);
+    command
+        .args(&args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+
+    command
+        .spawn()
+        .map_err(|err| AppError::Process(format!("Dosya yöneticisi açılamadı: {err}")))?;
+
+    Ok(())
 }
 
 /// `last_played_at` alanını şimdiye ayarlar (oyun başlatıldığında çağrılır).

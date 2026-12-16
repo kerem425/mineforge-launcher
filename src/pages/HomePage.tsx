@@ -1,10 +1,13 @@
 import { useState } from "react";
 import { Boxes, Coffee, FolderPlus, MemoryStick } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import GameConsole from "@/components/GameConsole";
 import InstanceCard from "@/components/InstanceCard";
+import InstanceSettingsModal from "@/components/InstanceSettingsModal";
 import OfflineLoginCard from "@/components/OfflineLoginCard";
 import VersionPickerModal from "@/components/VersionPickerModal";
 import { useLauncherStore } from "@/store/useLauncherStore";
+import type { Instance } from "@/types";
 
 interface StatCardProps {
   label: string;
@@ -28,14 +31,23 @@ function StatCard({ label, value, hint, icon: Icon }: StatCardProps) {
 
 export default function HomePage() {
   const [isPickerOpen, setIsPickerOpen] = useState(false);
+  const [settingsInstance, setSettingsInstance] = useState<Instance | null>(null);
 
   const account = useLauncherStore((state) => state.account);
   const instances = useLauncherStore((state) => state.instances);
   const memoryMb = useLauncherStore((state) => state.memoryMb);
   const javaInstallations = useLauncherStore((state) => state.javaInstallations);
   const launchingInstanceId = useLauncherStore((state) => state.launchingInstanceId);
+  const runningInstanceId = useLauncherStore((state) => state.runningInstanceId);
+  const consoleLines = useLauncherStore((state) => state.consoleLines);
+  const lastLaunchExit = useLauncherStore((state) => state.lastLaunchExit);
   const launchInstance = useLauncherStore((state) => state.launchInstance);
   const deleteInstance = useLauncherStore((state) => state.deleteInstance);
+  const openInstanceFolder = useLauncherStore((state) => state.openInstanceFolder);
+
+  // Konsol paneli yalnızca bir etkinlik varsa gösterilir (sade arayüz).
+  const showConsole =
+    runningInstanceId !== null || consoleLines.length > 0 || lastLaunchExit !== null;
 
   return (
     <div className="animate-fade-up space-y-8">
@@ -102,12 +114,17 @@ export default function HomePage() {
                   key={instance.id}
                   instance={instance}
                   isLaunching={launchingInstanceId === instance.id}
+                  isRunning={runningInstanceId === instance.id}
                   onLaunch={(instanceId) => void launchInstance(instanceId)}
                   onDelete={(instanceId) => void deleteInstance(instanceId)}
+                  onSettings={setSettingsInstance}
+                  onOpenFolder={(instanceId) => void openInstanceFolder(instanceId)}
                 />
               ))}
             </div>
           )}
+
+          {showConsole ? <GameConsole /> : null}
         </section>
 
         <aside className="space-y-4">
@@ -149,6 +166,11 @@ export default function HomePage() {
       </div>
 
       <VersionPickerModal open={isPickerOpen} onClose={() => setIsPickerOpen(false)} />
+
+      <InstanceSettingsModal
+        instance={settingsInstance}
+        onClose={() => setSettingsInstance(null)}
+      />
     </div>
   );
 }

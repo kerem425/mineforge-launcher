@@ -36,6 +36,8 @@ export interface Instance {
   loaderVersion: string | null;
   javaPath: string | null;
   memoryMb: number;
+  /** Başlangıç belleği (`-Xms`). `null` ise `memoryMb / 2`. */
+  minMemoryMb: number | null;
   gameDir: string;
   createdAt: string;
   lastPlayedAt: string | null;
@@ -323,6 +325,7 @@ export interface LaunchRequest {
   accessToken: string;
   userType: string;
   memoryMb: number;
+  minMemoryMb?: number | null;
   extraJvmArgs: string[] | null;
   extraGameArgs: string[] | null;
 }
@@ -332,3 +335,38 @@ export interface LaunchResult {
   command: string;
   startedAt: string;
 }
+
+/* --------------------------- Canlı oyun çıktısı -------------------------- */
+
+export type LaunchStream = "stdout" | "stderr";
+
+/** `launch://output` event yükü: tek satır çıktı. */
+export interface LaunchOutputLine {
+  instanceId: string;
+  stream: LaunchStream;
+  line: string;
+  timestamp: string;
+}
+
+/** Çökme teşhisinin önem derecesi. */
+export type CrashSeverity = "info" | "warning" | "error";
+
+/** Türkçe çökme teşhisi. */
+export interface CrashAnalysis {
+  isCrash: boolean;
+  severity: CrashSeverity;
+  title: string;
+  detail: string;
+  suggestions: string[];
+}
+
+/** `launch://exit` event yükü: süreç sonlandı. */
+export interface LaunchExit {
+  instanceId: string;
+  exitCode: number | null;
+  signal: number | null;
+  status: string;
+  durationMs: number;
+  crashAnalysis: CrashAnalysis;
+}
+

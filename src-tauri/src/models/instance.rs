@@ -32,6 +32,9 @@ pub struct Instance {
     pub loader_version: Option<String>,
     pub java_path: Option<String>,
     pub memory_mb: u32,
+    /// Başlangıç belleği (`-Xms`). `None` ise `memory_mb / 2` kullanılır.
+    #[serde(default)]
+    pub min_memory_mb: Option<u32>,
     pub game_dir: String,
     pub created_at: String,
     pub last_played_at: Option<String>,
@@ -47,6 +50,7 @@ impl Instance {
             loader_version: None,
             java_path: None,
             memory_mb: 4096,
+            min_memory_mb: None,
             game_dir: String::new(),
             created_at: chrono::Utc::now().to_rfc3339(),
             last_played_at: None,

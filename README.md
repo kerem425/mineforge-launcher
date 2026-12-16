@@ -87,7 +87,8 @@ minecraft launcher/
 │   ├── main.tsx                 # React kökü
 │   ├── App.tsx                  # Sayfa yönlendirme iskeleti
 │   ├── index.css                # Tailwind v4 + tema tokenları
-│   ├── components/              # Sidebar, InstanceCard, OfflineLoginCard, ErrorBanner
+│   ├── components/              # Sidebar, InstanceCard, VersionPickerModal,
+│   │                            #   InstanceSettingsModal, GameConsole, ...
 │   ├── pages/                   # HomePage, ModsPage, SettingsPage
 │   ├── store/                   # useLauncherStore (Zustand)
 │   └── types/                   # Rust modelleriyle birebir eşleşen TS tipleri
@@ -122,7 +123,8 @@ minecraft launcher/
             ├── instance.rs      # Instance, InstanceStore, izole alt klasörler
             ├── java.rs          # JavaInstallation, required_major(),
             │                    #   JavaInstallProgress/Result/Stage
-            ├── launch.rs        # LaunchRequest, LaunchResult
+            ├── launch.rs        # LaunchRequest/Result, LaunchOutputLine,
+            │                    #   LaunchExit, CrashAnalysis (Türkçe teşhis)
             ├── modrinth.rs      # ModrinthProject, SearchResponse
             ├── version.rs       # Manifest: VersionType, VersionSummary
             └── version_detail.rs# version.json: Library, Rule, Arguments...
@@ -155,7 +157,8 @@ Rust parametreleri `snake_case`, JS tarafı `camelCase` gönderir (Tauri otomati
 | `instances_list` | — | `Instance[]` |
 | `instances_create` | `args: { name, mcVersion, memoryMb?, javaPath? }` | `Instance` |
 | `instances_delete` | `instanceId` | `()` |
-| `instances_update_settings` | `instanceId`, `memoryMb?`, `javaPath?` | `Instance` |
+| `instances_update_settings` | `instanceId`, `memoryMb?`, `minMemoryMb?`, `javaPath?` | `Instance` |
+| `instances_open_folder` | `instanceId`, `subDir?` | `string` |
 | `instances_sub_dirs` | — | `string[]` |
 | `launcher_launch_instance` | `instanceId` | `LaunchResult` |
 
@@ -166,6 +169,8 @@ Rust parametreleri `snake_case`, JS tarafı `camelCase` gönderir (Tauri otomati
 | `download://progress` | `DownloadProgress` | `useLauncherStore` (tek dosya ilerlemesi) |
 | `install://progress` | `InstallProgress` | `useLauncherStore` (toplu kurulum ilerlemesi) |
 | `java://progress` | `JavaInstallProgress` | `useLauncherStore` (Adoptium JRE indirme/çıkarma) |
+| `launch://output` | `LaunchOutputLine` | `useLauncherStore` (canlı oyun konsolu, son 300 satır) |
+| `launch://exit` | `LaunchExit` | `useLauncherStore` (çıkış kodu + Türkçe çökme analizi) |
 
 ### Hata sözleşmesi
 
@@ -207,8 +212,10 @@ UI bunu `ErrorBanner` bileşeninde gösterir; ham panic/stacktrace asla gösteri
 - [x] Sürüme göre otomatik Java seçimi (`required_major`)
 - [x] Eksikse Adoptium'dan JRE indirme + `runtimes/` yönetimi (`java://progress`, SHA-256, `.zip`/`.tar.gz`)
 - [x] `runtimes/java-*` taraması (`isManaged`) + başlatmada otomatik JRE kurulumu
-- [ ] Oyun çıktısını (`stdout/stderr`) event ile UI'a akıtma
-- [ ] Çökme analizi (exit code → Türkçe açıklama)
+- [x] Oyun çıktısını (`stdout/stderr`) event ile UI'a akıtma (`launch://output`, satır bazlı)
+- [x] Çökme analizi (exit code + log kalıpları → Türkçe tanı ve öneriler)
+- [x] Oyun Konsolu paneli (otomatik kaydırma, kopyala, temizle, daralt)
+- [x] Profil ayarları (minMb/maxMb RAM, özel Java yolu) + "Klasörü Aç"
 
 ### 🚧 Faz 3 — Modrinth Entegrasyonu
 - [ ] Mod sürüm listeleme + uyumluluk filtresi

@@ -10,6 +10,8 @@ import type {
   JavaInstallProgress,
   JavaInstallResult,
   LauncherPage,
+  LaunchExit,
+  LaunchOutputLine,
   LaunchResult,
   ModrinthSearchResponse,
   VersionDetail,
@@ -80,7 +82,18 @@ interface LauncherState {
 
   /* Oyun başlatma */
   launchingInstanceId: string | null;
+  runningInstanceId: string | null;
+  consoleLines: LaunchOutputLine[];
+  lastLaunchExit: LaunchExit | null;
   launchInstance: (instanceId: string) => Promise<LaunchResult | null>;
+  clearConsole: () => void;
+
+  /* Profil ayarları / klasör */
+  openInstanceFolder: (instanceId: string, subDir?: string | null) => Promise<void>;
+  updateInstanceSettings: (
+    instanceId: string,
+    settings: { memoryMb?: number; minMemoryMb?: number; javaPath?: string | null },
+  ) => Promise<void>;
 
   /* Event dinleyicileri */
   attachListeners: () => Promise<void>;
@@ -112,6 +125,13 @@ let installUnlisten: UnlistenFn | null = null;
 
 /** `java://progress` (otomatik JRE kurulumu) dinleyicisi — tek sefer kurulur. */
 let javaUnlisten: UnlistenFn | null = null;
+
+/** `launch://output` ve `launch://exit` dinleyicileri. */
+let launchOutputUnlisten: UnlistenFn | null = null;
+let launchExitUnlisten: UnlistenFn | null = null;
+
+/** Konsolda tutulacak en fazla satır sayısı (bellek dostu). */
+const MAX_CONSOLE_LINES = 300;
 
 export const useLauncherStore = create<LauncherState>((set, get) => ({
   /* ------------------------------ Navigasyon ----------------------------- */
@@ -420,6 +440,9 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
 
   /* ----------------------------- Oyun başlatma --------------------------- */
   launchingInstanceId: null,
+  runningInstanceId: null,
+  consoleLines: [],
+  lastLaunchExit: null,
 
   launchInstance: async (instanceId) => {
     if (!isTauriRuntime()) {
@@ -427,18 +450,63 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       return null;
     }
 
-    set({ launchingInstanceId: instanceId, error: null });
+    set({
+      launchingInstanceId: instanceId,
+      error: null,
+      // Yeni oturum: konsol ve önceki çıkış bilgisi temizlenir.
+      consoleLines: [],
+      lastLaunchExit: null,
+    });
 
     try {
       const result = await invoke<LaunchResult>("launcher_launch_instance", {
         instanceId,
       });
-      set({ launchingInstanceId: null });
+      set({ launchingInstanceId: null, runningInstanceId: instanceId });
       await get().refreshInstances();
       return result;
     } catch (err) {
-      set({ error: toErrorMessage(err), launchingInstanceId: null });
+      set({
+        error: toErrorMessage(err),
+        launchingInstanceId: null,
+        runningInstanceId: null,
+      });
       return null;
+    }
+  },
+
+  clearConsole: () => set({ consoleLines: [], lastLaunchExit: null }),
+
+  /* ------------------------ Profil ayarları / klasör --------------------- */
+  openInstanceFolder: async (instanceId, subDir = null) => {
+    if (!isTauriRuntime()) {
+      set({ error: DEFAULT_ERROR });
+      return;
+    }
+
+    try {
+      await invoke<string>("instances_open_folder", { instanceId, subDir });
+    } catch (err) {
+      set({ error: toErrorMessage(err) });
+    }
+  },
+
+  updateInstanceSettings: async (instanceId, settings) => {
+    if (!isTauriRuntime()) {
+      set({ error: DEFAULT_ERROR });
+      return;
+    }
+
+    try {
+      await invoke<Instance>("instances_update_settings", {
+        instanceId,
+        memoryMb: settings.memoryMb ?? null,
+        minMemoryMb: settings.minMemoryMb ?? null,
+        javaPath: settings.javaPath ?? null,
+      });
+      await get().refreshInstances();
+    } catch (err) {
+      set({ error: toErrorMessage(err) });
     }
   },
 
@@ -467,6 +535,38 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
 
       useLauncherStore.setState({ javaProgress: progress });
     });
+
+    // Canlı oyun çıktısı: son 300 satır tamponlanır.
+    launchOutputUnlisten = await listen<LaunchOutputLine>("launch://output", (event) => {
+      const entry = event.payload;
+      const state = useLauncherStore.getState();
+
+      // Yalnızca etkin çalışan profilin çıktısını göster.
+      if (state.runningInstanceId && entry.instanceId !== state.runningInstanceId) return;
+
+      const next = [...state.consoleLines, entry];
+
+      if (next.length > MAX_CONSOLE_LINES) {
+        next.splice(0, next.length - MAX_CONSOLE_LINES);
+      }
+
+      useLauncherStore.setState({ consoleLines: next });
+    });
+
+    // Süreç sonlandı: çökme analizi + durum güncellemesi.
+    launchExitUnlisten = await listen<LaunchExit>("launch://exit", (event) => {
+      const exit = event.payload;
+      const state = useLauncherStore.getState();
+
+      if (state.runningInstanceId && exit.instanceId !== state.runningInstanceId) return;
+
+      useLauncherStore.setState({
+        runningInstanceId: null,
+        lastLaunchExit: exit,
+      });
+
+      void useLauncherStore.getState().refreshInstances();
+    });
   },
 
   detachListeners: () => {
@@ -475,6 +575,12 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
 
     javaUnlisten?.();
     javaUnlisten = null;
+
+    launchOutputUnlisten?.();
+    launchOutputUnlisten = null;
+
+    launchExitUnlisten?.();
+    launchExitUnlisten = null;
   },
 
   /* ----------------------------- Genel durum ----------------------------- */

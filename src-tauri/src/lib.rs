@@ -70,6 +70,7 @@ pub fn run() {
             instances::instances_create,
             instances::instances_delete,
             instances::instances_update_settings,
+            instances::instances_open_folder,
             instances::instances_sub_dirs,
         ])
         .run(tauri::generate_context!())

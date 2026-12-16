@@ -677,6 +677,8 @@ pub struct LaunchRequestParams {
     pub instance_dir: String,
     pub game_dir: String,
     pub memory_mb: u32,
+    /// Başlangıç belleği (`-Xms`); `None` ise `memory_mb / 2`.
+    pub min_memory_mb: Option<u32>,
     pub identity: LaunchIdentity,
 }
 
@@ -701,6 +703,7 @@ impl LaunchPlan {
             access_token: params.identity.access_token.clone(),
             user_type: params.identity.user_type.clone(),
             memory_mb: params.memory_mb,
+            min_memory_mb: params.min_memory_mb,
             extra_jvm_args: (!self.jvm_args.is_empty()).then(|| self.jvm_args.clone()),
             extra_game_args: (!self.game_args.is_empty()).then(|| self.game_args.clone()),
         }
@@ -998,6 +1001,7 @@ mod plan_tests {
             instance_dir: "/mc/instances/test".to_string(),
             game_dir: "/mc/game".to_string(),
             memory_mb: 4096,
+            min_memory_mb: None,
             identity: sample_identity(),
         });
 

@@ -1,8 +1,10 @@
-//! Oyun başlatma (JVM süreç yönetimi).
+//! Oyun başlatma (JVM süreç yönetimi) ve canlı çıktı akışı.
 //!
-//! Faz 2'de `version.json` + `libraries` + `assets` çözümlenip tam komut satırı
-//! Rust tarafında kurulacak; süreç çıktısı event olarak UI'a akıtılacak.
-//! Bu iskelette komut satırı kurulumu ve `tokio::process` ile başlatma hazırdır.
+//! - `build_args`: JVM/oyun argümanlarını üretir (paylaşımlı).
+//! - `spawn_request`: çıktı yakalamadan başlatır (komut doğrulaması).
+//! - `spawn_streaming`: `stdout`/`stderr` satırlarını `launch://output` ile
+//!   yayınlar, süreç bitince `launch://exit` + Türkçe çökme analizi gönderir.
+//! - `analyze_exit`: çıkış kodu ve log kalıplarından Türkçe teşhis üretir.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -10,7 +12,10 @@ use std::process::Stdio;
 use tokio::process::Command;
 
 use crate::error::{AppError, AppResult};
-use crate::models::{LaunchRequest, LaunchResult};
+use crate::models::{
+    CrashAnalysis, CrashSeverity, LaunchExit, LaunchOutputLine, LaunchRequest, LaunchResult,
+    LaunchStream, LAUNCH_EXIT_EVENT, LAUNCH_OUTPUT_EVENT,
+};
 
 fn classpath_separator() -> &'static str {
     if cfg!(windows) {
@@ -50,8 +55,8 @@ pub async fn launcher_build_command(request: LaunchRequest) -> AppResult<LaunchR
     spawn_request(&request).await
 }
 
-/// Süreci başlatır (komut ve iç akış aynı fonksiyonu kullanır).
-pub async fn spawn_request(request: &LaunchRequest) -> AppResult<LaunchResult> {
+/// JVM/oyun argümanlarını doğrular ve üretir: `(java_path, game_dir, args)`.
+async fn build_args(request: &LaunchRequest) -> AppResult<(PathBuf, PathBuf, Vec<String>)> {
     let java_path = PathBuf::from(&request.java_path);
 
     if !tokio::fs::try_exists(&java_path).await.unwrap_or(false) {
@@ -68,7 +73,11 @@ pub async fn spawn_request(request: &LaunchRequest) -> AppResult<LaunchResult> {
     }
 
     let memory_mb = request.memory_mb.clamp(512, 32_768);
-    let min_memory_mb = (memory_mb / 2).max(512);
+    // `-Xms`: profil `minMemoryMb` verdiyse o, yoksa yarısı.
+    let min_memory_mb = request
+        .min_memory_mb
+        .map(|min| min.clamp(256, memory_mb))
+        .unwrap_or((memory_mb / 2).max(512));
     let game_dir = PathBuf::from(&request.game_dir);
 
     tokio::fs::create_dir_all(&game_dir).await?;
@@ -131,7 +140,13 @@ pub async fn spawn_request(request: &LaunchRequest) -> AppResult<LaunchResult> {
         args.extend(extra.iter().cloned());
     }
 
-    // --- Süreç başlatma ---
+    Ok((java_path, game_dir, args))
+}
+
+/// Süreci başlatır, çıktı yakalanmaz (tek seferlik komut doğrulaması).
+pub async fn spawn_request(request: &LaunchRequest) -> AppResult<LaunchResult> {
+    let (java_path, game_dir, args) = build_args(request).await?;
+
     let mut command = Command::new(&java_path);
     command
         .args(&args)
@@ -157,6 +172,556 @@ pub async fn spawn_request(request: &LaunchRequest) -> AppResult<LaunchResult> {
         command: mask_command(&java_path, &args),
         started_at: chrono::Utc::now().to_rfc3339(),
     })
+}
+
+/* ------------------------- Canlı çıktı ve çıkış -------------------------- */
+
+/// Çökme analizinde kullanılacak son satır sayısı.
+const ANALYSIS_TAIL_LINES: usize = 150;
+/// Tek bir çıktı satırının en fazla karakter sayısı (dev satırlar kırpılır).
+const MAX_LINE_CHARS: usize = 4_000;
+
+/// Windows erişim ihlali (`0xC0000005`) — i32 karşılığı `-1073741819`.
+const WINDOWS_ACCESS_VIOLATION: u32 = 0xC000_0005;
+/// Windows yığın taşması (`0xC00000FD`).
+const WINDOWS_STACK_OVERFLOW: u32 = 0xC000_00FD;
+
+/// Unix'te sinyal numarasını döndürür (Windows'ta `None`).
+#[cfg(unix)]
+fn unix_signal(status: &std::process::ExitStatus) -> Option<i32> {
+    use std::os::unix::process::ExitStatusExt;
+
+    status.signal()
+}
+
+#[cfg(not(unix))]
+fn unix_signal(_status: &std::process::ExitStatus) -> Option<i32> {
+    None
+}
+
+/// Aşırı uzun satırları kırpar (bellek ve IPC yükü için).
+fn truncate_line(line: &str) -> String {
+    if line.chars().count() <= MAX_LINE_CHARS {
+        return line.to_string();
+    }
+
+    let mut truncated: String = line.chars().take(MAX_LINE_CHARS).collect();
+    truncated.push_str(" … (kırpıldı)");
+    truncated
+}
+
+/// Süreci **çıktı akışıyla** başlatır.
+///
+/// `stdout` ve `stderr` satır satır okunur, `launch://output` event'i ile
+/// yayınlanır. Süreç bitince son satırlar çökme analizinden geçirilir ve
+/// `launch://exit` event'i gönderilir. Tüm okuma `tokio` görevleri içinde
+/// çalışır; arayüz bloke olmaz.
+pub async fn spawn_streaming(
+    app: &tauri::AppHandle,
+    instance_id: &str,
+    request: &LaunchRequest,
+) -> AppResult<LaunchResult> {
+    use tauri::Emitter;
+
+    let (java_path, game_dir, args) = build_args(request).await?;
+
+    let mut command = Command::new(&java_path);
+    command
+        .args(&args)
+        .current_dir(&game_dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    #[cfg(windows)]
+    {
+        command.creation_flags(0x0800_0000);
+    }
+
+    let mut child = command
+        .spawn()
+        .map_err(|err| AppError::Process(format!("Oyun başlatılamadı: {err}")))?;
+
+    let pid = child.id().unwrap_or(0);
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let started = std::time::Instant::now();
+
+    let app_for_events = app.clone();
+    let instance_for_events = instance_id.to_string();
+
+    // Arka plan görevi: çıktıyı oku → event yayınla → çıkışı analiz et.
+    tauri::async_runtime::spawn(async move {
+        use tokio::io::{AsyncBufReadExt, BufReader};
+
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(LaunchStream, String)>();
+
+        let stdout_task = stdout.map(|stream| {
+            let tx = tx.clone();
+
+            tokio::spawn(async move {
+                let mut lines = BufReader::new(stream).lines();
+
+                while let Ok(Some(line)) = lines.next_line().await {
+                    if tx.send((LaunchStream::Stdout, line)).is_err() {
+                        break;
+                    }
+                }
+            })
+        });
+
+        let stderr_task = stderr.map(|stream| {
+            let tx = tx.clone();
+
+            tokio::spawn(async move {
+                let mut lines = BufReader::new(stream).lines();
+
+                while let Ok(Some(line)) = lines.next_line().await {
+                    if tx.send((LaunchStream::Stderr, line)).is_err() {
+                        break;
+                    }
+                }
+            })
+        });
+
+        // Kanalın kapanması için tüm göndericiler bırakılmalı.
+        drop(tx);
+
+        // Toplayıcı: event yayını + son satır tamponu (analiz için).
+        let emitter = app_for_events.clone();
+        let instance_for_lines = instance_for_events.clone();
+
+        let collector = tokio::spawn(async move {
+            let mut tail: std::collections::VecDeque<String> =
+                std::collections::VecDeque::with_capacity(ANALYSIS_TAIL_LINES);
+
+            while let Some((stream, line)) = rx.recv().await {
+                let line = truncate_line(&line);
+
+                tail.push_back(format!("[{}] {}", stream.as_str(), line));
+                while tail.len() > ANALYSIS_TAIL_LINES {
+                    tail.pop_front();
+                }
+
+                let _ = emitter.emit(
+                    LAUNCH_OUTPUT_EVENT,
+                    LaunchOutputLine {
+                        instance_id: instance_for_lines.clone(),
+                        stream,
+                        line,
+                        timestamp: chrono::Utc::now().to_rfc3339(),
+                    },
+                );
+            }
+
+            tail.into_iter().collect::<Vec<String>>()
+        });
+
+        // Süreç çıkışını bekle.
+        let status = child.wait().await;
+        let duration_ms = started.elapsed().as_millis() as u64;
+
+        let (exit_code, signal) = match status.as_ref() {
+            Ok(status) => (status.code(), unix_signal(status)),
+            Err(_) => (None, None),
+        };
+
+        // Okuyucuların bitmesini bekle (boru kapanınca kendiliğinden biter).
+        if let Some(handle) = stdout_task {
+            let _ = handle.await;
+        }
+
+        if let Some(handle) = stderr_task {
+            let _ = handle.await;
+        }
+
+        let tail = collector.await.unwrap_or_default();
+        let crash_analysis = analyze_exit(exit_code, signal, &tail, duration_ms);
+
+        let status_text = if signal.is_some() {
+            "signalled"
+        } else {
+            "exited"
+        };
+
+        let _ = app_for_events.emit(
+            LAUNCH_EXIT_EVENT,
+            LaunchExit {
+                instance_id: instance_for_events,
+                exit_code,
+                signal,
+                status: status_text.to_string(),
+                duration_ms,
+                crash_analysis,
+            },
+        );
+    });
+
+    Ok(LaunchResult {
+        pid,
+        command: mask_command(&java_path, &args),
+        started_at: chrono::Utc::now().to_rfc3339(),
+    })
+}
+
+/* ------------------------------ Çökme analizi ----------------------------- */
+
+/// Süreç çıkış kodunu ve son log satırlarını yorumlayıp Türkçe teşhis üretir.
+///
+/// Öncelik sırası:
+/// 1. Log kalıpları (OOM, Java sürümü, eksik sınıf, mod çakışması, grafik)
+/// 2. Sinyal / çıkış kodu (SIGKILL, Windows erişim ihlali, yığın taşması)
+/// 3. Normal kapanış (`exit 0`)
+/// 4. Genel hata
+pub(crate) fn analyze_exit(
+    exit_code: Option<i32>,
+    signal: Option<i32>,
+    tail: &[String],
+    duration_ms: u64,
+) -> CrashAnalysis {
+    let joined = tail.join("\n");
+    let lower = joined.to_lowercase();
+    let code_u32 = exit_code.map(|code| code as u32);
+
+    let quick_exit = duration_ms < 15_000;
+
+    /* 1) Bellek yetersizliği (JVM) */
+    if joined.contains("OutOfMemoryError") || lower.contains("java.lang.outofmemoryerror") {
+        return CrashAnalysis {
+            is_crash: true,
+            severity: CrashSeverity::Error,
+            title: "Bellek yetersiz (OutOfMemoryError)".to_string(),
+            detail: "Java sanal makinesi ayrılan belleği tüketti ve oyun çöktü.".to_string(),
+            suggestions: vec![
+                "Profil ayarlarından ayrılan RAM miktarını artırın (örn. 4096 → 6144 MB)."
+                    .to_string(),
+                "Çok sayıda mod kullanıyorsanız daha az bellek tüketen modları tercih edin."
+                    .to_string(),
+                "Render distance (görüş mesafesi) değerini düşürmeyi deneyin.".to_string(),
+            ],
+        };
+    }
+
+    /* 2) Süreç zorla sonlandırıldı / OOM killer (Linux) */
+    if signal == Some(9) || exit_code == Some(137) {
+        return CrashAnalysis {
+            is_crash: true,
+            severity: CrashSeverity::Error,
+            title: "Süreç zorla sonlandırıldı (SIGKILL / OOM)".to_string(),
+            detail: "İşletim sistemi süreci aniden sonlandırdı; en yaygın nedeni sistem \
+                     belleğinin tükenmesidir."
+                .to_string(),
+            suggestions: vec![
+                "Sistemdeki diğer uygulamaları kapatıp tekrar deneyin.".to_string(),
+                "Swap / sanal bellek alanını artırın veya profilin RAM ayarını düşürün.".to_string(),
+                "Kaynak tüketimi yüksek shader/modları geçici olarak devre dışı bırakın."
+                    .to_string(),
+            ],
+        };
+    }
+
+    /* 3) Java sürümü uyumsuzluğu */
+    if joined.contains("UnsupportedClassVersionError") {
+        return CrashAnalysis {
+            is_crash: true,
+            severity: CrashSeverity::Error,
+            title: "Java sürümü uyumsuz".to_string(),
+            detail: "Sürüm bu Java sürümüyle derlenmiş ve mevcut çalışma zamanı daha eski. \
+                     Oyun daha yeni bir Java istiyor."
+                .to_string(),
+            suggestions: vec![
+                "Ayarlar → Otomatik JRE bölümünden sürümün istediği Java'yı indirin (örn. Java 21)."
+                    .to_string(),
+                "Profil ayarlarından özel Java yolunu güncelleyin.".to_string(),
+            ],
+        };
+    }
+
+    /* 4) Eksik sınıf / bozuk kurulum */
+    if joined.contains("ClassNotFoundException") || joined.contains("NoClassDefFoundError") {
+        return CrashAnalysis {
+            is_crash: true,
+            severity: CrashSeverity::Error,
+            title: "Eksik kütüphane veya bozuk kurulum".to_string(),
+            detail: "Oyunun ihtiyaç duyduğu bir sınıf/dosya bulunamadı; kurulum yarım kalmış veya \
+                     bir kütüphane dosyası bozulmuş olabilir."
+                .to_string(),
+            suggestions: vec![
+                "Sürümü tekrar kurun (Sürüm ekle → aynı sürüm → Bu sürümü kur).".to_string(),
+                "Profildeki modları geçici olarak kaldırıp tekrar deneyin.".to_string(),
+                "Logda geçen eksik sınıf adını kontrol edin; ilgili kütüphane uyumsuz olabilir."
+                    .to_string(),
+            ],
+        };
+    }
+
+    /* 5) Bozuk mod / çakışma ipuçları */
+    let mod_conflict_markers = [
+        "mixintransformererror",
+        "mixin apply failed",
+        "mod resolution",
+        "incompatible mods",
+        "requires version",
+        "duplicate mod",
+        "mod loading error",
+    ];
+
+    let has_mod_conflict = mod_conflict_markers
+        .iter()
+        .any(|marker| lower.contains(marker))
+        || joined.contains("NoSuchMethodError")
+        || joined.contains("AbstractMethodError");
+
+    if has_mod_conflict {
+        return CrashAnalysis {
+            is_crash: true,
+            severity: CrashSeverity::Error,
+            title: "Mod çakışması / bozuk mod".to_string(),
+            detail: "Yüklenen modlardan biri diğeriyle veya oyun sürümüyle uyumsuz görünüyor \
+                     (Mixin/mod yükleme hatası)."
+                .to_string(),
+            suggestions: vec![
+                "Profilin mods klasörünü açıp son eklenen modları kaldırarak tekrar deneyin."
+                    .to_string(),
+                "Modların oyun sürümüyle ve birbirleriyle uyumlu olduğundan emin olun.".to_string(),
+                "Logdaki 'Mixin' veya 'requires' satırı hangi modu işaret ediyorsa onu \
+                 güncelleyin/kaldırın."
+                    .to_string(),
+            ],
+        };
+    }
+
+    /* 6) Grafik / sürücü sorunları */
+    let graphics_markers = [
+        "glfw error",
+        "pixel format not accelerated",
+        "failed to create window",
+        "wgl:",
+        "opengl",
+        "unsupported gpu",
+    ];
+
+    let has_graphics_error = graphics_markers
+        .iter()
+        .any(|marker| lower.contains(marker))
+        && (lower.contains("error") || lower.contains("failed") || lower.contains("unsupported"));
+
+    if has_graphics_error {
+        return CrashAnalysis {
+            is_crash: true,
+            severity: CrashSeverity::Error,
+            title: "Grafik sürücüsü / OpenGL hatası".to_string(),
+            detail: "Oyun penceresi veya OpenGL bağlamı oluşturulamadı. Ekran kartı sürücüsü \
+                     güncel değil ya da donanım desteklenmiyor olabilir."
+                .to_string(),
+            suggestions: vec![
+                "Ekran kartı sürücünüzü güncelleyin (NVIDIA/AMD/Intel).".to_string(),
+                "Minecraft'ı yönetici olarak çalıştırmayı deneyin.".to_string(),
+                "Sürücüde özel grafik profili varsa Minecraft/Java için yüksek performans GPU \
+                 seçin."
+                    .to_string(),
+            ],
+        };
+    }
+
+    /* 7) Windows erişim ihlali (0xC0000005 / -1073741819) */
+    if code_u32 == Some(WINDOWS_ACCESS_VIOLATION) {
+        return CrashAnalysis {
+            is_crash: true,
+            severity: CrashSeverity::Error,
+            title: "Erişim ihlali (0xC0000005)".to_string(),
+            detail: "Java süreci geçersiz bir bellek adresine erişti. Genellikle uyumsuz grafik \
+                     sürücüsü, bozuk natives dosyası veya yanlış Java mimarisi (32/64-bit) \
+                     nedenidir."
+                .to_string(),
+            suggestions: vec![
+                "Sürümü tekrar kurun (natives dosyaları yeniden çıkarılsın).".to_string(),
+                "Ekran kartı sürücüsünü güncelleyin.".to_string(),
+                "Java'nın 64-bit sürümünü kullandığınızdan emin olun (Ayarlar → Java).".to_string(),
+            ],
+        };
+    }
+
+    /* 8) Windows yığın taşması (0xC00000FD) */
+    if code_u32 == Some(WINDOWS_STACK_OVERFLOW) {
+        return CrashAnalysis {
+            is_crash: true,
+            severity: CrashSeverity::Error,
+            title: "Yığın taşması (0xC00000FD)".to_string(),
+            detail: "Süreç yığını tükendi; genellikle derin özyinelemeli bir mod veya bozuk bir \
+                     kütüphane nedenidir."
+                .to_string(),
+            suggestions: vec![
+                "Profildeki modları tek tek devre dışı bırakarak hangisinin neden olduğunu bulun."
+                    .to_string(),
+                "Sürümü tekrar kurun.".to_string(),
+            ],
+        };
+    }
+
+    /* 9) Normal kapanış */
+    if exit_code == Some(0) && signal.is_none() {
+        return CrashAnalysis::ok();
+    }
+
+    /* 10) Genel hata */
+    let code_text = match (exit_code, signal) {
+        (Some(code), _) => format!("çıkış kodu {code}"),
+        (None, Some(sig)) => format!("sinyal {sig}"),
+        _ => "bilinmeyen nedenle".to_string(),
+    };
+
+    let mut suggestions = vec![
+        "Oyun konsolundaki son satırları inceleyin; genellikle gerçek nedeni gösterir.".to_string(),
+        "Sürümü tekrar kurmayı deneyin.".to_string(),
+    ];
+
+    if quick_exit {
+        suggestions.push(
+            "Oyun 15 saniyeden kısa sürede kapandı; bu genellikle başlangıç hatasına işaret eder."
+                .to_string(),
+        );
+    }
+
+    CrashAnalysis {
+        is_crash: true,
+        severity: CrashSeverity::Error,
+        title: "Oyun beklenmedik şekilde kapandı".to_string(),
+        detail: format!("Süreç {code_text} ile sonlandı."),
+        suggestions,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lines(items: &[&str]) -> Vec<String> {
+        items.iter().map(|item| item.to_string()).collect()
+    }
+
+    #[test]
+    fn oom_logu_tespit_ediliyor() {
+        let tail = lines(&[
+            "[stderr] Exception in thread \"main\" java.lang.OutOfMemoryError: Java heap space",
+        ]);
+
+        let analysis = analyze_exit(Some(1), None, &tail, 120_000);
+
+        assert!(analysis.is_crash);
+        assert!(analysis.title.contains("Bellek"));
+        assert!(analysis
+            .suggestions
+            .iter()
+            .any(|s| s.contains("RAM")));
+    }
+
+    #[test]
+    fn sigkill_oom_katili_olarak_yorumlaniyor() {
+        // Linux'ta 128 + 9 = 137 ya da doğrudan sinyal 9
+        let by_code = analyze_exit(Some(137), None, &[], 60_000);
+        assert!(by_code.is_crash);
+        assert!(by_code.title.contains("SIGKILL"));
+
+        let by_signal = analyze_exit(None, Some(9), &[], 60_000);
+        assert!(by_signal.is_crash);
+        assert!(by_signal.title.contains("SIGKILL"));
+    }
+
+    #[test]
+    fn java_surumu_uyumsuzlugu_tespit_ediliyor() {
+        let tail = lines(&[
+            "[stderr] java.lang.UnsupportedClassVersionError: net/minecraft/client/main/Main has been compiled by a more recent version of the Java Runtime",
+        ]);
+
+        let analysis = analyze_exit(Some(1), None, &tail, 3_000);
+
+        assert!(analysis.is_crash);
+        assert!(analysis.title.contains("Java sürümü"));
+        assert!(analysis.suggestions.iter().any(|s| s.contains("Java 21")));
+    }
+
+    #[test]
+    fn eksik_kutuphane_tespit_ediliyor() {
+        let tail = lines(&["[stderr] java.lang.NoClassDefFoundError: org/lwjgl/glfw/GLFW"]);
+
+        let analysis = analyze_exit(Some(1), None, &tail, 4_000);
+
+        assert!(analysis.is_crash);
+        assert!(analysis.title.contains("Eksik kütüphane"));
+    }
+
+    #[test]
+    fn mod_cakismasi_tespit_ediliyor() {
+        let tail = lines(&[
+            "[stderr] org.spongepowered.asm.mixin.transformer.MixinTransformerError: An unexpected critical error was encountered",
+            "[stderr] Mod resolution failed: sodium requires version 0.5.x",
+        ]);
+
+        let analysis = analyze_exit(Some(1), None, &tail, 25_000);
+
+        assert!(analysis.is_crash);
+        assert!(analysis.title.contains("Mod çakışması"));
+    }
+
+    #[test]
+    fn grafik_hatasi_tespit_ediliyor() {
+        let tail = lines(&["[stderr] GLFW error 65542: WGL: The driver does not appear to support OpenGL"]);
+
+        let analysis = analyze_exit(Some(1), None, &tail, 18_000);
+
+        assert!(analysis.is_crash);
+        assert!(analysis.title.contains("Grafik"));
+    }
+
+    #[test]
+    fn erisim_ihlali_negatif_kodla_tespit_ediliyor() {
+        // Windows'ta 0xC0000005 i32 olarak -1073741819 gelir.
+        let analysis = analyze_exit(Some(-1073741819), None, &[], 45_000);
+
+        assert!(analysis.is_crash);
+        assert!(analysis.title.contains("Erişim ihlali"));
+        assert!(analysis.title.contains("0xC0000005"));
+    }
+
+    #[test]
+    fn yigin_tasmasi_tespit_ediliyor() {
+        let analysis = analyze_exit(Some(-1073741571), None, &[], 45_000);
+        assert!(analysis.is_crash);
+        assert!(analysis.title.contains("Yığın taşması"));
+    }
+
+    #[test]
+    fn normal_cikis_cokme_sayilmiyor() {
+        let analysis = analyze_exit(Some(0), None, &lines(&["[stdout] Oyun kapatıldı"]), 300_000);
+
+        assert!(!analysis.is_crash);
+        assert_eq!(analysis.severity, CrashSeverity::Info);
+        assert!(analysis.suggestions.is_empty());
+    }
+
+    #[test]
+    fn bilinmeyen_cikis_kodu_genel_teşhis_uretiyor() {
+        let analysis = analyze_exit(Some(1), None, &[], 5_000);
+
+        assert!(analysis.is_crash);
+        assert!(analysis.title.contains("beklenmedik"));
+        assert!(analysis.detail.contains("1"));
+        // Kısa süreli çıkışta başlangıç hatası önerisi eklenir.
+        assert!(analysis
+            .suggestions
+            .iter()
+            .any(|s| s.contains("15 saniyeden kısa")));
+    }
+
+    #[test]
+    fn uzun_satirlar_kirpiliyor() {
+        let long = "a".repeat(MAX_LINE_CHARS + 100);
+        let truncated = truncate_line(&long);
+
+        assert!(truncated.ends_with("(kırpıldı)"));
+        assert!(truncated.chars().count() < long.chars().count());
+    }
 }
 
 /* ------------------------ Profilden oyun başlatma ------------------------- */
@@ -295,10 +860,12 @@ pub async fn launcher_launch_instance(
         instance_dir: game_dir.to_string_lossy().to_string(),
         game_dir: game_dir.to_string_lossy().to_string(),
         memory_mb: instance.memory_mb,
+        min_memory_mb: instance.min_memory_mb,
         identity,
     });
 
-    let result = spawn_request(&request).await?;
+    // Çıktı akışı: `launch://output` + `launch://exit` (arka planda).
+    let result = spawn_streaming(&app, &instance.id, &request).await?;
 
     let _ = touch_last_played(&app, &instance.id).await;
 
