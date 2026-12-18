@@ -255,12 +255,14 @@ TR sözlüğüne, o da yoksa anahtarın kendisine düşülür.
 `tauri-plugin-updater` eklentisi `lib.rs`'te kayıtlıdır ve `src-tauri/src/commands/updater.rs`
 üzerinden iki komut sunar: `updater_check` (kontrol) ve `updater_install` (indir + imza doğrula + kur).
 
-Yapılandırma `src-tauri/tauri.conf.json → plugins.updater` altındadır ve depoda **yer tutucu**
-değerlerle bırakılmıştır:
+Yapılandırma `src-tauri/tauri.conf.json → plugins.updater` altındadır. **İmza açık anahtarı
+(`pubkey`) artık gerçektir** (`npx tauri signer generate` ile üretildi); özel anahtar depoya
+konulmaz, geliştirici makinesinde `~/.tauri/mineforge.key` dosyasında tutulur. `endpoints`
+alanı hâlâ **yer tutucudur** (`OWNER`):
 
 ```json
 "updater": {
-  "pubkey": "REPLACE_WITH_MINISIGN_PUBLIC_KEY",
+  "pubkey": "<minisign açık anahtarı — base64>",
   "endpoints": ["https://github.com/OWNER/mineforge-launcher/releases/latest/download/latest.json"],
   "windows": { "installMode": "passive" }
 }
@@ -268,17 +270,27 @@ değerlerle bırakılmıştır:
 
 Yer tutucu bir değer (`REPLACE`, `OWNER/repo`, `example.com`, `your-` …) tespit edilirse
 `updater_check` **ağa çıkmadan** `configured: false` ve Türkçe bilgilendirme döner — uygulama
-bu durumda da sorunsuz çalışır.
+bu durumda da sorunsuz çalışır. Şu an endpoint `OWNER` içerdiği için otomatik güncelleme
+**kapalı** kalır.
 
-Gerçek yayın için:
+Yerel NSIS derlemesi (`createUpdaterArtifacts: true` olduğu için imza ister):
 
-1. **İmza anahtarı üret:** `npx tauri signer generate -w ~/.tauri/mineforge.key`
-2. `.key.pub` içeriğini `plugins.updater.pubkey` alanına yazın.
-3. Endpoint'i kendi deponuza göre güncelleyin (`OWNER` → GitHub kullanıcı adınız).
-4. Özel anahtarı GitHub → *Settings → Secrets* → `TAURI_SIGNING_PRIVATE_KEY` olarak ekleyin
-   (parola varsa `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`).
-5. `bundle.createUpdaterArtifacts: true` zaten açıktır; `.sig` dosyaları ve `latest.json`
-   derleme çıktısına eklenir.
+```powershell
+# Özel anahtar bir kez üretilir (parolasız):
+npx tauri signer generate -w "$env:USERPROFILE\.tauri\mineforge.key"
+# Açık anahtarı tauri.conf.json → plugins.updater.pubkey alanına yazın (.key.pub içeriği)
+
+$env:TAURI_SIGNING_PRIVATE_KEY = "$env:USERPROFILE\.tauri\mineforge.key"   # yol veya anahtar metni
+npm run tauri:build -- --bundles nsis     # → .exe + .exe.sig + .nsis.zip
+```
+
+Gerçek yayın için kalan adımlar:
+
+1. Endpoint'i kendi deponuza göre güncelleyin (`OWNER` → GitHub kullanıcı adınız).
+2. Özel anahtarı GitHub → *Settings → Secrets* → `TAURI_SIGNING_PRIVATE_KEY` olarak ekleyin
+   (parola kullanırsanız `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`).
+3. `bundle.createUpdaterArtifacts: true` zaten açıktır; `.sig` dosyaları ve updater arşivi
+   derleme çıktısına eklenir (`tauri-action` bunlardan `latest.json` üretir).
 
 **İzinler:** `capabilities/default.json` içinde `updater:default` bulunur.
 
