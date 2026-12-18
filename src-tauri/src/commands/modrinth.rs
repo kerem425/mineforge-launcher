@@ -118,7 +118,10 @@ async fn get_json<T: DeserializeOwned>(
     Ok(response.json().await?)
 }
 
-async fn fetch_project(http: &reqwest::Client, project_id: &str) -> AppResult<ModrinthProjectDetail> {
+async fn fetch_project(
+    http: &reqwest::Client,
+    project_id: &str,
+) -> AppResult<ModrinthProjectDetail> {
     get_json(
         http,
         &format!("{MODRINTH_API}/project/{project_id}"),
@@ -127,7 +130,10 @@ async fn fetch_project(http: &reqwest::Client, project_id: &str) -> AppResult<Mo
     .await
 }
 
-async fn fetch_versions(http: &reqwest::Client, project_id: &str) -> AppResult<Vec<ModrinthVersion>> {
+async fn fetch_versions(
+    http: &reqwest::Client,
+    project_id: &str,
+) -> AppResult<Vec<ModrinthVersion>> {
     get_json(
         http,
         &format!("{MODRINTH_API}/project/{project_id}/version"),
@@ -144,7 +150,6 @@ async fn fetch_version(http: &reqwest::Client, version_id: &str) -> AppResult<Mo
     )
     .await
 }
-
 
 /// Modrinth üzerinde mod arar.
 ///
@@ -493,9 +498,7 @@ async fn resolve_dependency_version(
             match versions.into_iter().next() {
                 Some(version) => Some(version),
                 None => {
-                    warnings.push(format!(
-                        "{label} için bu profille uyumlu sürüm bulunamadı."
-                    ));
+                    warnings.push(format!("{label} için bu profille uyumlu sürüm bulunamadı."));
                     None
                 }
             }
@@ -951,7 +954,10 @@ mod tests {
             file.filename
         );
         assert!(!file.hashes.sha1.is_empty(), "SHA1 yok");
-        assert!(file.url.starts_with("https://"), "indirme adresi https değil");
+        assert!(
+            file.url.starts_with("https://"),
+            "indirme adresi https değil"
+        );
     }
 
     /// Canlı doğrulama: Iris'in `required` bağımlılığı (Sodium) çözülüyor mu?
@@ -964,9 +970,10 @@ mod tests {
             .expect("HTTP istemcisi oluşturulamadı");
 
         // Iris (YL57xq9U) → Sodium (AANobbMI) zorunlu bağımlılığı.
-        let (plan, _warnings) = resolve_mod_plan(&http, "YL57xq9U", None, &Compatibility::default())
-            .await
-            .expect("bağımlılık planı çözülemedi");
+        let (plan, _warnings) =
+            resolve_mod_plan(&http, "YL57xq9U", None, &Compatibility::default())
+                .await
+                .expect("bağımlılık planı çözülemedi");
 
         assert!(!plan.is_empty(), "plan boş");
         assert!(!plan[0].is_dependency, "ilk öğe kök mod olmalı");
@@ -987,4 +994,3 @@ mod tests {
         assert_eq!(ids.len(), total, "planda tekrarlı proje var");
     }
 }
-

@@ -10,6 +10,9 @@
 
 export type LauncherPage = "home" | "mods" | "settings";
 
+/** Arayüz dilleri (i18n). Varsayılan: `tr`. */
+export type Language = "tr" | "en";
+
 /* -------------------------------- Hesap ---------------------------------- */
 
 export type AccountType = "offline" | "microsoft";
@@ -564,5 +567,32 @@ export interface LaunchExit {
   status: string;
   durationMs: number;
   crashAnalysis: CrashAnalysis;
+}
+
+
+/* ------------------------------ Güncelleme (updater) --------------------- */
+
+/** `updater_check` / `updater_install` yanıtı. */
+export interface UpdaterStatus {
+  /** `plugins.updater` gerçek bir anahtar/adresle doldurulmuş mu? */
+  configured: boolean;
+  currentVersion: string;
+  endpoint: string | null;
+  available: boolean;
+  version: string | null;
+  notes: string | null;
+  pubDate: string | null;
+  /** Kullanıcıya gösterilen Türkçe özet. */
+  message: string;
+}
+
+/** `updater://progress` event yükü. */
+export interface UpdaterProgress {
+  /** `downloading` | `installing` | `finished` */
+  stage: string;
+  downloaded: number;
+  total: number | null;
+  percent: number;
+  message: string;
 }
 

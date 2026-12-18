@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Coffee, FolderOpen, HardDrive, LoaderCircle, Save, X } from "lucide-react";
+import { useT } from "@/i18n";
 import { useLauncherStore } from "@/store/useLauncherStore";
 import type { Instance } from "@/types";
 
@@ -21,6 +22,7 @@ export default function InstanceSettingsModal({
   instance,
   onClose,
 }: InstanceSettingsModalProps) {
+  const t = useT();
   const javaInstallations = useLauncherStore((state) => state.javaInstallations);
   const updateInstanceSettings = useLauncherStore((state) => state.updateInstanceSettings);
   const openInstanceFolder = useLauncherStore((state) => state.openInstanceFolder);
@@ -90,14 +92,14 @@ export default function InstanceSettingsModal({
           </div>
           <div className="min-w-0">
             <h2 className="truncate text-sm font-semibold text-slate-100">
-              {instance.name} · Profil Ayarları
+              {t("is.title", { name: instance.name })}
             </h2>
             <p className="font-mono text-[11px] text-slate-500">{instance.mcVersion}</p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            title="Kapat"
+            title={t("common.close")}
             className="ml-auto rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-white/5 hover:text-slate-200"
           >
             <X className="size-4" />
@@ -109,7 +111,7 @@ export default function InstanceSettingsModal({
           {/* RAM */}
           <section className="space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-semibold text-slate-200">Bellek (RAM)</h3>
+              <h3 className="text-xs font-semibold text-slate-200">{t("is.ram.title")}</h3>
               <span className="rounded-md bg-slate-950/60 px-2 py-1 font-mono text-[11px] text-forge-300">
                 {formatGb(minMemory)} – {formatGb(maxMemory)}
               </span>
@@ -120,7 +122,7 @@ export default function InstanceSettingsModal({
                 htmlFor="setting-min-memory"
                 className="mb-1 flex items-center justify-between text-[11px] text-slate-400"
               >
-                <span>Başlangıç belleği (minMb / -Xms)</span>
+                <span>{t("is.ram.min")}</span>
                 <span className="font-mono text-slate-500">{minMemory} MB</span>
               </label>
               <input
@@ -140,7 +142,7 @@ export default function InstanceSettingsModal({
                 htmlFor="setting-max-memory"
                 className="mb-1 flex items-center justify-between text-[11px] text-slate-400"
               >
-                <span>Maksimum bellek (maxMb / -Xmx)</span>
+                <span>{t("is.ram.max")}</span>
                 <span className="font-mono text-slate-500">{maxMemory} MB</span>
               </label>
               <input
@@ -156,8 +158,8 @@ export default function InstanceSettingsModal({
             </div>
 
             <p className="text-[10px] leading-relaxed text-slate-600">
-              Yetersiz bellek oyunun <code className="text-slate-500">OutOfMemoryError</code> ile
-              çökmesine neden olur. 6 GB ve üzeri RAM'iniz varsa 4096 MB iyi bir başlangıçtır.
+              {t("is.ram.hint1")} <code className="text-slate-500">OutOfMemoryError</code>{" "}
+              {t("is.ram.hint2")}
             </p>
           </section>
 
@@ -165,20 +167,20 @@ export default function InstanceSettingsModal({
           <section className="space-y-2.5">
             <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
               <Coffee className="size-3.5 text-sky-300" />
-              Özel Java yolu
+              {t("is.java.title")}
             </h3>
 
             <input
               value={javaPath}
               onChange={(event) => setJavaPath(event.target.value)}
-              placeholder="Boş bırakılırsa otomatik seçilir (örn. Java 21)"
+              placeholder={t("is.java.placeholder")}
               spellCheck={false}
               className="w-full rounded-lg border border-white/10 bg-slate-950/60 px-3 py-2 font-mono text-[11px] text-slate-100 outline-none transition-colors placeholder:text-slate-600 focus:border-forge-500/60 focus:ring-2 focus:ring-forge-500/20"
             />
 
             {javaInstallations.length > 0 ? (
               <div className="space-y-1">
-                <p className="text-[10px] text-slate-500">Tespit edilen kurulumlar:</p>
+                <p className="text-[10px] text-slate-500">{t("is.java.detected")}</p>
                 <div className="flex flex-wrap gap-1.5">
                   {javaInstallations.slice(0, 6).map((java) => (
                     <button
@@ -202,8 +204,8 @@ export default function InstanceSettingsModal({
             ) : null}
 
             <p className="text-[10px] leading-relaxed text-slate-600">
-              Sürüm uyumsuzluğu (<code className="text-slate-500">UnsupportedClassVersionError</code>)
-              yaşarsanız Ayarlar sayfasından uygun Java'yı indirip burada seçin.
+              {t("is.java.hint1")} (<code className="text-slate-500">UnsupportedClassVersionError</code>)
+              {t("is.java.hint2")}
             </p>
           </section>
 
@@ -211,7 +213,7 @@ export default function InstanceSettingsModal({
           <section className="space-y-2">
             <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
               <FolderOpen className="size-3.5 text-forge-300" />
-              Klasörler
+              {t("is.folders.title")}
             </h3>
             <div className="flex flex-wrap gap-1.5">
               {SUB_DIRS.map((subDir) => (
@@ -236,7 +238,7 @@ export default function InstanceSettingsModal({
             className="flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-2 text-[11px] font-medium text-slate-300 transition-colors hover:border-forge-500/40 hover:text-forge-300"
           >
             <FolderOpen className="size-3.5" />
-            Klasörü Aç
+            {t("is.openFolder")}
           </button>
 
           <button
@@ -244,7 +246,7 @@ export default function InstanceSettingsModal({
             onClick={onClose}
             className="ml-auto rounded-lg border border-white/10 px-3 py-2 text-[11px] font-medium text-slate-400 transition-colors hover:text-slate-200"
           >
-            Vazgeç
+            {t("common.cancel")}
           </button>
 
           <button
@@ -258,7 +260,7 @@ export default function InstanceSettingsModal({
             ) : (
               <Save className="size-3.5" />
             )}
-            Kaydet
+            {t("is.save")}
           </button>
         </footer>
       </div>

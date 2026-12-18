@@ -294,22 +294,15 @@ pub async fn instances_open_folder(
 /// Platformun dosya yöneticisini verilen dizinle açar.
 async fn open_in_file_manager(path: &PathBuf) -> AppResult<()> {
     #[cfg(target_os = "windows")]
-    let (program, args): (&str, Vec<String>) = (
-        "explorer.exe",
-        vec![path.to_string_lossy().to_string()],
-    );
+    let (program, args): (&str, Vec<String>) =
+        ("explorer.exe", vec![path.to_string_lossy().to_string()]);
 
     #[cfg(target_os = "macos")]
-    let (program, args): (&str, Vec<String>) = (
-        "open",
-        vec![path.to_string_lossy().to_string()],
-    );
+    let (program, args): (&str, Vec<String>) = ("open", vec![path.to_string_lossy().to_string()]);
 
     #[cfg(all(unix, not(target_os = "macos")))]
-    let (program, args): (&str, Vec<String>) = (
-        "xdg-open",
-        vec![path.to_string_lossy().to_string()],
-    );
+    let (program, args): (&str, Vec<String>) =
+        ("xdg-open", vec![path.to_string_lossy().to_string()]);
 
     let mut command = tokio::process::Command::new(program);
     command
@@ -570,10 +563,7 @@ mod tests {
 
     #[test]
     fn gorunen_mod_adi_turetiliyor() {
-        assert_eq!(
-            display_mod_name("sodium-fabric-0.9.4.jar"),
-            "sodium fabric"
-        );
+        assert_eq!(display_mod_name("sodium-fabric-0.9.4.jar"), "sodium fabric");
         assert_eq!(
             display_mod_name("fabric-api-0.115.0+1.21.4.jar"),
             "fabric api"
@@ -583,4 +573,3 @@ mod tests {
         assert_eq!(display_mod_name("jei.jar"), "jei");
     }
 }
-

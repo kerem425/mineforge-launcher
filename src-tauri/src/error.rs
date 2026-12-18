@@ -41,6 +41,9 @@ pub enum AppError {
     #[error("Sürüm manifesti alınamadı: {0}")]
     Manifest(String),
 
+    #[error("Güncelleme hatası: {0}")]
+    Updater(String),
+
     #[error("{0}")]
     Other(String),
 }

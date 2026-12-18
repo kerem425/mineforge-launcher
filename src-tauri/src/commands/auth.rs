@@ -565,7 +565,9 @@ async fn xbox_live_auth(
     let body: XboxAuthResponse = response.json().await?;
     let uhs = body
         .uhs()
-        .ok_or_else(|| AppError::Other("Xbox Live yanıtında kullanıcı bilgisi (uhs) yok.".to_string()))?
+        .ok_or_else(|| {
+            AppError::Other("Xbox Live yanıtında kullanıcı bilgisi (uhs) yok.".to_string())
+        })?
         .to_string();
 
     Ok((body.token, uhs))
@@ -990,9 +992,7 @@ mod tests {
             xsts_error_from_body(r#"{"XErr":2148916233,"Message":"No Xbox account"}"#)
                 .contains("Xbox profili yok")
         );
-        assert!(
-            xsts_error_from_body(r#"{"Message":"Custom failure"}"#).contains("Custom failure")
-        );
+        assert!(xsts_error_from_body(r#"{"Message":"Custom failure"}"#).contains("Custom failure"));
         assert!(xsts_error_from_body("not json").contains("tekrar deneyin"));
         assert!(xsts_error_from_body(r#"{"XErr":999}"#).contains("XErr 999"));
     }

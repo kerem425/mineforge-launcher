@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { RotateCcw, RotateCw, Shirt } from "lucide-react";
+import { useT } from "@/i18n";
 
 /**
  * Minecraft cilt (skin) dokusu 64×64 pikseldir. Karakteri "kâğıt bebek"
@@ -67,7 +68,9 @@ interface SkinPreviewProps {
 }
 
 export default function SkinPreview({ skinUrl, username }: SkinPreviewProps) {
+  const t = useT();
   const textureUrl = normalizeSkinUrl(skinUrl);
+  const displayName = username ?? t("skin.character");
 
   const [status, setStatus] = useState<"loading" | "loaded" | "failed">("loading");
   const [angle, setAngle] = useState(0);
@@ -164,9 +167,9 @@ export default function SkinPreview({ skinUrl, username }: SkinPreviewProps) {
           <Shirt className="size-4" />
         </div>
         <div className="min-w-0">
-          <p className="text-xs font-semibold text-slate-200">Cilt Önizleme</p>
+          <p className="text-xs font-semibold text-slate-200">{t("skin.title")}</p>
           <p className="truncate text-[10px] text-slate-500">
-            {username ? username : "Karakter"} · sürükleyerek döndür
+            {t("skin.dragHint", { name: displayName })}
           </p>
         </div>
 
@@ -174,7 +177,7 @@ export default function SkinPreview({ skinUrl, username }: SkinPreviewProps) {
           <button
             type="button"
             onClick={() => setAutoRotate((value) => !value)}
-            title={autoRotate ? "Otomatik dönüşü kapat" : "Otomatik dönüşü aç"}
+            title={autoRotate ? t("skin.autoOff") : t("skin.autoOn")}
             className={[
               "rounded-lg border p-1.5 transition-colors",
               autoRotate
@@ -187,7 +190,7 @@ export default function SkinPreview({ skinUrl, username }: SkinPreviewProps) {
           <button
             type="button"
             onClick={() => setAngle(0)}
-            title="Başlangıç açısına dön"
+            title={t("skin.reset")}
             className="rounded-lg border border-white/10 p-1.5 text-slate-500 transition-colors hover:text-slate-300"
           >
             <RotateCcw className="size-3.5" />
@@ -203,7 +206,7 @@ export default function SkinPreview({ skinUrl, username }: SkinPreviewProps) {
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
         role="img"
-        aria-label={`${username ?? "Karakter"} cilt önizlemesi`}
+        aria-label={t("skin.aria", { name: displayName })}
       >
         <div
           style={{
@@ -233,10 +236,10 @@ export default function SkinPreview({ skinUrl, username }: SkinPreviewProps) {
 
       <p className="mt-2 text-center text-[10px] text-slate-600">
         {status === "loading"
-          ? "Cilt dokusu yükleniyor..."
+          ? t("skin.loading")
           : hasTexture
-            ? "Microsoft hesabındaki cilt dokusu gösteriliyor."
-            : "Varsayılan görünüm — cilt dokusu bulunamadı ya da hesap çevrimdışı."}
+            ? t("skin.loaded")
+            : t("skin.fallback")}
       </p>
     </div>
   );

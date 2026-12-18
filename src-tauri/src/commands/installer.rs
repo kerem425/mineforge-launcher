@@ -802,8 +802,9 @@ fn read_mrpack_index(archive: &Path) -> AppResult<MrpackIndex> {
         ))
     })?;
 
-    let mut zip = zip::ZipArchive::new(file)
-        .map_err(|err| AppError::Config(format!("Geçersiz .mrpack dosyası (zip okunamadı): {err}")))?;
+    let mut zip = zip::ZipArchive::new(file).map_err(|err| {
+        AppError::Config(format!("Geçersiz .mrpack dosyası (zip okunamadı): {err}"))
+    })?;
 
     let mut entry = zip.by_name("modrinth.index.json").map_err(|_| {
         AppError::Config(
@@ -992,11 +993,7 @@ impl MrpackReporter<'_> {
 
         self.last_emit = Instant::now();
 
-        let stage = self
-            .stage
-            .lock()
-            .map(|guard| *guard)
-            .unwrap_or("preparing");
+        let stage = self.stage.lock().map(|guard| *guard).unwrap_or("preparing");
 
         let percent = if self.total_files > 0 {
             (self.completed as f64 / self.total_files as f64 * 100.0).clamp(0.0, 100.0)
@@ -1177,10 +1174,7 @@ pub async fn installer_import_mrpack(
             dest.push(part);
         }
 
-        let label = parts
-            .last()
-            .cloned()
-            .unwrap_or_else(|| file.path.clone());
+        let label = parts.last().cloned().unwrap_or_else(|| file.path.clone());
 
         tasks.push(DownloadTask {
             url,
@@ -1354,10 +1348,7 @@ mod tests {
         .expect("forge ayrıştırılamadı");
         assert_eq!(
             forge.dependencies.loader(),
-            (
-                crate::models::LoaderKind::Forge,
-                Some("47.2.0".to_string())
-            )
+            (crate::models::LoaderKind::Forge, Some("47.2.0".to_string()))
         );
 
         let neoforge: MrpackIndex = serde_json::from_str(
@@ -1430,10 +1421,8 @@ mod tests {
     fn mrpack_zip_okunuyor_ve_overrides_kopyalaniyor() {
         use std::io::Write;
 
-        let base = std::env::temp_dir().join(format!(
-            "mineforge-mrpack-test-{}",
-            uuid::Uuid::new_v4()
-        ));
+        let base =
+            std::env::temp_dir().join(format!("mineforge-mrpack-test-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&base).expect("geçici dizin oluşturulamadı");
 
         let archive_path = base.join("pack.mrpack");
@@ -1453,7 +1442,9 @@ mod tests {
             writer
                 .start_file("overrides/config/sodium-options.json", options)
                 .expect("override yazılamadı");
-            writer.write_all(br#"{"quality":2}"#).expect("override içeriği");
+            writer
+                .write_all(br#"{"quality":2}"#)
+                .expect("override içeriği");
 
             writer
                 .start_file("client-overrides/options.txt", options)
@@ -1464,7 +1455,9 @@ mod tests {
             writer
                 .start_file("server-overrides/server.properties", options)
                 .expect("server override yazılamadı");
-            writer.write_all(b"online-mode=true").expect("override içeriği");
+            writer
+                .write_all(b"online-mode=true")
+                .expect("override içeriği");
 
             writer.finish().expect("zip kapatılamadı");
         }

@@ -10,6 +10,7 @@ import type {
   JavaInstallation,
   JavaInstallProgress,
   JavaInstallResult,
+  Language,
   LauncherPage,
   LaunchExit,
   LaunchOutputLine,
@@ -25,6 +26,8 @@ import type {
   MrpackImportResult,
   MrpackInfo,
   MrpackProgress,
+  UpdaterProgress,
+  UpdaterStatus,
   VersionDetail,
   VersionManifestResponse,
 } from "@/types";
@@ -38,6 +41,29 @@ const isTauriRuntime = (): boolean =>
 
 const DEFAULT_ERROR =
   "Bu özellik yalnızca masaüstü uygulamasında (Tauri) çalışır. `npm run tauri:dev` ile başlatın.";
+
+/** Dil tercihi — localStorage anahtarı ve varsayılan (TR). */
+const LANGUAGE_STORAGE_KEY = "mineforge.language";
+const DEFAULT_LANGUAGE: Language = "tr";
+
+const readStoredLanguage = (): Language => {
+  if (typeof localStorage === "undefined") return DEFAULT_LANGUAGE;
+
+  try {
+    const stored = localStorage.getItem(LANGUAGE_STORAGE_KEY);
+    return stored === "en" || stored === "tr" ? stored : DEFAULT_LANGUAGE;
+  } catch {
+    return DEFAULT_LANGUAGE;
+  }
+};
+
+const storeLanguage = (language: Language): void => {
+  try {
+    localStorage?.setItem(LANGUAGE_STORAGE_KEY, language);
+  } catch {
+    /* depolama kapalıysa sessizce yut — dil yalnızca oturumluk olur */
+  }
+};
 
 interface LauncherState {
   /* Navigasyon */
@@ -162,6 +188,18 @@ interface LauncherState {
   memoryMb: number;
   setMemoryMb: (memoryMb: number) => void;
 
+  /* Dil (i18n) — localStorage ile kalıcı */
+  language: Language;
+  setLanguage: (language: Language) => void;
+
+  /* Güncelleme (Tauri updater) */
+  updaterStatus: UpdaterStatus | null;
+  updaterProgress: UpdaterProgress | null;
+  isCheckingUpdates: boolean;
+  isInstallingUpdate: boolean;
+  checkForUpdates: () => Promise<void>;
+  installUpdate: () => Promise<void>;
+
   /* Genel durum */
   error: string | null;
   clearError: () => void;
@@ -194,6 +232,9 @@ let modsProgressUnlisten: UnlistenFn | null = null;
 
 /** `mrpack://progress` (mod paketi içe aktarma) dinleyicisi. */
 let mrpackProgressUnlisten: UnlistenFn | null = null;
+
+/** `updater://progress` (otomatik güncelleme) dinleyicisi. */
+let updaterProgressUnlisten: UnlistenFn | null = null;
 
 /** Konsolda tutulacak en fazla satır sayısı (bellek dostu). */
 const MAX_CONSOLE_LINES = 300;
@@ -753,6 +794,51 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
   memoryMb: 4096,
   setMemoryMb: (memoryMb) => set({ memoryMb }),
 
+  /* Dil (i18n) */
+  language: readStoredLanguage(),
+  setLanguage: (language) => {
+    storeLanguage(language);
+    set({ language });
+  },
+
+  /* --------------------------- Güncelleme (updater) ---------------------- */
+  updaterStatus: null,
+  updaterProgress: null,
+  isCheckingUpdates: false,
+  isInstallingUpdate: false,
+
+  checkForUpdates: async () => {
+    if (!isTauriRuntime()) {
+      set({ error: DEFAULT_ERROR });
+      return;
+    }
+
+    set({ isCheckingUpdates: true, error: null, updaterProgress: null });
+
+    try {
+      const updaterStatus = await invoke<UpdaterStatus>("updater_check");
+      set({ updaterStatus, isCheckingUpdates: false });
+    } catch (err) {
+      set({ error: toErrorMessage(err), isCheckingUpdates: false });
+    }
+  },
+
+  installUpdate: async () => {
+    if (!isTauriRuntime()) {
+      set({ error: DEFAULT_ERROR });
+      return;
+    }
+
+    set({ isInstallingUpdate: true, error: null, updaterProgress: null });
+
+    try {
+      const updaterStatus = await invoke<UpdaterStatus>("updater_install");
+      set({ updaterStatus, isInstallingUpdate: false });
+    } catch (err) {
+      set({ error: toErrorMessage(err), isInstallingUpdate: false });
+    }
+  },
+
   /* ----------------------------- Instance'lar ---------------------------- */
   instances: [],
   isLoadingInstances: false,
@@ -1019,6 +1105,11 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
 
       useLauncherStore.setState({ mrpackProgress: progress });
     });
+
+    // Otomatik güncelleme ilerlemesi.
+    updaterProgressUnlisten = await listen<UpdaterProgress>("updater://progress", (event) => {
+      useLauncherStore.setState({ updaterProgress: event.payload });
+    });
   },
 
   detachListeners: () => {
@@ -1039,6 +1130,9 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
 
     mrpackProgressUnlisten?.();
     mrpackProgressUnlisten = null;
+
+    updaterProgressUnlisten?.();
+    updaterProgressUnlisten = null;
   },
 
   /* ----------------------------- Genel durum ----------------------------- */

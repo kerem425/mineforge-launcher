@@ -178,5 +178,3 @@ mod tests {
         assert_eq!(Account::dashed_uuid("bozuk"), "bozuk");
     }
 }
-
-

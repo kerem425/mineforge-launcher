@@ -413,7 +413,8 @@ pub(crate) fn analyze_exit(
                 .to_string(),
             suggestions: vec![
                 "Sistemdeki diğer uygulamaları kapatıp tekrar deneyin.".to_string(),
-                "Swap / sanal bellek alanını artırın veya profilin RAM ayarını düşürün.".to_string(),
+                "Swap / sanal bellek alanını artırın veya profilin RAM ayarını düşürün."
+                    .to_string(),
                 "Kaynak tüketimi yüksek shader/modları geçici olarak devre dışı bırakın."
                     .to_string(),
             ],
@@ -501,9 +502,7 @@ pub(crate) fn analyze_exit(
         "unsupported gpu",
     ];
 
-    let has_graphics_error = graphics_markers
-        .iter()
-        .any(|marker| lower.contains(marker))
+    let has_graphics_error = graphics_markers.iter().any(|marker| lower.contains(marker))
         && (lower.contains("error") || lower.contains("failed") || lower.contains("unsupported"));
 
     if has_graphics_error {
@@ -610,10 +609,7 @@ mod tests {
 
         assert!(analysis.is_crash);
         assert!(analysis.title.contains("Bellek"));
-        assert!(analysis
-            .suggestions
-            .iter()
-            .any(|s| s.contains("RAM")));
+        assert!(analysis.suggestions.iter().any(|s| s.contains("RAM")));
     }
 
     #[test]
@@ -666,7 +662,9 @@ mod tests {
 
     #[test]
     fn grafik_hatasi_tespit_ediliyor() {
-        let tail = lines(&["[stderr] GLFW error 65542: WGL: The driver does not appear to support OpenGL"]);
+        let tail = lines(&[
+            "[stderr] GLFW error 65542: WGL: The driver does not appear to support OpenGL",
+        ]);
 
         let analysis = analyze_exit(Some(1), None, &tail, 18_000);
 
@@ -723,7 +721,10 @@ mod tests {
         assert!(truncated.chars().count() < long.chars().count());
     }
 
-    fn account(account_type: crate::models::AccountType, access_token: Option<&str>) -> crate::models::Account {
+    fn account(
+        account_type: crate::models::AccountType,
+        access_token: Option<&str>,
+    ) -> crate::models::Account {
         crate::models::Account {
             id: "id".to_string(),
             username: "Steve".to_string(),
@@ -769,10 +770,7 @@ mod tests {
         // Token yok → hata (oyun `--accessToken 0` ile başlatılmaz).
         let missing = launch_identity_for(&account(AccountType::Microsoft, None));
         assert!(missing.is_err());
-        assert!(missing
-            .unwrap_err()
-            .to_string()
-            .contains("Oturumu yenile"));
+        assert!(missing.unwrap_err().to_string().contains("Oturumu yenile"));
 
         // Boş token da geçersiz sayılır.
         let empty = launch_identity_for(&account(AccountType::Microsoft, Some("   ")));
@@ -932,9 +930,7 @@ pub async fn launcher_launch_instance(
     let account = crate::commands::auth::read_valid_account(&app, &state.http)
         .await
         .ok_or_else(|| {
-            AppError::Config(
-                "Giriş yapılmamış. Kütüphane sayfasından giriş yapın.".to_string(),
-            )
+            AppError::Config("Giriş yapılmamış. Kütüphane sayfasından giriş yapın.".to_string())
         })?;
 
     let identity = launch_identity_for(&account)?;

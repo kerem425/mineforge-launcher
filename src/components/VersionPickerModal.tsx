@@ -10,15 +10,16 @@ import {
   Search,
   X,
 } from "lucide-react";
+import { useT } from "@/i18n";
 import { useLauncherStore } from "@/store/useLauncherStore";
-import type { VersionType } from "@/types";
+import type { Language, VersionType } from "@/types";
 
 const TYPE_FILTERS = [
-  { id: "all", label: "Tümü" },
-  { id: "release", label: "Release" },
-  { id: "snapshot", label: "Snapshot" },
-  { id: "old_beta", label: "Old Beta" },
-  { id: "old_alpha", label: "Old Alpha" },
+  { id: "all", labelKey: "vp.filterAll" },
+  { id: "release", labelKey: null },
+  { id: "snapshot", labelKey: null },
+  { id: "old_beta", labelKey: null },
+  { id: "old_alpha", labelKey: null },
 ] as const;
 
 type TypeFilterId = (typeof TYPE_FILTERS)[number]["id"];
@@ -45,11 +46,11 @@ const formatBytes = (bytes: number): string => {
   return `${(bytes / 1024 ** exponent).toFixed(exponent === 0 ? 0 : 1)} ${units[exponent]}`;
 };
 
-const formatDate = (value: string): string => {
+const formatDate = (value: string, language: Language): string => {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
 
-  return date.toLocaleDateString("tr-TR", {
+  return date.toLocaleDateString(language === "tr" ? "tr-TR" : "en-US", {
     day: "2-digit",
     month: "short",
     year: "numeric",
@@ -66,6 +67,8 @@ const isDesktopRuntime = (): boolean =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 export default function VersionPickerModal({ open, onClose }: VersionPickerModalProps) {
+  const t = useT();
+  const language = useLauncherStore((state) => state.language);
   const [query, setQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<TypeFilterId>("release");
   const [profileName, setProfileName] = useState("");
@@ -145,13 +148,17 @@ export default function VersionPickerModal({ open, onClose }: VersionPickerModal
             <Package className="size-4" />
           </div>
           <div>
-            <h2 className="text-sm font-semibold text-slate-100">Sürüm ekle</h2>
+            <h2 className="text-sm font-semibold text-slate-100">{t("vp.title")}</h2>
             <p className="text-[11px] text-slate-500">
               {versionManifest
-                ? `${versionManifest.versions.length} sürüm · kaynak: ${
-                    versionManifest.source === "cache" ? "önbellek" : "ağ"
-                  }`
-                : "Mojang manifesti yükleniyor..."}
+                ? t("vp.summary", {
+                    count: versionManifest.versions.length,
+                    source:
+                      versionManifest.source === "cache"
+                        ? t("vp.sourceCache")
+                        : t("vp.sourceNetwork"),
+                  })
+                : t("vp.loadingManifest")}
             </p>
           </div>
 
@@ -163,12 +170,12 @@ export default function VersionPickerModal({ open, onClose }: VersionPickerModal
               className="flex items-center gap-2 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:border-forge-500/40 hover:text-forge-300 disabled:opacity-50"
             >
               <RefreshCw className={isLoadingManifest ? "size-3.5 animate-spin" : "size-3.5"} />
-              Yenile
+              {t("common.refresh")}
             </button>
             <button
               type="button"
               onClick={handleClose}
-              title="Kapat"
+              title={t("common.close")}
               className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-white/5 hover:text-slate-200"
             >
               <X className="size-4" />
@@ -183,7 +190,7 @@ export default function VersionPickerModal({ open, onClose }: VersionPickerModal
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Sürüm ara: 1.21.4, 1.8.9, 24w45a..."
+              placeholder={t("vp.searchPlaceholder")}
               spellCheck={false}
               className="w-full rounded-lg border border-white/10 bg-slate-950/60 py-2 pr-3 pl-9 text-sm text-slate-100 outline-none transition-colors placeholder:text-slate-600 focus:border-forge-500/60 focus:ring-2 focus:ring-forge-500/20"
             />
@@ -202,7 +209,7 @@ export default function VersionPickerModal({ open, onClose }: VersionPickerModal
                     : "bg-white/5 text-slate-400 hover:bg-white/10 hover:text-slate-200",
                 ].join(" ")}
               >
-                {filter.label}
+                {filter.labelKey ? t(filter.labelKey) : filter.id}
               </button>
             ))}
           </div>
@@ -214,22 +221,22 @@ export default function VersionPickerModal({ open, onClose }: VersionPickerModal
             {!isDesktopRuntime() ? (
               <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
                 <Package className="size-6 text-slate-700" />
-                <p className="text-xs text-slate-400">Yalnızca masaüstü uygulamasında</p>
+                <p className="text-xs text-slate-400">{t("vp.desktopOnly")}</p>
                 <p className="text-[11px] leading-relaxed text-slate-600">
-                  Mojang manifesti Rust tarafında indirilir. <code>npm run tauri:dev</code> ile
-                  başlatın.
+                  {t("vp.desktopOnlyHint1")} <code>npm run tauri:dev</code>{" "}
+                  {t("vp.desktopOnlyHint2")}
                 </p>
               </div>
             ) : isLoadingManifest && !versionManifest ? (
               <div className="flex h-full items-center justify-center gap-2 text-xs text-slate-500">
                 <LoaderCircle className="size-4 animate-spin" />
-                Sürüm listesi yükleniyor...
+                {t("vp.listLoading")}
               </div>
             ) : filteredVersions.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
                 <Search className="size-6 text-slate-700" />
-                <p className="text-xs text-slate-400">Eşleşen sürüm bulunamadı</p>
-                <p className="text-[11px] text-slate-600">Farklı bir arama veya tür filtresi deneyin.</p>
+                <p className="text-xs text-slate-400">{t("vp.noMatch")}</p>
+                <p className="text-[11px] text-slate-600">{t("vp.noMatchHint")}</p>
               </div>
             ) : (
               <ul className="divide-y divide-white/5">
@@ -255,7 +262,7 @@ export default function VersionPickerModal({ open, onClose }: VersionPickerModal
                         </span>
                         <span className="font-mono text-xs text-slate-200">{version.id}</span>
                         <span className="ml-auto text-[10px] text-slate-600">
-                          {formatDate(version.releaseTime)}
+                          {formatDate(version.releaseTime, language)}
                         </span>
                         {isSelected && isLoadingDetail ? (
                           <LoaderCircle className="size-3.5 shrink-0 animate-spin text-forge-400" />
@@ -273,7 +280,7 @@ export default function VersionPickerModal({ open, onClose }: VersionPickerModal
             {isLoadingDetail ? (
               <div className="flex h-full items-center justify-center gap-2 text-xs text-slate-500">
                 <LoaderCircle className="size-4 animate-spin" />
-                Sürüm detayı indiriliyor (SHA1 doğrulamalı)...
+                {t("vp.detailLoading")}
               </div>
             ) : versionDetail ? (
               <div className="space-y-5">
@@ -284,14 +291,14 @@ export default function VersionPickerModal({ open, onClose }: VersionPickerModal
                         versionDetail.versionType ?? "release",
                       )}`}
                     >
-                      {versionDetail.versionType ?? "bilinmiyor"}
+                      {versionDetail.versionType ?? t("vp.unknown")}
                     </span>
                     <h3 className="font-mono text-sm font-semibold text-slate-100">
                       {versionDetail.id}
                     </h3>
                   </div>
                   <p className="mt-2 rounded-lg bg-slate-950/50 px-3 py-2 font-mono text-[11px] break-all text-slate-400">
-                    {versionDetail.mainClass || "mainClass tanımlı değil"}
+                    {versionDetail.mainClass || t("vp.mainClassMissing")}
                   </p>
                 </div>
 
@@ -303,12 +310,12 @@ export default function VersionPickerModal({ open, onClose }: VersionPickerModal
                     <dd className="font-medium text-slate-200">
                       {versionDetail.javaVersion?.majorVersion
                         ? `Java ${versionDetail.javaVersion.majorVersion}`
-                        : "Belirtilmemiş"}
+                        : t("vp.unspecified")}
                     </dd>
                   </div>
                   <div className="flex items-center justify-between gap-3">
                     <dt className="flex items-center gap-1.5 text-slate-500">
-                      <Database className="size-3.5" /> Client jar
+                      <Database className="size-3.5" /> {t("vp.clientJar")}
                     </dt>
                     <dd className="font-medium text-slate-200">
                       {formatBytes(versionDetail.downloads.client?.size ?? 0)}
@@ -316,20 +323,20 @@ export default function VersionPickerModal({ open, onClose }: VersionPickerModal
                   </div>
                   <div className="flex items-center justify-between gap-3">
                     <dt className="flex items-center gap-1.5 text-slate-500">
-                      <Package className="size-3.5" /> Kütüphane
+                      <Package className="size-3.5" /> {t("vp.library")}
                     </dt>
                     <dd className="font-medium text-slate-200">
-                      {versionDetail.libraries.length} adet
+                      {t("vp.libraryCount", { n: versionDetail.libraries.length })}
                     </dd>
                   </div>
                   <div className="flex items-center justify-between gap-3">
-                    <dt className="text-slate-500">Asset indeksi</dt>
+                    <dt className="text-slate-500">{t("vp.assetIndex")}</dt>
                     <dd className="font-mono text-[11px] text-slate-300">
                       {versionDetail.assetIndex?.id ?? versionDetail.assets ?? "legacy"}
                     </dd>
                   </div>
                   <div className="flex items-center justify-between gap-3">
-                    <dt className="text-slate-500">Argüman biçimi</dt>
+                    <dt className="text-slate-500">{t("vp.argumentsFormat")}</dt>
                     <dd className="text-[11px] text-slate-300">
                       {versionDetail.arguments
                         ? "arguments (1.13+)"
@@ -340,7 +347,7 @@ export default function VersionPickerModal({ open, onClose }: VersionPickerModal
                   </div>
                   {versionDetail.inheritsFrom ? (
                     <div className="flex items-center justify-between gap-3">
-                      <dt className="text-slate-500">Temel sürüm</dt>
+                      <dt className="text-slate-500">{t("vp.baseVersion")}</dt>
                       <dd className="font-mono text-[11px] text-slate-300">
                         {versionDetail.inheritsFrom}
                       </dd>
@@ -349,8 +356,8 @@ export default function VersionPickerModal({ open, onClose }: VersionPickerModal
                 </dl>
 
                 <p className="rounded-lg border border-dashed border-white/10 px-3 py-2.5 text-[11px] leading-relaxed text-slate-500">
-                  Sürüm detayı <code className="text-slate-400">app_cache_dir/versions/</code> altına
-                  SHA1 doğrulanarak kaydedildi.
+                  {t("vp.detailSaved1")} <code className="text-slate-400">app_cache_dir/versions/</code>{" "}
+                  {t("vp.detailSaved2")}
                 </p>
 
                 {/* Kurulum */}
@@ -359,7 +366,7 @@ export default function VersionPickerModal({ open, onClose }: VersionPickerModal
                     htmlFor="profile-name"
                     className="block text-[11px] font-medium text-slate-400"
                   >
-                    Profil adı
+                    {t("vp.profileName")}
                   </label>
                   <input
                     id="profile-name"
@@ -396,9 +403,12 @@ export default function VersionPickerModal({ open, onClose }: VersionPickerModal
                       </div>
 
                       <p className="truncate font-mono text-[10px] text-slate-600">
-                        {installProgress.completedFiles}/{installProgress.totalFiles} dosya ·{" "}
-                        {formatBytes(installProgress.downloadedBytes)} /{" "}
-                        {formatBytes(installProgress.totalBytes)}
+                        {t("mods.filesSummary", {
+                          completed: installProgress.completedFiles,
+                          total: installProgress.totalFiles,
+                          downloaded: formatBytes(installProgress.downloadedBytes),
+                          totalBytes: formatBytes(installProgress.totalBytes),
+                        })}
                         {installProgress.fileName ? ` · ${installProgress.fileName}` : ""}
                       </p>
                     </div>
@@ -416,12 +426,12 @@ export default function VersionPickerModal({ open, onClose }: VersionPickerModal
                       {isInstalling ? (
                         <>
                           <LoaderCircle className="size-4 animate-spin" />
-                          Kuruluyor...
+                          {t("vp.installing")}
                         </>
                       ) : (
                         <>
                           <DownloadCloud className="size-4" />
-                          Bu sürümü kur
+                          {t("vp.install")}
                         </>
                       )}
                     </button>
@@ -432,25 +442,23 @@ export default function VersionPickerModal({ open, onClose }: VersionPickerModal
                         onClick={() => void cancelInstall()}
                         className="rounded-lg border border-red-500/30 px-3 py-2.5 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/10"
                       >
-                        İptal
+                        {t("common.cancel")}
                       </button>
                     ) : null}
                   </div>
 
                   <p className="text-[10px] leading-relaxed text-slate-600">
-                    Kütüphaneler, client jar, asset'ler ve natives SHA1 doğrulanarak indirilir; profil
-                    klasörü (<code className="text-slate-500">mods</code>,{" "}
-                    <code className="text-slate-500">saves</code>...) otomatik hazırlanır.
+                    {t("vp.installHint")}
                   </p>
                 </div>
               </div>
             ) : (
               <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
                 <Package className="size-6 text-slate-700" />
-                <p className="text-xs text-slate-400">Bir sürüm seçin</p>
+                <p className="text-xs text-slate-400">{t("vp.selectVersion")}</p>
                 <p className="text-[11px] leading-relaxed text-slate-600">
-                  Sol listeden sürüm seçtiğinizde <code>version.json</code> indirilip
-                  çözümlenecek.
+                  {t("vp.selectVersionHint1")} <code>version.json</code>{" "}
+                  {t("vp.selectVersionHint2")}
                 </p>
               </div>
             )}

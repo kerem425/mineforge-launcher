@@ -225,5 +225,3 @@ pub struct ModInstallResult {
     pub cached_files: u64,
     pub total_bytes: u64,
 }
-
-

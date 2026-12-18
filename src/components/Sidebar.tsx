@@ -1,21 +1,23 @@
 import { Pickaxe, Puzzle, Settings as SettingsIcon, Home, LogOut, UserRound } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { useT } from "@/i18n";
 import { useLauncherStore } from "@/store/useLauncherStore";
 import type { LauncherPage } from "@/types";
 
 interface NavItem {
   id: LauncherPage;
-  label: string;
+  labelKey: string;
   icon: LucideIcon;
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { id: "home", label: "Kütüphane", icon: Home },
-  { id: "mods", label: "Modlar", icon: Puzzle },
-  { id: "settings", label: "Ayarlar", icon: SettingsIcon },
+  { id: "home", labelKey: "nav.home", icon: Home },
+  { id: "mods", labelKey: "nav.mods", icon: Puzzle },
+  { id: "settings", labelKey: "nav.settings", icon: SettingsIcon },
 ];
 
 export default function Sidebar() {
+  const t = useT();
   const activePage = useLauncherStore((state) => state.activePage);
   const setActivePage = useLauncherStore((state) => state.setActivePage);
   const account = useLauncherStore((state) => state.account);
@@ -55,7 +57,7 @@ export default function Sidebar() {
               <Icon
                 className={isActive ? "size-4 text-forge-400" : "size-4 text-slate-500 group-hover:text-slate-300"}
               />
-              {item.label}
+              {t(item.labelKey)}
             </button>
           );
         })}
@@ -71,13 +73,13 @@ export default function Sidebar() {
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium">{account.username}</p>
               <p className="text-[11px] uppercase tracking-wider text-slate-500">
-                {account.accountType === "offline" ? "Çevrimdışı" : "Microsoft"}
+                {account.accountType === "offline" ? t("sidebar.offline") : t("sidebar.microsoft")}
               </p>
             </div>
             <button
               type="button"
               onClick={() => void logout()}
-              title="Çıkış yap"
+              title={t("sidebar.logout")}
               className="rounded-md p-1.5 text-slate-500 transition-colors hover:bg-red-500/10 hover:text-red-400"
             >
               <LogOut className="size-4" />
@@ -85,9 +87,9 @@ export default function Sidebar() {
           </div>
         ) : (
           <p className="text-center text-[11px] leading-relaxed text-slate-500">
-            Giriş yapılmadı.
+            {t("sidebar.notLoggedIn")}
             <br />
-            Kütüphane sayfasından Microsoft veya çevrimdışı giriş yapabilirsiniz.
+            {t("sidebar.loginHint")}
           </p>
         )}
       </div>

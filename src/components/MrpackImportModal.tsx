@@ -9,6 +9,7 @@ import {
   PackagePlus,
   X,
 } from "lucide-react";
+import { useT } from "@/i18n";
 import { useLauncherStore } from "@/store/useLauncherStore";
 
 /** `npm run dev` (tarayıcı) modunda Rust/dialog yoktur. */
@@ -32,11 +33,12 @@ const LOADER_LABELS: Record<string, string> = {
   quilt: "Quilt",
 };
 
-const STAGE_LABELS: Record<string, string> = {
-  preparing: "Hazırlanıyor",
-  downloading: "Dosyalar indiriliyor",
-  overrides: "Yapılandırmalar kopyalanıyor",
-  finished: "Tamamlandı",
+/** İlerleme aşamaları → i18n anahtarları. */
+const STAGE_KEYS: Record<string, string> = {
+  preparing: "mrpack.stage.preparing",
+  downloading: "mrpack.stage.downloading",
+  overrides: "mrpack.stage.overrides",
+  finished: "mrpack.stage.finished",
 };
 
 interface MrpackImportModalProps {
@@ -45,6 +47,7 @@ interface MrpackImportModalProps {
 }
 
 export default function MrpackImportModal({ open: isOpen, onClose }: MrpackImportModalProps) {
+  const t = useT();
   const mrpackPath = useLauncherStore((state) => state.mrpackPath);
   const mrpackInfo = useLauncherStore((state) => state.mrpackInfo);
   const isInspecting = useLauncherStore((state) => state.isInspectingMrpack);
@@ -110,14 +113,14 @@ export default function MrpackImportModal({ open: isOpen, onClose }: MrpackImpor
             <FileArchive className="size-4" />
           </div>
           <div className="min-w-0">
-            <h2 className="text-sm font-semibold text-slate-100">Mod paketi içe aktar</h2>
-            <p className="text-[11px] text-slate-500">Modrinth `.mrpack` dosyasından yeni profil</p>
+            <h2 className="text-sm font-semibold text-slate-100">{t("mrpack.title")}</h2>
+            <p className="text-[11px] text-slate-500">{t("mrpack.subtitle")}</p>
           </div>
           <button
             type="button"
             onClick={handleClose}
             disabled={isImporting}
-            title="Kapat"
+            title={t("common.close")}
             className="ml-auto rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-white/5 hover:text-slate-200 disabled:opacity-40"
           >
             <X className="size-4" />
@@ -127,8 +130,7 @@ export default function MrpackImportModal({ open: isOpen, onClose }: MrpackImpor
         <div className="space-y-4 overflow-y-auto px-5 py-4">
           {!isDesktopRuntime() ? (
             <p className="rounded-lg border border-dashed border-white/10 px-3 py-3 text-[11px] leading-relaxed text-slate-500">
-              Mod paketi içe aktarma yalnızca masaüstü uygulamasında çalışır.{" "}
-              <code>npm run tauri:dev</code> ile başlatın.
+              {t("mrpack.desktopOnly")} <code>npm run tauri:dev</code> {t("mrpack.startHint")}
             </p>
           ) : null}
 
@@ -141,11 +143,10 @@ export default function MrpackImportModal({ open: isOpen, onClose }: MrpackImpor
                 className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-white/15 px-4 py-8 text-xs font-medium text-slate-300 transition-colors hover:border-forge-500/50 hover:text-forge-300"
               >
                 <FolderOpen className="size-4" />
-                .mrpack dosyası seç
+                {t("mrpack.pick")}
               </button>
               <p className="text-[11px] leading-relaxed text-slate-600">
-                Paketten Minecraft sürümü ve yükleyici (Fabric / Forge / NeoForge / Quilt) okunur;
-                yeni bir profil oluşturulup dosyalar SHA1 doğrulanarak indirilir.
+                {t("mrpack.pickHint")}
               </p>
             </div>
           ) : null}
@@ -154,7 +155,7 @@ export default function MrpackImportModal({ open: isOpen, onClose }: MrpackImpor
           {isInspecting ? (
             <div className="flex items-center gap-2 rounded-lg border border-white/5 bg-slate-950/40 px-3 py-4 text-xs text-slate-500">
               <LoaderCircle className="size-4 animate-spin" />
-              Paket okunuyor...
+              {t("mrpack.inspecting")}
             </div>
           ) : null}
 
@@ -174,29 +175,31 @@ export default function MrpackImportModal({ open: isOpen, onClose }: MrpackImpor
 
                 <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-[11px]">
                   <div>
-                    <dt className="text-slate-500">Minecraft</dt>
+                    <dt className="text-slate-500">{t("common.minecraft")}</dt>
                     <dd className="font-mono text-slate-200">{mrpackInfo.mcVersion}</dd>
                   </div>
                   <div>
-                    <dt className="text-slate-500">Yükleyici</dt>
+                    <dt className="text-slate-500">{t("mrpack.loader")}</dt>
                     <dd className="text-slate-200">
                       {LOADER_LABELS[mrpackInfo.loader] ?? mrpackInfo.loader}
                       {mrpackInfo.loaderVersion ? ` ${mrpackInfo.loaderVersion}` : ""}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-slate-500">Dosya</dt>
-                    <dd className="text-slate-200">{mrpackInfo.fileCount} adet</dd>
+                    <dt className="text-slate-500">{t("mrpack.files")}</dt>
+                    <dd className="text-slate-200">
+                      {t("mrpack.filesCount", { n: mrpackInfo.fileCount })}
+                    </dd>
                   </div>
                   <div>
-                    <dt className="text-slate-500">Boyut</dt>
+                    <dt className="text-slate-500">{t("mrpack.size")}</dt>
                     <dd className="text-slate-200">{formatBytes(mrpackInfo.totalSize)}</dd>
                   </div>
                 </dl>
 
                 {mrpackInfo.skippedCount > 0 ? (
                   <p className="mt-3 text-[10px] text-slate-500">
-                    Sunucuya özel {mrpackInfo.skippedCount} dosya atlanacak.
+                    {t("mrpack.skippedNote", { n: mrpackInfo.skippedCount })}
                   </p>
                 ) : null}
               </div>
@@ -206,7 +209,7 @@ export default function MrpackImportModal({ open: isOpen, onClose }: MrpackImpor
                   htmlFor="mrpack-instance-name"
                   className="block text-[11px] font-medium text-slate-400"
                 >
-                  Profil adı
+                  {t("vp.profileName")}
                 </label>
                 <input
                   id="mrpack-instance-name"
@@ -246,9 +249,15 @@ export default function MrpackImportModal({ open: isOpen, onClose }: MrpackImpor
               </div>
 
               <p className="truncate font-mono text-[10px] text-slate-600">
-                {STAGE_LABELS[progress.stage] ?? progress.stage} · {progress.completedFiles}/
-                {progress.totalFiles} dosya · {formatBytes(progress.downloadedBytes)} /{" "}
-                {formatBytes(progress.totalBytes)}
+                {t("mrpack.stageSummary", {
+                  stage: STAGE_KEYS[progress.stage]
+                    ? t(STAGE_KEYS[progress.stage])
+                    : progress.stage,
+                  completed: progress.completedFiles,
+                  total: progress.totalFiles,
+                  downloaded: formatBytes(progress.downloadedBytes),
+                  totalBytes: formatBytes(progress.totalBytes),
+                })}
               </p>
             </div>
           ) : null}
@@ -258,16 +267,21 @@ export default function MrpackImportModal({ open: isOpen, onClose }: MrpackImpor
             <div className="space-y-2 rounded-xl border border-forge-500/30 bg-forge-500/10 p-4">
               <p className="flex items-center gap-2 text-sm font-semibold text-forge-200">
                 <CheckCircle2 className="size-4" />
-                {lastImport.packName} içe aktarıldı
+                {t("mrpack.imported", { name: lastImport.packName })}
               </p>
               <p className="text-[11px] leading-relaxed text-slate-300">
-                Profil: <span className="font-medium">{lastImport.instance.name}</span> ·{" "}
-                {lastImport.instance.mcVersion} ·{" "}
-                {LOADER_LABELS[lastImport.instance.loader] ?? lastImport.instance.loader} ·{" "}
-                {lastImport.filesInstalled} dosya indirildi
-                {lastImport.filesSkipped > 0 ? ` · ${lastImport.filesSkipped} atlandı` : ""}
+                {t("mrpack.resultProfile", {
+                  name: lastImport.instance.name,
+                  mc: lastImport.instance.mcVersion,
+                  loader:
+                    LOADER_LABELS[lastImport.instance.loader] ?? lastImport.instance.loader,
+                })}{" "}
+                · {t("mrpack.resultFiles", { n: lastImport.filesInstalled })}
+                {lastImport.filesSkipped > 0
+                  ? ` · ${t("mrpack.resultSkipped", { n: lastImport.filesSkipped })}`
+                  : ""}
                 {lastImport.overridesCopied > 0
-                  ? ` · ${lastImport.overridesCopied} yapılandırma kopyalandı`
+                  ? ` · ${t("mrpack.resultOverrides", { n: lastImport.overridesCopied })}`
                   : ""}{" "}
                 · {formatBytes(lastImport.totalBytes)}
               </p>
@@ -296,7 +310,7 @@ export default function MrpackImportModal({ open: isOpen, onClose }: MrpackImpor
             disabled={isImporting}
             className="ml-auto rounded-lg border border-white/10 px-3 py-2 text-[11px] font-medium text-slate-400 transition-colors hover:text-slate-200 disabled:opacity-40"
           >
-            {lastImport ? "Kapat" : "Vazgeç"}
+            {lastImport ? t("common.close") : t("common.cancel")}
           </button>
 
           {mrpackInfo && !lastImport ? (
@@ -311,7 +325,7 @@ export default function MrpackImportModal({ open: isOpen, onClose }: MrpackImpor
               ) : (
                 <PackagePlus className="size-3.5" />
               )}
-              İçe aktar
+              {t("mrpack.import")}
             </button>
           ) : null}
         </footer>

@@ -9,21 +9,15 @@ import {
   LoaderCircle,
   Terminal,
 } from "lucide-react";
+import { useT } from "@/i18n";
 import { useLauncherStore } from "@/store/useLauncherStore";
+import type { Language } from "@/types";
 
-const formatDuration = (durationMs: number): string => {
-  const totalSeconds = Math.round(durationMs / 1000);
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-
-  return minutes > 0 ? `${minutes} dk ${seconds} sn` : `${seconds} sn`;
-};
-
-const formatTime = (iso: string): string => {
+const formatTime = (iso: string, language: Language): string => {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
 
-  return date.toLocaleTimeString("tr-TR", {
+  return date.toLocaleTimeString(language === "tr" ? "tr-TR" : "en-US", {
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
@@ -31,11 +25,23 @@ const formatTime = (iso: string): string => {
 };
 
 export default function GameConsole() {
+  const t = useT();
+  const language = useLauncherStore((state) => state.language);
   const consoleLines = useLauncherStore((state) => state.consoleLines);
   const runningInstanceId = useLauncherStore((state) => state.runningInstanceId);
   const lastLaunchExit = useLauncherStore((state) => state.lastLaunchExit);
   const instances = useLauncherStore((state) => state.instances);
   const clearConsole = useLauncherStore((state) => state.clearConsole);
+
+  const formatDuration = (durationMs: number): string => {
+    const totalSeconds = Math.round(durationMs / 1000);
+    const minutes = Math.floor(totalSeconds / 60);
+    const seconds = totalSeconds % 60;
+
+    return minutes > 0
+      ? t("console.durationMinutes", { minutes, seconds })
+      : t("console.durationSeconds", { seconds });
+  };
 
   const [autoScroll, setAutoScroll] = useState(true);
   const [collapsed, setCollapsed] = useState(false);
@@ -78,22 +84,26 @@ export default function GameConsole() {
           <Terminal className="size-4" />
         </div>
         <div className="min-w-0">
-          <h2 className="text-sm font-semibold text-slate-100">Oyun Konsolu</h2>
+          <h2 className="text-sm font-semibold text-slate-100">{t("console.title")}</h2>
           <p className="text-[11px] text-slate-500">
             {runningInstanceId
-              ? `${runningInstance?.name ?? "Profil"} çalışıyor · ${consoleLines.length} satır`
+              ? t("console.running", {
+                  name: runningInstance?.name ?? t("console.profile"),
+                  count: consoleLines.length,
+                })
               : lastLaunchExit
-                ? `Son çıkış: ${lastLaunchExit.exitCode ?? lastLaunchExit.signal ?? "?"} · ${formatDuration(
-                    lastLaunchExit.durationMs,
-                  )}`
-                : "Henüz çalışan oyun yok"}
+                ? t("console.lastExit", {
+                    code: lastLaunchExit.exitCode ?? lastLaunchExit.signal ?? "?",
+                    duration: formatDuration(lastLaunchExit.durationMs),
+                  })
+                : t("console.idle")}
           </p>
         </div>
 
         {runningInstanceId ? (
           <span className="ml-auto flex items-center gap-1.5 rounded-full bg-forge-500/15 px-2.5 py-1 text-[11px] font-semibold text-forge-300">
             <LoaderCircle className="size-3.5 animate-spin" />
-            Çalışıyor
+            {t("console.runningBadge")}
           </span>
         ) : null}
 
@@ -105,7 +115,7 @@ export default function GameConsole() {
           <button
             type="button"
             onClick={() => setAutoScroll((value) => !value)}
-            title={autoScroll ? "Otomatik kaydırmayı kapat" : "Otomatik kaydırmayı aç"}
+            title={autoScroll ? t("console.autoOff") : t("console.autoOn")}
             className={[
               "flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] font-medium transition-colors",
               autoScroll
@@ -114,14 +124,14 @@ export default function GameConsole() {
             ].join(" ")}
           >
             <ArrowDownToLine className="size-3.5" />
-            Otomatik
+            {t("console.auto")}
           </button>
 
           <button
             type="button"
             onClick={() => void copyLogs()}
             disabled={consoleLines.length === 0}
-            title="Logları panoya kopyala"
+            title={t("console.copy")}
             className="rounded-lg border border-white/10 p-1.5 text-slate-400 transition-colors hover:text-slate-200 disabled:opacity-40"
           >
             {copied ? (
@@ -135,7 +145,7 @@ export default function GameConsole() {
             type="button"
             onClick={clearConsole}
             disabled={consoleLines.length === 0 && !lastLaunchExit}
-            title="Konsolu temizle"
+            title={t("console.clear")}
             className="rounded-lg border border-white/10 p-1.5 text-slate-400 transition-colors hover:text-slate-200 disabled:opacity-40"
           >
             <Eraser className="size-3.5" />
@@ -144,7 +154,7 @@ export default function GameConsole() {
           <button
             type="button"
             onClick={() => setCollapsed((value) => !value)}
-            title={collapsed ? "Konsolu aç" : "Konsolu daralt"}
+            title={collapsed ? t("console.expand") : t("console.collapse")}
             className="rounded-lg border border-white/10 p-1.5 text-slate-400 transition-colors hover:text-slate-200"
           >
             <ChevronDown className={collapsed ? "size-3.5" : "size-3.5 rotate-180"} />
@@ -175,9 +185,13 @@ export default function GameConsole() {
                 ) : null}
 
                 <p className="mt-2.5 font-mono text-[10px] text-red-300/70">
-                  çıkış kodu: {lastLaunchExit?.exitCode ?? "—"}
-                  {lastLaunchExit?.signal != null ? ` · sinyal: ${lastLaunchExit.signal}` : ""}
-                  {lastLaunchExit ? ` · süre: ${formatDuration(lastLaunchExit.durationMs)}` : ""}
+                  {t("console.exitCode", { code: lastLaunchExit?.exitCode ?? "—" })}
+                  {lastLaunchExit?.signal != null
+                    ? ` · ${t("console.signal", { signal: lastLaunchExit.signal })}`
+                    : ""}
+                  {lastLaunchExit
+                    ? ` · ${t("console.duration", { duration: formatDuration(lastLaunchExit.durationMs) })}`
+                    : ""}
                 </p>
               </div>
             </div>
@@ -197,9 +211,7 @@ export default function GameConsole() {
           className="mt-4 max-h-64 min-h-[120px] overflow-y-auto bg-slate-950/50 px-4 py-3 font-mono text-[11px] leading-relaxed"
         >
           {consoleLines.length === 0 ? (
-            <p className="text-slate-600">
-              Oyun başlatıldığında çıktı burada canlı olarak görünecek. "Oyna" ile başlatın.
-            </p>
+            <p className="text-slate-600">{t("console.empty")}</p>
           ) : (
             consoleLines.map((line, index) => (
               <div
@@ -207,7 +219,7 @@ export default function GameConsole() {
                 className={line.stream === "stderr" ? "text-red-300/90" : "text-slate-300"}
               >
                 <span className="mr-2 text-slate-600 select-none">
-                  {formatTime(line.timestamp)}
+                  {formatTime(line.timestamp, language)}
                 </span>
                 {line.line}
               </div>

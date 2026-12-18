@@ -76,6 +76,7 @@ UI sadece komut çağırır, `download://progress` gibi event'leri dinler ve Zus
 ```
 minecraft launcher/
 ├── .clinerules                  # Proje çalışma kuralları (teknoloji, git, raporlama)
+├── .github/workflows/release.yml# Windows NSIS + MSI derlemesi → taslak sürüm
 ├── .gitignore                   # node_modules, src-tauri/target, instances, runtimes...
 ├── index.html                   # Vite giriş noktası
 ├── package.json                 # Frontend bağımlılıkları ve script'ler
@@ -91,6 +92,7 @@ minecraft launcher/
 │   │                            #   InstanceSettingsModal, GameConsole,
 │   │                            #   InstalledModsPanel, MrpackImportModal,
 │   │                            #   MicrosoftLoginCard, SkinPreview, ...
+│   ├── i18n/                    # TR/EN sözlükleri + translate() + useT()
 │   ├── pages/                   # HomePage, ModsPage, SettingsPage
 │   ├── store/                   # useLauncherStore (Zustand)
 │   └── types/                   # Rust modelleriyle birebir eşleşen TS tipleri
@@ -117,6 +119,8 @@ minecraft launcher/
         │   ├── launcher.rs      # JVM komut satırı + çıktı akışı + çökme analizi
         │   ├── modrinth.rs      # Modrinth arama, detay, sürümler, bağımlılık
         │   │                    #   çözümleme ve mods/ kurulumu
+        │   ├── updater.rs       # Tauri updater köprüsü (yer tutucu kontrolü,
+        │   │                    #   updater://progress, Türkçe durum mesajları)
         │   └── versions.rs      # Manifest + version.json indirme/önbellek
         ├── launch_plan.rs       # Kural motoru (evaluate_rules) + classpath/
         │                        #   JVM/oyun argüman üretimi → LaunchRequest
@@ -179,6 +183,8 @@ Rust parametreleri `snake_case`, JS tarafı `camelCase` gönderir (Tauri otomati
 | `installer_inspect_mrpack` | `mrpackPath` | `MrpackInfo` |
 | `installer_import_mrpack` | `mrpackPath`, `instanceName?` | `MrpackImportResult` |
 | `launcher_launch_instance` | `instanceId` | `LaunchResult` |
+| `updater_check` | — | `UpdaterStatus` |
+| `updater_install` | — | `UpdaterStatus` |
 
 ### Event'ler
 
@@ -191,6 +197,7 @@ Rust parametreleri `snake_case`, JS tarafı `camelCase` gönderir (Tauri otomati
 | `launch://exit` | `LaunchExit` | `useLauncherStore` (çıkış kodu + Türkçe çökme analizi) |
 | `mods://progress` | `ModInstallProgress` | `useLauncherStore` (mod + bağımlılık kurulumu) |
 | `mrpack://progress` | `MrpackProgress` | `useLauncherStore` (`.mrpack` içe aktarma) |
+| `updater://progress` | `UpdaterProgress` | `useLauncherStore` (güncelleme indirme/kurulum) |
 
 ### Hata sözleşmesi
 
@@ -221,6 +228,64 @@ tarafından kullanılır) token süresi dolmuşsa veya 5 dakikalık güvenlik pa
 **Cilt önizleme:** `SkinPreview` bileşeni `skinUrl`'i `http://textures.minecraft.net` → `https://`
 olarak yükseltir (mixed-content engelini aşmak için) ve CSP `img-src` listesinde
 `https://textures.minecraft.net` bulunur. Doku yüklenemezse CSS tabanlı varsayılan karakter gösterilir.
+
+### Çoklu dil (TR / EN)
+
+Hafif, bağımlılıksız i18n yapısı `src/i18n/index.ts` içindedir:
+
+- `tr` / `en` sözlükleri (düz `Record<string, string>`) ve `{ad}` biçiminde yer tutucu desteği
+- `useT()` hook'u (`useLauncherStore.language` selector'ı) → dil değişince bileşen otomatik yenilenir
+- Dil tercihi `localStorage["mineforge.language"]` altında saklanır, varsayılan **`tr`**
+- Ayarlar sayfasının en üstündeki **Dil** kartından `Türkçe` / `English` seçilebilir
+- `translate(language, key, params)` saf fonksiyonu React dışından da kullanılabilir
+
+Yeni metin eklerken `tr` ve `en` sözlüklerine **aynı anahtarı** ekleyin; anahtar bulunamazsa
+TR sözlüğüne, o da yoksa anahtarın kendisine düşülür.
+
+### Otomatik güncelleme (Tauri updater)
+
+`tauri-plugin-updater` eklentisi `lib.rs`'te kayıtlıdır ve `src-tauri/src/commands/updater.rs`
+üzerinden iki komut sunar: `updater_check` (kontrol) ve `updater_install` (indir + imza doğrula + kur).
+
+Yapılandırma `src-tauri/tauri.conf.json → plugins.updater` altındadır ve depoda **yer tutucu**
+değerlerle bırakılmıştır:
+
+```json
+"updater": {
+  "pubkey": "REPLACE_WITH_MINISIGN_PUBLIC_KEY",
+  "endpoints": ["https://github.com/OWNER/mineforge-launcher/releases/latest/download/latest.json"],
+  "windows": { "installMode": "passive" }
+}
+```
+
+Yer tutucu bir değer (`REPLACE`, `OWNER/repo`, `example.com`, `your-` …) tespit edilirse
+`updater_check` **ağa çıkmadan** `configured: false` ve Türkçe bilgilendirme döner — uygulama
+bu durumda da sorunsuz çalışır.
+
+Gerçek yayın için:
+
+1. **İmza anahtarı üret:** `npx tauri signer generate -w ~/.tauri/mineforge.key`
+2. `.key.pub` içeriğini `plugins.updater.pubkey` alanına yazın.
+3. Endpoint'i kendi deponuza göre güncelleyin (`OWNER` → GitHub kullanıcı adınız).
+4. Özel anahtarı GitHub → *Settings → Secrets* → `TAURI_SIGNING_PRIVATE_KEY` olarak ekleyin
+   (parola varsa `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`).
+5. `bundle.createUpdaterArtifacts: true` zaten açıktır; `.sig` dosyaları ve `latest.json`
+   derleme çıktısına eklenir.
+
+**İzinler:** `capabilities/default.json` içinde `updater:default` bulunur.
+
+### CI / Release (`.github/workflows/release.yml`)
+
+`v*` biçiminde bir tag push edildiğinde (veya Actions → *Run workflow*) çalışır:
+
+```powershell
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+Akış: Node 20 + Rust stable kurulum → `npm ci` → `cargo test --lib` → `cargo check` →
+`npm run build` → `tauri-action` ile **Windows NSIS `.exe` + MSI** derlemesi ve
+**taslak (draft)** GitHub Release oluşturma. Taslağı yayımlamak elle yapılır.
 
 ---
 
@@ -279,10 +344,11 @@ olarak yükseltir (mixed-content engelini aşmak için) ve CSP `img-src` listesi
 - [ ] `client_id` yapılandırması: `MINEFORGE_MS_CLIENT_ID` ortam değişkeni veya `DEFAULT_MS_CLIENT_ID`
 
 ### 🚧 Faz 5 — Cila & Yayın
-- [ ] Otomatik güncelleme (Tauri updater)
-- [ ] Çoklu dil (TR/EN)
-- [ ] Kod imzalama + NSIS/MSI paketleme
-- [ ] GitHub Actions ile otomatik release
+- [x] Otomatik güncelleme (Tauri updater — `updater_check` / `updater_install`, yer tutucu yapılandırma)
+- [x] Çoklu dil (TR/EN) — `src/i18n/index.ts` + Ayarlar → Dil
+- [x] GitHub Actions ile otomatik release (`.github/workflows/release.yml` — NSIS + MSI taslak sürüm)
+- [ ] Kod imzalama (sertifika) + gerçek updater anahtarı/endpoint değerleri
+- [ ] İkon/logo son rötuşları, sürüm etiketi `v0.1.0`
 
 ---
 

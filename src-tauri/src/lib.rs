@@ -13,7 +13,9 @@ use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
-use commands::{auth, downloader, installer, instances, java, launcher, modrinth, versions};
+use commands::{
+    auth, downloader, installer, instances, java, launcher, modrinth, updater, versions,
+};
 
 /// Uygulama durumu: paylaşılan HTTP istemcisi + aktif kurulum iptal bayrakları.
 pub struct AppState {
@@ -41,6 +43,7 @@ impl AppState {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState::new())
         .invoke_handler(tauri::generate_handler![
             // auth
@@ -84,6 +87,9 @@ pub fn run() {
             instances::instances_list_mods,
             instances::mods_toggle_mod,
             instances::mods_delete_mod,
+            // updater (Faz 5)
+            updater::updater_check,
+            updater::updater_install,
         ])
         .run(tauri::generate_context!())
         .expect("MineForge başlatılırken hata oluştu");

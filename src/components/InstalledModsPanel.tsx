@@ -1,7 +1,8 @@
 import { useEffect } from "react";
 import { FolderOpen, LoaderCircle, Package, Power, RefreshCw, Trash2 } from "lucide-react";
+import { useT } from "@/i18n";
 import { useLauncherStore } from "@/store/useLauncherStore";
-import type { Instance } from "@/types";
+import type { Instance, Language } from "@/types";
 
 const formatBytes = (bytes: number): string => {
   if (!bytes) return "0 B";
@@ -12,13 +13,13 @@ const formatBytes = (bytes: number): string => {
   return `${(bytes / 1024 ** exponent).toFixed(exponent === 0 ? 0 : 1)} ${units[exponent]}`;
 };
 
-const formatDate = (value: string | null): string => {
+const formatDate = (value: string | null, language: Language): string => {
   if (!value) return "—";
 
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
 
-  return date.toLocaleDateString("tr-TR", {
+  return date.toLocaleDateString(language === "tr" ? "tr-TR" : "en-US", {
     day: "2-digit",
     month: "short",
     year: "numeric",
@@ -30,6 +31,8 @@ interface InstalledModsPanelProps {
 }
 
 export default function InstalledModsPanel({ profile }: InstalledModsPanelProps) {
+  const t = useT();
+  const language = useLauncherStore((state) => state.language);
   const instanceMods = useLauncherStore((state) => state.instanceMods);
   const isLoadingMods = useLauncherStore((state) => state.isLoadingMods);
   const loadInstanceMods = useLauncherStore((state) => state.loadInstanceMods);
@@ -48,9 +51,9 @@ export default function InstalledModsPanel({ profile }: InstalledModsPanelProps)
     return (
       <div className="rounded-2xl border border-dashed border-white/10 bg-white/[0.02] px-6 py-14 text-center">
         <Package className="mx-auto size-8 text-slate-700" />
-        <p className="mt-3 text-sm font-medium text-slate-300">Profil seçin</p>
+        <p className="mt-3 text-sm font-medium text-slate-300">{t("im.noProfile.title")}</p>
         <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-slate-500">
-          Kurulu modları görmek için önce Kütüphane sayfasından bir sürüm kurun.
+          {t("im.noProfile.hint")}
         </p>
       </div>
     );
@@ -62,10 +65,11 @@ export default function InstalledModsPanel({ profile }: InstalledModsPanelProps)
     <section className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
         <p className="text-xs text-slate-500">
-          <span className="font-semibold text-slate-300">{instanceMods.length}</span> mod ·{" "}
-          <span className="text-forge-300">{enabledCount} etkin</span>
+          <span className="font-semibold text-slate-300">
+            {t("im.count", { total: instanceMods.length, enabled: enabledCount })}
+          </span>
           {instanceMods.length - enabledCount > 0
-            ? ` · ${instanceMods.length - enabledCount} devre dışı`
+            ? ` · ${t("im.disabledCount", { n: instanceMods.length - enabledCount })}`
             : ""}
         </p>
 
@@ -76,7 +80,7 @@ export default function InstalledModsPanel({ profile }: InstalledModsPanelProps)
             className="flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-[11px] font-medium text-slate-300 transition-colors hover:border-forge-500/40 hover:text-forge-300"
           >
             <FolderOpen className="size-3.5" />
-            mods klasörünü aç
+            {t("im.openFolder")}
           </button>
 
           <button
@@ -86,7 +90,7 @@ export default function InstalledModsPanel({ profile }: InstalledModsPanelProps)
             className="flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-[11px] font-medium text-slate-300 transition-colors hover:border-forge-500/40 hover:text-forge-300 disabled:opacity-50"
           >
             <RefreshCw className={isLoadingMods ? "size-3.5 animate-spin" : "size-3.5"} />
-            Yenile
+            {t("common.refresh")}
           </button>
         </div>
       </div>
@@ -94,15 +98,14 @@ export default function InstalledModsPanel({ profile }: InstalledModsPanelProps)
       {isLoadingMods && instanceMods.length === 0 ? (
         <div className="flex items-center gap-2 rounded-xl border border-white/5 bg-white/[0.02] px-4 py-10 text-xs text-slate-500">
           <LoaderCircle className="size-4 animate-spin" />
-          Kurulu modlar taranıyor...
+          {t("im.scanning")}
         </div>
       ) : instanceMods.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-white/10 bg-white/[0.02] px-6 py-14 text-center">
           <Package className="mx-auto size-8 text-slate-700" />
-          <p className="mt-3 text-sm font-medium text-slate-300">Bu profilde kurulu mod yok</p>
+          <p className="mt-3 text-sm font-medium text-slate-300">{t("im.empty.title")}</p>
           <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-slate-500">
-            "Keşfet" sekmesinden mod kurun veya Kütüphane'den bir <code>.mrpack</code> mod paketi içe
-            aktarın.
+            {t("im.empty.hint")}
           </p>
         </div>
       ) : (
@@ -131,7 +134,7 @@ export default function InstalledModsPanel({ profile }: InstalledModsPanelProps)
                   {mod.modName}
                 </p>
                 <p className="truncate font-mono text-[10px] text-slate-600">
-                  {mod.fileName} · {formatBytes(mod.size)} · {formatDate(mod.modifiedAt)}
+                  {mod.fileName} · {formatBytes(mod.size)} · {formatDate(mod.modifiedAt, language)}
                 </p>
               </div>
 
@@ -140,7 +143,7 @@ export default function InstalledModsPanel({ profile }: InstalledModsPanelProps)
                 role="switch"
                 aria-checked={mod.enabled}
                 onClick={() => void toggleMod(profile.id, mod.fileName, !mod.enabled)}
-                title={mod.enabled ? "Modu devre dışı bırak" : "Modu etkinleştir"}
+                title={mod.enabled ? t("im.disableTitle") : t("im.enableTitle")}
                 className={[
                   "flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors",
                   mod.enabled
@@ -149,13 +152,13 @@ export default function InstalledModsPanel({ profile }: InstalledModsPanelProps)
                 ].join(" ")}
               >
                 <Power className="size-3.5" />
-                {mod.enabled ? "Etkin" : "Kapalı"}
+                {mod.enabled ? t("im.enabled") : t("im.disabled")}
               </button>
 
               <button
                 type="button"
                 onClick={() => void deleteMod(profile.id, mod.fileName)}
-                title="Modu sil"
+                title={t("im.deleteTitle")}
                 className="rounded-lg border border-white/10 p-1.5 text-slate-500 transition-colors hover:border-red-500/30 hover:text-red-400"
               >
                 <Trash2 className="size-3.5" />

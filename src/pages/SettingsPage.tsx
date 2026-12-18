@@ -2,13 +2,17 @@ import {
   CheckCircle2,
   Coffee,
   DownloadCloud,
+  Globe,
   HardDriveDownload,
   LoaderCircle,
   MemoryStick,
   RefreshCw,
+  Sparkles,
 } from "lucide-react";
 import { useEffect } from "react";
+import { useT } from "@/i18n";
 import { useLauncherStore } from "@/store/useLauncherStore";
+import type { Language } from "@/types";
 
 const MIN_MEMORY_MB = 1024;
 const MAX_MEMORY_MB = 16384;
@@ -16,11 +20,17 @@ const MEMORY_STEP_MB = 512;
 
 /** Sık kullanılan Minecraft sürümlerinin istediği Java ana sürümleri. */
 const SUGGESTED_MAJORS = [
-  { major: 8, label: "Minecraft 1.16 ve öncesi" },
-  { major: 17, label: "Minecraft 1.17 - 1.20.4" },
-  { major: 21, label: "Minecraft 1.20.5 - 1.21.x" },
-  { major: 25, label: "Minecraft 1.21.9+" },
+  { major: 8, labelKey: "settings.jre.range8" },
+  { major: 17, labelKey: "settings.jre.range17" },
+  { major: 21, labelKey: "settings.jre.range21" },
+  { major: 25, labelKey: "settings.jre.range25" },
 ] as const;
+
+/** Desteklenen arayüz dilleri (i18n). */
+const LANGUAGES: { id: Language; labelKey: string; badge: string }[] = [
+  { id: "tr", labelKey: "settings.language.tr", badge: "TR" },
+  { id: "en", labelKey: "settings.language.en", badge: "EN" },
+];
 
 const formatBytes = (bytes: number): string => {
   if (!bytes) return "0 B";
@@ -35,8 +45,13 @@ const formatBytes = (bytes: number): string => {
 };
 
 export default function SettingsPage() {
+  const t = useT();
+
   const memoryMb = useLauncherStore((state) => state.memoryMb);
   const setMemoryMb = useLauncherStore((state) => state.setMemoryMb);
+
+  const language = useLauncherStore((state) => state.language);
+  const setLanguage = useLauncherStore((state) => state.setLanguage);
 
   const javaInstallations = useLauncherStore((state) => state.javaInstallations);
   const isLoadingJava = useLauncherStore((state) => state.isLoadingJava);
@@ -45,6 +60,13 @@ export default function SettingsPage() {
   const javaProgress = useLauncherStore((state) => state.javaProgress);
   const installingJavaMajor = useLauncherStore((state) => state.installingJavaMajor);
   const installJavaRuntime = useLauncherStore((state) => state.installJavaRuntime);
+
+  const updaterStatus = useLauncherStore((state) => state.updaterStatus);
+  const updaterProgress = useLauncherStore((state) => state.updaterProgress);
+  const isCheckingUpdates = useLauncherStore((state) => state.isCheckingUpdates);
+  const isInstallingUpdate = useLauncherStore((state) => state.isInstallingUpdate);
+  const checkForUpdates = useLauncherStore((state) => state.checkForUpdates);
+  const installUpdate = useLauncherStore((state) => state.installUpdate);
 
   useEffect(() => {
     if (javaInstallations.length === 0) {
@@ -56,13 +78,61 @@ export default function SettingsPage() {
   return (
     <div className="animate-fade-up space-y-8">
       <header>
-        <p className="text-[11px] font-semibold uppercase tracking-[0.35em] text-forge-400">Sistem</p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight">Ayarlar</h1>
+        <p className="text-[11px] font-semibold uppercase tracking-[0.35em] text-forge-400">
+          {t("settings.kicker")}
+        </p>
+        <h1 className="mt-2 text-3xl font-semibold tracking-tight">{t("settings.title")}</h1>
         <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-slate-400">
-          Bellek, Java çalışma zamanı ve başlatma tercihlerini yönetin. Ayarlar Faz 1'de kalıcı hale
-          getirilecek (`settings.json`).
+          {t("settings.subtitle")}
         </p>
       </header>
+
+      {/* Dil (i18n) */}
+      <section className="rounded-2xl border border-white/5 bg-white/[0.03] p-6">
+        <div className="flex items-center gap-3">
+          <div className="grid size-10 place-items-center rounded-xl bg-indigo-500/15 text-indigo-300">
+            <Globe className="size-5" />
+          </div>
+          <div>
+            <h2 className="text-base font-semibold">{t("settings.language.title")}</h2>
+            <p className="text-xs text-slate-500">{t("settings.language.desc")}</p>
+          </div>
+        </div>
+
+        <div className="mt-5 grid gap-2 sm:grid-cols-2">
+          {LANGUAGES.map((option) => {
+            const isActive = language === option.id;
+
+            return (
+              <button
+                key={option.id}
+                type="button"
+                onClick={() => setLanguage(option.id)}
+                aria-pressed={isActive}
+                className={[
+                  "flex items-center gap-3 rounded-lg border px-4 py-3 text-left transition-colors",
+                  isActive
+                    ? "border-forge-500/50 bg-forge-500/10"
+                    : "border-white/5 bg-slate-950/40 hover:border-white/15",
+                ].join(" ")}
+              >
+                <span
+                  className={[
+                    "rounded-md px-2 py-1 font-mono text-[11px] font-semibold",
+                    isActive ? "bg-forge-500/20 text-forge-300" : "bg-white/5 text-slate-400",
+                  ].join(" ")}
+                >
+                  {option.badge}
+                </span>
+                <span className="flex-1 text-sm font-medium text-slate-200">
+                  {t(option.labelKey)}
+                </span>
+                {isActive ? <CheckCircle2 className="size-4 text-forge-300" /> : null}
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
       {/* Bellek */}
       <section className="rounded-2xl border border-white/5 bg-white/[0.03] p-6">
@@ -71,8 +141,8 @@ export default function SettingsPage() {
             <MemoryStick className="size-5" />
           </div>
           <div>
-            <h2 className="text-base font-semibold">Bellek (RAM)</h2>
-            <p className="text-xs text-slate-500">Oyun JVM'ine ayrılacak maksimum bellek</p>
+            <h2 className="text-base font-semibold">{t("settings.memory.title")}</h2>
+            <p className="text-xs text-slate-500">{t("settings.memory.desc")}</p>
           </div>
           <span className="ml-auto rounded-lg bg-slate-950/60 px-3 py-1.5 font-mono text-sm text-forge-300">
             {memoryMb} MB
@@ -94,6 +164,7 @@ export default function SettingsPage() {
         </div>
       </section>
 
+
       {/* Otomatik JRE (Adoptium) */}
       <section className="rounded-2xl border border-white/5 bg-white/[0.03] p-6">
         <div className="flex items-center gap-3">
@@ -101,11 +172,8 @@ export default function SettingsPage() {
             <HardDriveDownload className="size-5" />
           </div>
           <div>
-            <h2 className="text-base font-semibold">Otomatik JRE (Adoptium Temurin)</h2>
-            <p className="text-xs text-slate-500">
-              Eksik Java sürümlerini tek tıkla indir — <code>runtimes/java-&lt;sürüm&gt;</code>{" "}
-              altına kurulur
-            </p>
+            <h2 className="text-base font-semibold">{t("settings.jre.title")}</h2>
+            <p className="text-xs text-slate-500">{t("settings.jre.desc")}</p>
           </div>
         </div>
 
@@ -139,7 +207,7 @@ export default function SettingsPage() {
                         </p>
                       </>
                     ) : (
-                      <p className="text-[11px] text-slate-500">{target.label}</p>
+                      <p className="text-[11px] text-slate-500">{t(target.labelKey)}</p>
                     )}
                   </div>
 
@@ -147,13 +215,13 @@ export default function SettingsPage() {
                     <div className="flex items-center gap-2">
                       <span className="flex items-center gap-1 text-[11px] font-medium text-forge-300">
                         <CheckCircle2 className="size-4" />
-                        Kurulu
+                        {t("settings.jre.installed")}
                       </span>
                       <button
                         type="button"
                         onClick={() => void installJavaRuntime(target.major)}
                         disabled={isBusy}
-                        title={`Java ${target.major} sürümünü yeniden kur`}
+                        title={t("settings.jre.reinstallTitle", { major: target.major })}
                         className="rounded-lg border border-white/10 p-1.5 text-slate-400 transition-colors hover:border-forge-500/40 hover:text-forge-300 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {isInstallingThis ? (
@@ -175,7 +243,7 @@ export default function SettingsPage() {
                       ) : (
                         <DownloadCloud className="size-3.5" />
                       )}
-                      İndir
+                      {t("settings.jre.download")}
                     </button>
                   )}
                 </div>
@@ -214,6 +282,7 @@ export default function SettingsPage() {
         </div>
       </section>
 
+
       {/* Java */}
       <section className="rounded-2xl border border-white/5 bg-white/[0.03] p-6">
         <div className="flex items-center gap-3">
@@ -221,10 +290,8 @@ export default function SettingsPage() {
             <Coffee className="size-5" />
           </div>
           <div>
-            <h2 className="text-base font-semibold">Java Çalışma Zamanları</h2>
-            <p className="text-xs text-slate-500">
-              `JAVA_HOME` ve yaygın kurulum dizinleri Rust tarafında taranır
-            </p>
+            <h2 className="text-base font-semibold">{t("settings.java.title")}</h2>
+            <p className="text-xs text-slate-500">{t("settings.java.desc")}</p>
           </div>
           <button
             type="button"
@@ -237,14 +304,14 @@ export default function SettingsPage() {
             ) : (
               <RefreshCw className="size-3.5" />
             )}
-            Yeniden tara
+            {t("settings.java.rescan")}
           </button>
         </div>
 
         <div className="mt-5 space-y-2">
           {javaInstallations.length === 0 ? (
             <p className="rounded-lg border border-dashed border-white/10 px-4 py-6 text-center text-xs text-slate-500">
-              {isLoadingJava ? "Java kurulumları taranıyor..." : "Java bulunamadı ya da masaüstü uygulaması çalışmıyor."}
+              {isLoadingJava ? t("settings.java.scanning") : t("settings.java.empty")}
             </p>
           ) : (
             javaInstallations.map((java) => (
@@ -271,6 +338,78 @@ export default function SettingsPage() {
           )}
         </div>
       </section>
+
+      {/* Güncellemeler (Tauri updater) */}
+      <section className="rounded-2xl border border-white/5 bg-white/[0.03] p-6">
+        <div className="flex items-center gap-3">
+          <div className="grid size-10 place-items-center rounded-xl bg-amber-500/15 text-amber-300">
+            <Sparkles className="size-5" />
+          </div>
+          <div>
+            <h2 className="text-base font-semibold">{t("settings.updates.title")}</h2>
+            <p className="text-xs text-slate-500">{t("settings.updates.desc")}</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void checkForUpdates()}
+            disabled={isCheckingUpdates || isInstallingUpdate}
+            className="ml-auto flex items-center gap-2 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:border-forge-500/40 hover:text-forge-300 disabled:opacity-50"
+          >
+            {isCheckingUpdates ? (
+              <LoaderCircle className="size-3.5 animate-spin" />
+            ) : (
+              <RefreshCw className="size-3.5" />
+            )}
+            {isCheckingUpdates ? t("settings.updates.checking") : t("settings.updates.check")}
+          </button>
+        </div>
+
+        {updaterStatus ? (
+          <div className="mt-4 space-y-2">
+            <p
+              className={[
+                "rounded-lg border px-4 py-3 text-xs leading-relaxed",
+                updaterStatus.available
+                  ? "border-forge-500/40 bg-forge-500/10 text-forge-200"
+                  : updaterStatus.configured
+                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
+                    : "border-amber-500/30 bg-amber-500/10 text-amber-200",
+              ].join(" ")}
+            >
+              {updaterStatus.message}
+            </p>
+
+            {updaterStatus.available && updaterStatus.version ? (
+              <button
+                type="button"
+                onClick={() => void installUpdate()}
+                disabled={isInstallingUpdate}
+                className="flex items-center gap-2 rounded-lg bg-forge-500 px-3 py-2 text-xs font-semibold text-slate-950 transition-colors hover:bg-forge-400 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
+              >
+                {isInstallingUpdate ? (
+                  <LoaderCircle className="size-3.5 animate-spin" />
+                ) : (
+                  <DownloadCloud className="size-3.5" />
+                )}
+                v{updaterStatus.version}
+              </button>
+            ) : null}
+
+            {updaterProgress ? (
+              <div className="space-y-1.5">
+                <p className="text-[11px] text-slate-400">{updaterProgress.message}</p>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                  <div
+                    className="h-full rounded-full bg-forge-500 transition-[width] duration-200"
+                    style={{ width: `${updaterProgress.percent}%` }}
+                  />
+                </div>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </section>
     </div>
   );
 }
+

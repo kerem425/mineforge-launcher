@@ -17,6 +17,7 @@ import MrpackImportModal from "@/components/MrpackImportModal";
 import OfflineLoginCard from "@/components/OfflineLoginCard";
 import SkinPreview from "@/components/SkinPreview";
 import VersionPickerModal from "@/components/VersionPickerModal";
+import { useT } from "@/i18n";
 import { useLauncherStore } from "@/store/useLauncherStore";
 import type { Instance } from "@/types";
 
@@ -41,11 +42,13 @@ function StatCard({ label, value, hint, icon: Icon }: StatCardProps) {
 }
 
 export default function HomePage() {
+  const t = useT();
   const [isPickerOpen, setIsPickerOpen] = useState(false);
   const [isMrpackOpen, setIsMrpackOpen] = useState(false);
   const [settingsInstance, setSettingsInstance] = useState<Instance | null>(null);
 
   const account = useLauncherStore((state) => state.account);
+  const language = useLauncherStore((state) => state.language);
   const instances = useLauncherStore((state) => state.instances);
   const memoryMb = useLauncherStore((state) => state.memoryMb);
   const javaInstallations = useLauncherStore((state) => state.javaInstallations);
@@ -68,32 +71,42 @@ export default function HomePage() {
       <header>
         <p className="text-[11px] font-semibold uppercase tracking-[0.35em] text-forge-400">MineForge</p>
         <h1 className="mt-2 text-3xl font-semibold tracking-tight">
-          {account ? `Tekrar hoş geldin, ${account.username}` : "Kütüphane"}
+          {account ? t("home.welcome", { name: account.username }) : t("home.library")}
         </h1>
         <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-slate-400">
-          Sürümleri ve mod paketlerini yönet, Java çalışma zamanlarını otomatik doğrula ve tek tıkla oyuna gir.
-          Tüm ağır işler Rust tarafında asenkron çalışır; arayüz akıcı kalır.
+          {t("home.subtitle")}
         </p>
       </header>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label="Instance" value={String(instances.length)} hint="Kurulu sürüm profili" icon={Boxes} />
         <StatCard
-          label="RAM"
+          label={t("home.stat.instances")}
+          value={String(instances.length)}
+          hint={t("home.stat.instancesHint")}
+          icon={Boxes}
+        />
+        <StatCard
+          label={t("home.stat.ram")}
           value={`${(memoryMb / 1024).toFixed(1)} GB`}
-          hint="Ayrılan maksimum bellek"
+          hint={t("home.stat.ramHint")}
           icon={MemoryStick}
         />
         <StatCard
-          label="Java"
+          label={t("home.stat.java")}
           value={String(javaInstallations.length)}
-          hint="Tespit edilen çalışma zamanı"
+          hint={t("home.stat.javaHint")}
           icon={Coffee}
         />
         <StatCard
-          label="Hesap"
-          value={account ? account.username : "Yok"}
-          hint={account ? (account.accountType === "offline" ? "Çevrimdışı mod" : "Microsoft") : "Giriş bekleniyor"}
+          label={t("home.stat.account")}
+          value={account ? account.username : t("home.stat.accountNone")}
+          hint={
+            account
+              ? account.accountType === "offline"
+                ? t("home.stat.accountOffline")
+                : t("sidebar.microsoft")
+              : t("home.stat.accountWaiting")
+          }
           icon={FolderPlus}
         />
       </div>
@@ -101,16 +114,18 @@ export default function HomePage() {
       <div className="grid gap-6 lg:grid-cols-[1.6fr_1fr]">
         <section className="space-y-4">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">Sürümler</h2>
+            <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">
+              {t("home.versions")}
+            </h2>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => setIsMrpackOpen(true)}
-                title="Modrinth .mrpack mod paketi içe aktar"
+                title={t("home.importPackTitle")}
                 className="flex items-center gap-2 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:border-forge-500/40 hover:text-forge-300"
               >
                 <FileArchive className="size-3.5" />
-                Mod paketi içe aktar
+                {t("home.importPack")}
               </button>
               <button
                 type="button"
@@ -118,7 +133,7 @@ export default function HomePage() {
                 className="flex items-center gap-2 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:border-forge-500/40 hover:text-forge-300"
               >
                 <FolderPlus className="size-3.5" />
-                Sürüm ekle
+                {t("home.addVersion")}
               </button>
             </div>
           </div>
@@ -126,10 +141,9 @@ export default function HomePage() {
           {instances.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-white/10 bg-white/[0.02] px-6 py-14 text-center">
               <Boxes className="mx-auto size-8 text-slate-700" />
-              <p className="mt-3 text-sm font-medium text-slate-300">Henüz sürüm yok</p>
+              <p className="mt-3 text-sm font-medium text-slate-300">{t("home.empty.title")}</p>
               <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-slate-500">
-                "Sürüm ekle" ile Mojang sürüm listesini açın; seçtiğiniz sürüm için profil oluşturulup
-                kütüphaneler, asset'ler ve natives SHA1 doğrulanarak indirilir.
+                {t("home.empty.hint")}
               </p>
             </div>
           ) : (
@@ -158,45 +172,52 @@ export default function HomePage() {
               <SkinPreview skinUrl={account.skinUrl} username={account.username} />
 
               <section className="rounded-2xl border border-white/5 bg-white/[0.03] p-6">
-                <h2 className="text-base font-semibold">Oturum</h2>
+                <h2 className="text-base font-semibold">{t("home.session")}</h2>
                 <dl className="mt-4 space-y-3 text-xs">
                   <div className="flex items-center justify-between gap-3">
-                    <dt className="text-slate-500">Kullanıcı</dt>
+                    <dt className="text-slate-500">{t("home.session.user")}</dt>
                     <dd className="font-medium text-slate-200">{account.username}</dd>
                   </div>
                   <div className="flex items-center justify-between gap-3">
-                    <dt className="text-slate-500">Mod</dt>
+                    <dt className="text-slate-500">{t("home.session.mode")}</dt>
                     <dd className="font-medium text-slate-200">
-                      {account.accountType === "offline" ? "Çevrimdışı (crack)" : "Microsoft"}
+                      {account.accountType === "offline"
+                        ? t("home.session.offlineMode")
+                        : t("sidebar.microsoft")}
                     </dd>
                   </div>
                   <div className="flex items-start justify-between gap-3">
-                    <dt className="shrink-0 text-slate-500">UUID</dt>
+                    <dt className="shrink-0 text-slate-500">{t("home.session.uuid")}</dt>
                     <dd className="text-right font-mono text-[11px] break-all text-slate-300">{account.uuid}</dd>
                   </div>
                   {account.accountType === "microsoft" ? (
                     <>
                       <div className="flex items-center justify-between gap-3">
-                        <dt className="text-slate-500">Token deposu</dt>
+                        <dt className="text-slate-500">{t("home.session.tokenStorage")}</dt>
                         <dd
                           className={[
                             "font-medium",
                             account.tokenStorage === "file" ? "text-amber-300" : "text-forge-300",
                           ].join(" ")}
                         >
-                          {account.tokenStorage === "file" ? "Dosya (keyring yok)" : "OS Keyring"}
+                          {account.tokenStorage === "file"
+                            ? t("home.session.storageFile")
+                            : t("home.session.storageKeyring")}
                         </dd>
                       </div>
                       {account.expiresAt ? (
                         <div className="flex items-center justify-between gap-3">
-                          <dt className="text-slate-500">Token bitişi</dt>
+                          <dt className="text-slate-500">{t("home.session.tokenExpires")}</dt>
                           <dd className="font-medium text-slate-300">
-                            {new Date(account.expiresAt).toLocaleString("tr-TR", {
-                              day: "2-digit",
-                              month: "short",
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}
+                            {new Date(account.expiresAt).toLocaleString(
+                              language === "tr" ? "tr-TR" : "en-US",
+                              {
+                                day: "2-digit",
+                                month: "short",
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              },
+                            )}
                           </dd>
                         </div>
                       ) : null}
@@ -209,18 +230,18 @@ export default function HomePage() {
                     type="button"
                     onClick={() => void refreshMicrosoftAccount()}
                     disabled={isRefreshingAccount}
-                    title="Oturum token'larını yenile"
+                    title={t("home.session.refreshTitle")}
                     className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs font-medium text-sky-200 transition-colors hover:bg-sky-500/20 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {isRefreshingAccount ? (
                       <>
                         <LoaderCircle className="size-3.5 animate-spin" />
-                        Oturum yenileniyor...
+                        {t("home.session.refreshing")}
                       </>
                     ) : (
                       <>
                         <RefreshCw className="size-3.5" />
-                        Oturumu yenile
+                        {t("home.session.refresh")}
                       </>
                     )}
                   </button>
@@ -228,9 +249,7 @@ export default function HomePage() {
 
                 {account.tokenStorage === "file" ? (
                   <p className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[10px] leading-relaxed text-amber-200/90">
-                    Sistem güvenlik kasası (keyring) kullanılamadı; token'lar kısıtlı izinli bir
-                    dosyaya yazıldı. Güvenlik için işletim sisteminizin kimlik bilgisi yöneticisini
-                    etkinleştirmeniz önerilir.
+                    {t("home.session.keyringWarning")}
                   </p>
                 ) : null}
               </section>
@@ -243,13 +262,13 @@ export default function HomePage() {
           )}
 
           <section className="rounded-2xl border border-white/5 bg-white/[0.03] p-6">
-            <h2 className="text-base font-semibold">Yol haritası</h2>
+            <h2 className="text-base font-semibold">{t("home.roadmap")}</h2>
             <ul className="mt-3 space-y-2 text-xs leading-relaxed text-slate-400">
-              <li>• Faz 1 — Sürüm yöneticisi + indirme motoru (SHA1)</li>
-              <li>• Faz 2 — Java tespiti + oyun başlatma</li>
-              <li>• Faz 3 — Modrinth entegrasyonu (mod/modpack)</li>
-              <li>• Faz 4 — Microsoft OAuth + cilt (skin) yönetimi</li>
-              <li>• Faz 5 — Otomatik güncelleme + paketleme</li>
+              <li>• {t("home.roadmap.1")}</li>
+              <li>• {t("home.roadmap.2")}</li>
+              <li>• {t("home.roadmap.3")}</li>
+              <li>• {t("home.roadmap.4")}</li>
+              <li>• {t("home.roadmap.5")}</li>
             </ul>
           </section>
         </aside>

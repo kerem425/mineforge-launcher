@@ -137,4 +137,3 @@ pub struct LaunchExit {
 pub const LAUNCH_OUTPUT_EVENT: &str = "launch://output";
 /// `launch://exit` event adı.
 pub const LAUNCH_EXIT_EVENT: &str = "launch://exit";
-
