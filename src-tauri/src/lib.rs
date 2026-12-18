@@ -14,7 +14,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 use commands::{
-    auth, downloader, installer, instances, java, launcher, modrinth, updater, versions,
+    auth, downloader, installer, instances, java, launcher, loader, modrinth, updater, versions,
 };
 
 /// Uygulama durumu: paylaşılan HTTP istemcisi + aktif kurulum iptal bayrakları.
@@ -77,6 +77,9 @@ pub fn run() {
             installer::installer_cancel_install,
             installer::installer_inspect_mrpack,
             installer::installer_import_mrpack,
+            // loader (Fabric / Quilt / Forge / NeoForge)
+            loader::installer_list_loader_versions,
+            loader::installer_install_loader,
             // instances
             instances::instances_list,
             instances::instances_create,

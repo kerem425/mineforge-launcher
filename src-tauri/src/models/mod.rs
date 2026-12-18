@@ -9,6 +9,7 @@ pub mod install;
 pub mod instance;
 pub mod java;
 pub mod launch;
+pub mod loader;
 pub mod modrinth;
 pub mod mods;
 pub mod mrpack;
@@ -23,6 +24,10 @@ pub use java::{JavaInstallProgress, JavaInstallResult, JavaInstallStage, JavaIns
 pub use launch::{
     CrashAnalysis, CrashSeverity, LaunchExit, LaunchOutputLine, LaunchRequest, LaunchResult,
     LaunchStream, LAUNCH_EXIT_EVENT, LAUNCH_OUTPUT_EVENT,
+};
+pub use loader::{
+    LoaderInstallProgress, LoaderInstallResult, LoaderStage, LoaderVersionSummary,
+    LOADER_PROGRESS_EVENT,
 };
 pub use modrinth::{
     InstalledModFile, ModInstallProgress, ModInstallResult, ModrinthDependency, ModrinthFile,

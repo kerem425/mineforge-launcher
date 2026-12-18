@@ -64,6 +64,8 @@ export interface Instance {
   mcVersion: string;
   loader: LoaderKind;
   loaderVersion: string | null;
+  /** `versions/<id>/<id>.json` profil kimliği (örn. `fabric-loader-0.16.9-1.21.4`). */
+  loaderVersionId?: string | null;
   javaPath: string | null;
   memoryMb: number;
   /** Başlangıç belleği (`-Xms`). `null` ise `memoryMb / 2`. */
@@ -506,6 +508,60 @@ export interface InstallResult {
   assetsDir: string;
   nativesDir: string;
   extractedNatives: number;
+}
+
+/* ------------------------- Mod yükleyicisi (loader) ---------------------- */
+
+/** Yükleyici kurulum aşaması (`loader://progress`). */
+export type LoaderStage = "preparing" | "profile" | "libraries" | "installing" | "finished";
+
+/** `loader://progress` event yükü. */
+export interface LoaderInstallProgress {
+  taskId: string;
+  versionId: string;
+  loader: string;
+  loaderVersion: string;
+  stage: LoaderStage;
+  fileName: string;
+  completedFiles: number;
+  totalFiles: number;
+  downloadedBytes: number;
+  totalBytes: number;
+  percent: number;
+  finished: boolean;
+  message: string;
+}
+
+/** `installer_install_loader` sonucu. */
+export interface LoaderInstallResult {
+  taskId: string;
+  versionId: string;
+  loader: string;
+  loaderVersion: string;
+  /** `versions/<id>/<id>.json` profil kimliği. */
+  loaderVersionId: string;
+  profilePath: string;
+  downloadedFiles: number;
+  cachedFiles: number;
+  downloadedBytes: number;
+  notes: string[];
+}
+
+/** `installer_list_loader_versions` yanıtındaki tek sürüm. */
+export interface LoaderVersionSummary {
+  version: string;
+  mcVersion: string;
+  loader: string;
+  /** Fabric / Quilt `stable` alanı. */
+  stable?: boolean | null;
+  /** Forge: `true` önerilen, `false` en son sürüm. */
+  recommended?: boolean | null;
+}
+
+/** Sürüm ekleme modalında seçilen yükleyici. */
+export interface LoaderSelection {
+  loader: Exclude<LoaderKind, "vanilla">;
+  loaderVersion: string;
 }
 
 /* -------------------------------- Başlatma ------------------------------- */

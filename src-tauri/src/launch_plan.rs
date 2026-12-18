@@ -317,7 +317,7 @@ pub struct LaunchPlan {
 }
 
 /// Maven adından göreli dosya yolu üretir: `g:a:v` → `g/a/v/a-v.jar`
-fn maven_to_path(name: &str) -> String {
+pub fn maven_to_path(name: &str) -> String {
     let parts: Vec<&str> = name.split(':').collect();
     if parts.len() < 3 {
         return name.replace(':', "/");
@@ -385,6 +385,29 @@ fn resolve_libraries(
                 url: artifact.url.clone(),
                 sha1: artifact.sha1.clone(),
                 size: artifact.size,
+                is_native: is_modern_native,
+            };
+
+            if resolved.is_native {
+                natives.push(resolved);
+            } else {
+                classpath_libraries.push(resolved);
+            }
+        } else if let Some(base_url) = library
+            .url
+            .as_deref()
+            .map(str::trim)
+            .filter(|url| !url.is_empty())
+        {
+            // Fabric / Quilt profilleri: `downloads.artifact` yok, maven tabanı
+            // `url` + koordinat `name` var. Jar, taban + maven yolu ile indirilir.
+            let relative_path = maven_to_path(&library.name);
+            let resolved = ResolvedLibrary {
+                name: library.name.clone(),
+                url: format!("{}/{}", base_url.trim_end_matches('/'), relative_path),
+                sha1: library.sha1.clone().unwrap_or_default(),
+                size: library.size.unwrap_or(0),
+                relative_path,
                 is_native: is_modern_native,
             };
 
@@ -670,6 +693,168 @@ pub fn build_launch_plan(
     })
 }
 
+/* ------------------------ inheritsFrom zinciri ---------------------------- */
+
+/// `inheritsFrom` zincirinin izin verilen en fazla derinliği (döngü/patoloji koruması).
+const MAX_INHERITANCE_DEPTH: usize = 8;
+
+/// Bir yükleyici profili (çocuk) katmanını birleşik sürüme uygular.
+///
+/// Mojang/Forge/Fabric birleştirme kuralları:
+/// - `mainClass` / `assetIndex` / `javaVersion` / `versionType`: çocukta varsa çocuğun,
+///   yoksa temel sürümün değeri korunur.
+/// - `libraries`: önce çocuğun kütüphaneleri, ardından temelde olup çocukta
+///   **olmayanlar** (aynı maven koordinatı → çocuk kazanır).
+/// - `arguments`: `game` ve `jvm` listelerinde temel önce, çocuk sonra (resmî
+///   launcher sırası).
+/// - `minecraftArguments` (legacy): çocukta varsa çocuğun şablonu geçerlidir.
+fn apply_child_layer(base: &VersionDetail, child: &VersionDetail) -> VersionDetail {
+    let mut merged = base.clone();
+
+    if !child.main_class.trim().is_empty() {
+        merged.main_class = child.main_class.clone();
+    }
+
+    if child.version_type.is_some() {
+        merged.version_type = child.version_type.clone();
+    }
+
+    if child.assets.is_some() {
+        merged.assets = child.assets.clone();
+    }
+
+    if child.asset_index.is_some() {
+        merged.asset_index = child.asset_index.clone();
+    }
+
+    if child.java_version.is_some() {
+        merged.java_version = child.java_version.clone();
+    }
+
+    if child.downloads.client.is_some() {
+        merged.downloads = child.downloads.clone();
+    }
+
+    // Kütüphaneler: çocuk önce, temel sonra (tekrarlanan koordinat → çocuk).
+    let mut libraries: Vec<Library> = child.libraries.clone();
+
+    for library in &merged.libraries {
+        if !libraries
+            .iter()
+            .any(|existing| existing.name == library.name)
+        {
+            libraries.push(library.clone());
+        }
+    }
+
+    merged.libraries = libraries;
+
+    // Argümanlar: temel önce, çocuk sonra.
+    if let Some(child_arguments) = child.arguments.as_ref() {
+        match merged.arguments.as_mut() {
+            Some(base_arguments) => {
+                let mut game = base_arguments.game.clone();
+                game.extend(child_arguments.game.iter().cloned());
+                base_arguments.game = game;
+
+                let mut jvm = base_arguments.jvm.clone();
+                jvm.extend(child_arguments.jvm.iter().cloned());
+                base_arguments.jvm = jvm;
+            }
+            None => merged.arguments = Some(child_arguments.clone()),
+        }
+    }
+
+    if child.minecraft_arguments.is_some() {
+        merged.minecraft_arguments = child.minecraft_arguments.clone();
+    }
+
+    merged.id = child.id.clone();
+
+    merged
+}
+
+/// `details` listesinde `version_id`'yi bulur ve `inheritsFrom` zincirini
+/// çözüp tek bir birleşik `VersionDetail`'e indirger.
+///
+/// Zincir: `version_id` (en türev) → `inheritsFrom` → ... → temel sürüm.
+/// Döngü tespit edilirse Türkçe hata döner; temel sürüm listede yoksa da
+/// anlaşılır bir hata verilir.
+pub fn resolve_version_chain(
+    details: &[VersionDetail],
+    version_id: &str,
+) -> AppResult<VersionDetail> {
+    let find = |id: &str| {
+        details
+            .iter()
+            .find(|detail| detail.id == id)
+            .cloned()
+            .ok_or_else(|| {
+                AppError::Config(format!(
+                    "Temel sürüm detayı bulunamadı: {id}. Sürüm detayını (version.json) önce indirin."
+                ))
+            })
+    };
+
+    let top = find(version_id)?;
+
+    // En türevden temele doğru zincir (çocuk → temel).
+    let mut chain: Vec<VersionDetail> = vec![top];
+    let mut visited: Vec<String> = vec![version_id.to_string()];
+
+    while let Some(next_id) = chain
+        .last()
+        .and_then(|detail| detail.inherits_from.clone())
+        .filter(|id| !id.trim().is_empty())
+    {
+        if visited.iter().any(|seen| seen == &next_id) {
+            return Err(AppError::Config(format!(
+                "Sürüm zinciri döngüsel (inheritsFrom): {next_id}"
+            )));
+        }
+
+        if chain.len() >= MAX_INHERITANCE_DEPTH {
+            return Err(AppError::Config(format!(
+                "Sürüm zinciri çok derin ({MAX_INHERITANCE_DEPTH} katman sınırı): {version_id}"
+            )));
+        }
+
+        visited.push(next_id.clone());
+        chain.push(find(&next_id)?);
+    }
+
+    // Temelden çocuğa doğru birleştir.
+    let mut iter = chain.into_iter().rev();
+    let mut merged = iter
+        .next()
+        .ok_or_else(|| AppError::Config("Sürüm zinciri boş olamaz.".to_string()))?;
+
+    for child in iter {
+        merged = apply_child_layer(&merged, &child);
+    }
+
+    merged.inherits_from = None;
+    merged.id = version_id.to_string();
+
+    Ok(merged)
+}
+
+/// `details` listesindeki zinciri çözüp başlatma planı üretir.
+///
+/// Yükleyici profilleri (`inheritsFrom` taşıyan Fabric/Quilt/Forge/NeoForge
+/// JSON'ları) için kullanılır: `details` içinde hem yükleyici profili hem de
+/// temel Mojang sürümü bulunmalıdır.
+pub fn build_launch_plan_with_inheritance(
+    details: &[VersionDetail],
+    version_id: &str,
+    ctx: &RuleContext,
+    paths: &LaunchPaths,
+    identity: &LaunchIdentity,
+) -> AppResult<LaunchPlan> {
+    let merged = resolve_version_chain(details, version_id)?;
+    build_launch_plan(&merged, ctx, paths, identity)
+}
+
 /// `LaunchPlan` → `LaunchRequest` dönüşümünde kullanılan parametreler.
 #[derive(Debug, Clone)]
 pub struct LaunchRequestParams {
@@ -712,6 +897,208 @@ impl LaunchPlan {
     /// Classpath'i tek metne çevirir (log ve doğrulama için).
     pub fn classpath_string(&self) -> String {
         self.classpath.join(classpath_separator())
+    }
+}
+
+#[cfg(test)]
+mod chain_tests {
+    use super::*;
+
+    /// Fabric benzeri yükleyici profili (maven `url` tabanlı kütüphaneler, `inheritsFrom`).
+    fn fabric_profile() -> VersionDetail {
+        serde_json::from_str(
+            r#"{
+                "id": "fabric-loader-0.16.9-1.21.4",
+                "inheritsFrom": "1.21.4",
+                "type": "release",
+                "mainClass": "net.fabricmc.loader.impl.launch.knot.KnotClient",
+                "arguments": {
+                    "game": [],
+                    "jvm": ["-DFabricMcEmu= net.minecraft.client.main.Main "]
+                },
+                "libraries": [
+                    { "name": "org.ow2.asm:asm:9.7.1", "url": "https://maven.fabricmc.net/", "sha1": "f0ed132a49244b042cd0e15702ab9f2ce3cc8436", "size": 126093 },
+                    { "name": "net.fabricmc:fabric-loader:0.16.9", "url": "https://maven.fabricmc.net/", "sha1": "", "size": 0 }
+                ]
+            }"#,
+        )
+        .expect("fabric profili ayrıştırılamadı")
+    }
+
+    /// Temel Mojang sürümü.
+    fn base_version() -> VersionDetail {
+        serde_json::from_str(
+            r#"{
+                "id": "1.21.4",
+                "type": "release",
+                "mainClass": "net.minecraft.client.main.Main",
+                "assets": "19",
+                "assetIndex": { "id": "19", "sha1": "abc", "size": 100, "url": "https://example.invalid/19.json" },
+                "javaVersion": { "component": "java-runtime-gamma", "majorVersion": 21 },
+                "libraries": [
+                    { "name": "com.google.guava:guava:33.3.1-jre", "downloads": { "artifact": { "path": "com/google/guava/guava/33.3.1-jre/guava-33.3.1-jre.jar", "sha1": "aaa", "size": 10, "url": "https://libraries.minecraft.net/com/google/guava/guava/33.3.1-jre/guava-33.3.1-jre.jar" } } },
+                    { "name": "org.ow2.asm:asm:9.6", "downloads": { "artifact": { "path": "org/ow2/asm/asm/9.6/asm-9.6.jar", "sha1": "bbb", "size": 20, "url": "https://libraries.minecraft.net/org/ow2/asm/asm/9.6/asm-9.6.jar" } } }
+                ],
+                "arguments": {
+                    "game": ["--username", "${auth_player_name}", "--version", "${version_name}"],
+                    "jvm": ["-Djava.library.path=${natives_directory}", "-cp", "${classpath}"]
+                }
+            }"#,
+        )
+        .expect("temel sürüm ayrıştırılamadı")
+    }
+
+    fn test_paths() -> LaunchPaths {
+        LaunchPaths::new("/mc/libraries", "/mc/natives", "/mc/assets", "/mc/game")
+            .with_client_jar("/mc/versions/1.21.4/1.21.4.jar")
+    }
+
+    #[test]
+    fn zincir_birlestirilir_mainclass_ve_argumanlar_cocuktan() {
+        let details = vec![fabric_profile(), base_version()];
+        let merged = resolve_version_chain(&details, "fabric-loader-0.16.9-1.21.4")
+            .expect("zincir çözülemedi");
+
+        // mainClass yükleyiciden gelir.
+        assert_eq!(
+            merged.main_class,
+            "net.fabricmc.loader.impl.launch.knot.KnotClient"
+        );
+        // assetIndex / javaVersion çocukta yok → temelden gelir.
+        assert_eq!(
+            merged.asset_index.as_ref().map(|i| i.id.as_str()),
+            Some("19")
+        );
+        assert_eq!(merged.required_java_major(), Some(21));
+
+        // Kütüphaneler: çocuk önce, temel sonra.
+        let names: Vec<&str> = merged.libraries.iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(
+            names,
+            vec![
+                "org.ow2.asm:asm:9.7.1",
+                "net.fabricmc:fabric-loader:0.16.9",
+                "com.google.guava:guava:33.3.1-jre",
+                "org.ow2.asm:asm:9.6",
+            ]
+        );
+
+        // Argümanlar: temel önce, çocuk sonra (jvm: 3 temel + 1 fabric).
+        let arguments = merged.arguments.expect("arguments yok");
+        assert_eq!(arguments.game.len(), 4);
+        assert_eq!(arguments.jvm.len(), 4);
+    }
+
+    #[test]
+    fn ayni_koordinatli_kutuphane_cocuk_surumuyle_tekrarlanmaz() {
+        // Temelde guava:33.3.1-jre, çocukta aynı koordinat (farklı url) → tek kayıt, çocuğunki.
+        let child = serde_json::from_str::<VersionDetail>(
+            r#"{ "id": "child", "inheritsFrom": "1.21.4", "mainClass": "x.Main",
+                 "libraries": [ { "name": "com.google.guava:guava:33.3.1-jre", "url": "https://maven.fabricmc.net/" } ] }"#,
+        )
+        .unwrap();
+
+        let merged = resolve_version_chain(&[child, base_version()], "child").unwrap();
+
+        let guava: Vec<&Library> = merged
+            .libraries
+            .iter()
+            .filter(|l| l.name.starts_with("com.google.guava:guava:"))
+            .collect();
+
+        assert_eq!(guava.len(), 1, "aynı koordinat tekrar etmemeli");
+        assert_eq!(guava[0].url.as_deref(), Some("https://maven.fabricmc.net/"));
+    }
+
+    #[test]
+    fn zincir_dongusu_turkce_hata_doner() {
+        let a: VersionDetail =
+            serde_json::from_str(r#"{ "id": "a", "inheritsFrom": "b" }"#).unwrap();
+        let b: VersionDetail =
+            serde_json::from_str(r#"{ "id": "b", "inheritsFrom": "a" }"#).unwrap();
+
+        let error = resolve_version_chain(&[a, b], "a").unwrap_err().to_string();
+        assert!(error.contains("döngüsel"), "hata: {error}");
+    }
+
+    #[test]
+    fn temel_surum_listede_yoksa_turkce_hata() {
+        let error = resolve_version_chain(&[fabric_profile()], "fabric-loader-0.16.9-1.21.4")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("Temel sürüm detayı bulunamadı: 1.21.4"),
+            "hata: {error}"
+        );
+    }
+
+    #[test]
+    fn fabric_profili_maven_url_tabanli_kutuphane_cozumlenir() {
+        let details = vec![fabric_profile(), base_version()];
+        let plan = build_launch_plan_with_inheritance(
+            &details,
+            "fabric-loader-0.16.9-1.21.4",
+            &RuleContext::new("windows", "x86_64"),
+            &test_paths(),
+            &LaunchIdentity::default(),
+        )
+        .expect("plan üretilemedi");
+
+        assert_eq!(
+            plan.main_class,
+            "net.fabricmc.loader.impl.launch.knot.KnotClient"
+        );
+
+        // Fabric kütüphanesi maven tabanı + koordinattan üretilmiş olmalı.
+        let loader = plan
+            .libraries
+            .iter()
+            .find(|l| l.name == "net.fabricmc:fabric-loader:0.16.9")
+            .expect("fabric-loader kütüphanesi yok");
+
+        assert_eq!(
+            loader.relative_path,
+            "net/fabricmc/fabric-loader/0.16.9/fabric-loader-0.16.9.jar"
+        );
+        assert_eq!(
+            loader.url,
+            "https://maven.fabricmc.net/net/fabricmc/fabric-loader/0.16.9/fabric-loader-0.16.9.jar"
+        );
+        assert!(loader.sha1.is_empty());
+
+        // asm kütüphanesinin sha1'i profilden gelir.
+        let asm = plan
+            .libraries
+            .iter()
+            .find(|l| l.name == "org.ow2.asm:asm:9.7.1")
+            .unwrap();
+        assert_eq!(asm.sha1, "f0ed132a49244b042cd0e15702ab9f2ce3cc8436");
+
+        // Classpath sonunda client jar (temel sürüm) bulunur.
+        assert!(plan
+            .classpath
+            .last()
+            .map(|path| path.ends_with("1.21.4.jar"))
+            .unwrap_or(false));
+    }
+
+    #[test]
+    fn legacy_minecraft_arguments_cocuk_tarafindan_ezilir() {
+        let base: VersionDetail = serde_json::from_str(
+            r#"{ "id": "1.12.2", "mainClass": "net.minecraft.client.main.Main", "minecraftArguments": "--username ${auth_player_name} --version ${version_name}" }"#,
+        )
+        .unwrap();
+        let child: VersionDetail = serde_json::from_str(
+            r#"{ "id": "1.12.2-forge-14.23.5.2860", "inheritsFrom": "1.12.2", "minecraftArguments": "--username ${auth_player_name} --version ${version_name} --tweakClass net.minecraftforge.fml.common.launcher.FMLTweaker" }"#,
+        )
+        .unwrap();
+
+        let merged = resolve_version_chain(&[child, base], "1.12.2-forge-14.23.5.2860").unwrap();
+
+        let template = merged.minecraft_arguments.expect("legacy şablon yok");
+        assert!(template.contains("--tweakClass"));
+        // mainClass çocukta boş → temelden gelir.
+        assert_eq!(merged.main_class, "net.minecraft.client.main.Main");
     }
 }
 

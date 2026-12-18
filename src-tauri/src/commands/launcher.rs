@@ -827,7 +827,10 @@ pub(crate) fn launch_identity_for(
 /// sistemdeki en yüksek sürüm. Uygun Java **hiç yoksa** kullanıcıyı hatayla
 /// bırakmak yerine Adoptium'dan otomatik JRE indirir (`java::install_runtime`)
 /// ve onun yolunu döndürür.
-async fn resolve_java(
+///
+/// `pub(crate)`: Forge/NeoForge resmî yükleyicileri `java -jar` ile
+/// çalıştırıldığı için `commands::loader` da kullanır.
+pub(crate) async fn resolve_java(
     app: &tauri::AppHandle,
     http: &reqwest::Client,
     instance_java_path: Option<&str>,
@@ -857,10 +860,102 @@ async fn resolve_java(
     Ok(installed.path)
 }
 
+/// Yükleyici profilini hazırlar.
+///
+/// `versions/<id>/<id>.json` yoksa (ör. `.mrpack` ile oluşturulmuş ama
+/// yükleyicisi henüz kurulmamış profil) `loader::install_loader_inner` ile
+/// **otomatik kurar**; bu sırada `loader://progress` event'leriyle Türkçe
+/// ilerleme yayınlanır.
+async fn ensure_loader_profile(
+    app: &tauri::AppHandle,
+    state: &tauri::State<'_, crate::AppState>,
+    instance: &crate::models::Instance,
+) -> AppResult<(String, crate::models::VersionDetail)> {
+    use crate::commands::installer::install_root;
+    use crate::commands::loader;
+
+    let loader_version = instance
+        .loader_version
+        .clone()
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| {
+            AppError::Config(format!(
+                "Bu profilde yükleyici sürümü tanımlı değil ({}). \
+                 Kütüphane → Sürüm ekle bölümünden yükleyiciyi kurun.",
+                instance.name
+            ))
+        })?;
+
+    let root = install_root(app)?;
+
+    // 1) Profil kimliği: kayıtlı → standart türetim → `versions/` taraması.
+    let mut profile_id = instance.loader_version_id.clone();
+
+    if let Some(id) = profile_id.clone() {
+        let path = loader::loader_profile_path(&root, &id);
+
+        if !tokio::fs::try_exists(&path).await.unwrap_or(false) {
+            profile_id = None;
+        }
+    }
+
+    if profile_id.is_none() {
+        let candidate =
+            loader::loader_profile_id(&instance.mc_version, instance.loader, &loader_version);
+        let candidate_path = loader::loader_profile_path(&root, &candidate);
+
+        if tokio::fs::try_exists(&candidate_path)
+            .await
+            .unwrap_or(false)
+        {
+            profile_id = Some(candidate);
+        } else if let Some(found) = loader::scan_loader_profile(
+            &root.join("versions"),
+            &instance.mc_version,
+            instance.loader,
+        )
+        .await
+        {
+            profile_id = Some(found);
+        }
+    }
+
+    // 2) Profil dosyası yoksa otomatik kurulum (loader://progress yayınlanır).
+    let profile_id = match profile_id {
+        Some(id) => id,
+        None => {
+            let result = loader::install_loader_inner(
+                app,
+                state,
+                &instance.mc_version,
+                instance.loader,
+                &loader_version,
+                Some(&instance.id),
+            )
+            .await?;
+
+            result.loader_version_id
+        }
+    };
+
+    // 3) Profil içeriğini oku.
+    let profile = loader::read_loader_profile(app, &profile_id)
+        .await?
+        .ok_or_else(|| {
+            AppError::NotFound(format!(
+                "Yükleyici profili okunamadı: {profile_id}. \
+                 Kütüphane → Sürüm ekle bölümünden yükleyiciyi yeniden kurun."
+            ))
+        })?;
+
+    Ok((profile_id, profile))
+}
+
 /// Profili kurulu sürümüyle birlikte başlatır.
 ///
-/// Akış: profil → sürüm detayı (önbellek) → `LaunchPlan` → Java seçimi →
-/// `LaunchRequest` → süreç. Başarılıysa `lastPlayedAt` güncellenir.
+/// Akış: profil → sürüm detayı (önbellek) → yükleyici profili (gerekirse
+/// otomatik kurulur) → `LaunchPlan` (`inheritsFrom` zinciri birleştirilir) →
+/// Java seçimi → `LaunchRequest` → süreç. Başarılıysa `lastPlayedAt` güncellenir.
 ///
 /// Frontend: `invoke("launcher_launch_instance", { instanceId })`
 #[tauri::command]
@@ -872,8 +967,10 @@ pub async fn launcher_launch_instance(
     use crate::commands::installer::{install_root, instance_dir};
     use crate::commands::instances::{load_instances, touch_last_played};
     use crate::launch_plan::{
-        build_launch_plan, LaunchIdentity, LaunchPaths, LaunchRequestParams, RuleContext,
+        build_launch_plan, build_launch_plan_with_inheritance, LaunchIdentity, LaunchPaths,
+        LaunchRequestParams, RuleContext,
     };
+    use crate::models::LoaderKind;
 
     let store = load_instances(&app).await?;
 
@@ -912,12 +1009,80 @@ pub async fn launcher_launch_instance(
     let paths = LaunchPaths::new(&libraries_dir, &natives_dir, &assets_dir, &game_dir)
         .with_client_jar(&client_jar);
 
-    let plan = build_launch_plan(
-        &detail,
-        &RuleContext::current(),
-        &paths,
-        &LaunchIdentity::default(),
-    )?;
+    let rule_ctx = RuleContext::current();
+
+    let plan = if instance.loader == LoaderKind::Vanilla {
+        build_launch_plan(&detail, &rule_ctx, &paths, &LaunchIdentity::default())?
+    } else {
+        // 1) Yükleyici profili hazır (yoksa `loader://progress` ile kurulur).
+        let (profile_id, profile) = ensure_loader_profile(&app, &state, &instance).await?;
+
+        // 2) `inheritsFrom` zinciri birleştirilerek plan üretilir.
+        let build_plan = |profile: &crate::models::VersionDetail| {
+            build_launch_plan_with_inheritance(
+                &[profile.clone(), detail.clone()],
+                &profile_id,
+                &rule_ctx,
+                &paths,
+                &LaunchIdentity::default(),
+            )
+        };
+
+        let mut plan = build_plan(&profile)?;
+
+        // 3) Yükleyici kütüphaneleri diskte mi?
+        let mut missing: Vec<String> = Vec::new();
+
+        for library in plan.libraries.iter() {
+            let file = libraries_dir.join(&library.relative_path);
+
+            if !tokio::fs::try_exists(&file).await.unwrap_or(false) {
+                missing.push(library.name.clone());
+            }
+        }
+
+        if !missing.is_empty() {
+            let loader_version = instance.loader_version.clone().unwrap_or_default();
+
+            if matches!(instance.loader, LoaderKind::Fabric | LoaderKind::Quilt) {
+                // Fabric/Quilt: profil zaten var → kütüphaneler yeniden indirilir.
+                crate::commands::loader::install_loader_inner(
+                    &app,
+                    &state,
+                    &instance.mc_version,
+                    instance.loader,
+                    &loader_version,
+                    Some(&instance.id),
+                )
+                .await?;
+
+                let repaired = crate::commands::loader::read_loader_profile(&app, &profile_id)
+                    .await?
+                    .ok_or_else(|| {
+                        AppError::NotFound(format!("Yükleyici profili okunamadı: {profile_id}."))
+                    })?;
+
+                plan = build_plan(&repaired)?;
+            } else {
+                let shown: Vec<String> = missing.iter().take(3).cloned().collect();
+
+                return Err(AppError::NotFound(format!(
+                    "Yükleyici kütüphaneleri eksik ({} dosya: {}{}). \
+                     Kütüphane → Sürüm ekle bölümünden {} yükleyicisini yeniden kurun.",
+                    missing.len(),
+                    shown.join(", "),
+                    if missing.len() > shown.len() {
+                        ", ..."
+                    } else {
+                        ""
+                    },
+                    crate::commands::loader::loader_label(instance.loader)
+                )));
+            }
+        }
+
+        plan
+    };
 
     let java_path = resolve_java(
         &app,

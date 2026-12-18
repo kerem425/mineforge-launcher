@@ -258,6 +258,22 @@ const tr: Dict = {
   "vp.selectVersionHint1": "Sol listeden sürüm seçtiğinizde",
   "vp.selectVersionHint2": "indirilip çözümlenecek.",
 
+  /* ------------------------- Mod yükleyicisi (loader) -------------------- */
+  "loader.title": "Mod yükleyicisi",
+  "loader.none": "Yok (Vanilla)",
+  "loader.versionLabel": "Yükleyici sürümü",
+  "loader.loading": "Yükleyici sürümleri yükleniyor...",
+  "loader.empty": "Bu sürüm için yükleyici sürümü bulunamadı",
+  "loader.recommended": "önerilen",
+  "loader.latest": "en son",
+  "loader.stable": "kararlı",
+  "loader.hint":
+    "Fabric/Quilt profili doğrudan yazılır ve kütüphaneleri indirilir. Forge/NeoForge resmî yükleyiciyi Java ile çalıştırır; bu biraz sürebilir.",
+  "loader.cardTitle": "Mod yükleyicisi",
+  "loader.cardHint":
+    "Eksik yükleyici dosyaları otomatik indiriliyor; işlem bitince oyun başlayacak.",
+  "loader.fileNote": "{completed}/{total} dosya · {downloaded} / {totalBytes}",
+
   /* ---------------------------- MrpackImportModal ------------------------- */
   "mrpack.title": "Mod paketi içe aktar",
   "mrpack.subtitle": "Modrinth .mrpack dosyasından yeni profil",
@@ -526,6 +542,22 @@ const en: Dict = {
   "vp.selectVersion": "Select a version",
   "vp.selectVersionHint1": "When you select a version on the left,",
   "vp.selectVersionHint2": "will be downloaded and resolved.",
+
+  /* ------------------------- Mod loader (loader) -------------------------- */
+  "loader.title": "Mod loader",
+  "loader.none": "None (Vanilla)",
+  "loader.versionLabel": "Loader version",
+  "loader.loading": "Loading loader versions...",
+  "loader.empty": "No loader versions found for this version",
+  "loader.recommended": "recommended",
+  "loader.latest": "latest",
+  "loader.stable": "stable",
+  "loader.hint":
+    "Fabric/Quilt writes the profile directly and downloads its libraries. Forge/NeoForge runs the official installer with Java; this may take a while.",
+  "loader.cardTitle": "Mod loader",
+  "loader.cardHint":
+    "Missing loader files are being downloaded automatically; the game will launch when it finishes.",
+  "loader.fileNote": "{completed}/{total} files · {downloaded} / {totalBytes}",
 
   /* ---------------------------- MrpackImportModal ------------------------ */
   "mrpack.title": "Import modpack",

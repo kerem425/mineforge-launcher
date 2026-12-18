@@ -9,6 +9,7 @@ pub mod installer;
 pub mod instances;
 pub mod java;
 pub mod launcher;
+pub mod loader;
 pub mod modrinth;
 pub mod updater;
 pub mod versions;

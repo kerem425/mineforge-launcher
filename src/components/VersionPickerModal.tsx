@@ -12,7 +12,16 @@ import {
 } from "lucide-react";
 import { useT } from "@/i18n";
 import { useLauncherStore } from "@/store/useLauncherStore";
-import type { Language, VersionType } from "@/types";
+import type { Language, LoaderKind, VersionType } from "@/types";
+
+/** Seçilebilir mod yükleyicileri (yükleme sırası). */
+const LOADERS: { id: LoaderKind; label: string }[] = [
+  { id: "vanilla", label: "Vanilla" },
+  { id: "fabric", label: "Fabric" },
+  { id: "quilt", label: "Quilt" },
+  { id: "forge", label: "Forge" },
+  { id: "neoforge", label: "NeoForge" },
+];
 
 const TYPE_FILTERS = [
   { id: "all", labelKey: "vp.filterAll" },
@@ -72,6 +81,8 @@ export default function VersionPickerModal({ open, onClose }: VersionPickerModal
   const [query, setQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<TypeFilterId>("release");
   const [profileName, setProfileName] = useState("");
+  const [selectedLoader, setSelectedLoader] = useState<LoaderKind>("vanilla");
+  const [loaderVersion, setLoaderVersion] = useState("");
 
   const versionManifest = useLauncherStore((state) => state.versionManifest);
   const isLoadingManifest = useLauncherStore((state) => state.isLoadingManifest);
@@ -89,6 +100,40 @@ export default function VersionPickerModal({ open, onClose }: VersionPickerModal
   const cancelInstall = useLauncherStore((state) => state.cancelInstall);
   const clearInstallProgress = useLauncherStore((state) => state.clearInstallProgress);
 
+  const loaderVersions = useLauncherStore((state) => state.loaderVersions);
+  const isLoadingLoaderVersions = useLauncherStore((state) => state.isLoadingLoaderVersions);
+  const loaderVersionsError = useLauncherStore((state) => state.loaderVersionsError);
+  const loadLoaderVersions = useLauncherStore((state) => state.loadLoaderVersions);
+  const clearLoaderVersions = useLauncherStore((state) => state.clearLoaderVersions);
+  const loaderProgress = useLauncherStore((state) => state.loaderProgress);
+  const clearLoaderProgress = useLauncherStore((state) => state.clearLoaderProgress);
+
+  // Sürüm seçildiğinde yükleyici sürüm listesi yeniden yüklenir.
+  useEffect(() => {
+    if (!versionDetail) return;
+    if (selectedLoader === "vanilla") {
+      clearLoaderVersions();
+      setLoaderVersion("");
+      return;
+    }
+
+    setLoaderVersion("");
+    void loadLoaderVersions(versionDetail.id, selectedLoader);
+  }, [versionDetail?.id, selectedLoader, loadLoaderVersions, clearLoaderVersions]);
+
+  // Yükleyici listesi gelince önerilen/ilk sürümü seç.
+  useEffect(() => {
+    if (loaderVersions.length === 0) return;
+    if (loaderVersion && loaderVersions.some((item) => item.version === loaderVersion)) return;
+
+    const preferred =
+      loaderVersions.find((item) => item.recommended === true) ??
+      loaderVersions.find((item) => item.stable === true) ??
+      loaderVersions[0];
+
+    setLoaderVersion(preferred.version);
+  }, [loaderVersions, loaderVersion]);
+
   // Modal ilk açıldığında manifest yoksa getir (TTL içindeyse önbellekten döner).
   useEffect(() => {
     if (open && !versionManifest && !isLoadingManifest) {
@@ -96,10 +141,18 @@ export default function VersionPickerModal({ open, onClose }: VersionPickerModal
     }
   }, [open, versionManifest, isLoadingManifest, loadVersionManifest]);
 
-  const handleClose = () => {
+  const resetModalState = () => {
     clearVersionDetail();
     clearInstallProgress();
+    clearLoaderVersions();
+    clearLoaderProgress();
     setProfileName("");
+    setSelectedLoader("vanilla");
+    setLoaderVersion("");
+  };
+
+  const handleClose = () => {
+    resetModalState();
     onClose();
   };
 
@@ -111,16 +164,15 @@ export default function VersionPickerModal({ open, onClose }: VersionPickerModal
       if (event.key === "Escape") {
         // Kurulum sürerken kazara kapanmayı engelle.
         if (isInstalling) return;
-        clearVersionDetail();
-        clearInstallProgress();
-        setProfileName("");
+        resetModalState();
         onClose();
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [open, onClose, clearVersionDetail, clearInstallProgress, isInstalling]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, onClose, isInstalling]);
 
   const filteredVersions = useMemo(() => {
     if (!versionManifest) return [];
@@ -379,6 +431,77 @@ export default function VersionPickerModal({ open, onClose }: VersionPickerModal
                     className="w-full rounded-lg border border-white/10 bg-slate-950/60 px-3 py-2 text-xs text-slate-100 outline-none transition-colors placeholder:text-slate-600 focus:border-forge-500/60 focus:ring-2 focus:ring-forge-500/20 disabled:opacity-50"
                   />
 
+                  {/* Mod yükleyicisi seçimi */}
+                  <div className="space-y-1.5">
+                    <span className="block text-[11px] font-medium text-slate-400">
+                      {t("loader.title")}
+                    </span>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {LOADERS.map((option) => (
+                        <button
+                          key={option.id}
+                          type="button"
+                          onClick={() => setSelectedLoader(option.id)}
+                          disabled={isInstalling}
+                          className={[
+                            "rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors disabled:opacity-50",
+                            selectedLoader === option.id
+                              ? "border-forge-500/50 bg-forge-500/10 text-forge-200"
+                              : "border-white/10 text-slate-400 hover:text-slate-200",
+                          ].join(" ")}
+                        >
+                          {option.id === "vanilla" ? t("loader.none") : option.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {selectedLoader !== "vanilla" ? (
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="loader-version"
+                          className="block text-[11px] text-slate-400"
+                        >
+                          {t("loader.versionLabel")}
+                        </label>
+
+                        {isLoadingLoaderVersions ? (
+                          <p className="flex items-center gap-1.5 text-[11px] text-slate-500">
+                            <LoaderCircle className="size-3 animate-spin" />
+                            {t("loader.loading")}
+                          </p>
+                        ) : loaderVersionsError ? (
+                          <p className="text-[11px] leading-relaxed text-amber-300/90">
+                            {loaderVersionsError}
+                          </p>
+                        ) : loaderVersions.length === 0 ? (
+                          <p className="text-[11px] text-slate-500">{t("loader.empty")}</p>
+                        ) : (
+                          <select
+                            id="loader-version"
+                            value={loaderVersion}
+                            onChange={(event) => setLoaderVersion(event.target.value)}
+                            disabled={isInstalling}
+                            className="w-full rounded-lg border border-white/10 bg-slate-950/60 px-3 py-2 text-xs text-slate-100 outline-none transition-colors focus:border-forge-500/60 focus:ring-2 focus:ring-forge-500/20 disabled:opacity-50"
+                          >
+                            {loaderVersions.map((item) => (
+                              <option key={item.version} value={item.version}>
+                                {item.version}
+                                {item.recommended === true ? ` · ${t("loader.recommended")}` : ""}
+                                {item.recommended === false ? ` · ${t("loader.latest")}` : ""}
+                                {item.stable === true ? ` · ${t("loader.stable")}` : ""}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+
+                        <p className="text-[10px] leading-relaxed text-slate-600">
+                          {t("loader.hint")}
+                        </p>
+                      </div>
+                    ) : null}
+                  </div>
+
                   {installProgress ? (
                     <div className="space-y-1.5 rounded-lg border border-white/5 bg-slate-950/40 p-3">
                       <div className="flex items-center justify-between text-[11px]">
@@ -414,13 +537,61 @@ export default function VersionPickerModal({ open, onClose }: VersionPickerModal
                     </div>
                   ) : null}
 
+                  {/* Yükleyici kurulum ilerlemesi */}
+                  {loaderProgress ? (
+                    <div className="space-y-1.5 rounded-lg border border-white/5 bg-slate-950/40 p-3">
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="flex min-w-0 items-center gap-1.5 text-slate-300">
+                          {loaderProgress.finished ? (
+                            <CheckCircle2 className="size-3.5 shrink-0 text-forge-400" />
+                          ) : (
+                            <LoaderCircle className="size-3.5 shrink-0 animate-spin text-forge-400" />
+                          )}
+                          <span className="truncate">{loaderProgress.message}</span>
+                        </span>
+                        <span className="shrink-0 font-mono text-slate-400">
+                          {loaderProgress.percent.toFixed(0)}%
+                        </span>
+                      </div>
+
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                        <div
+                          className="h-full rounded-full bg-sky-500 transition-[width] duration-200"
+                          style={{ width: `${loaderProgress.percent}%` }}
+                        />
+                      </div>
+
+                      {loaderProgress.totalFiles > 0 ? (
+                        <p className="truncate font-mono text-[10px] text-slate-600">
+                          {t("loader.fileNote", {
+                            completed: loaderProgress.completedFiles,
+                            total: loaderProgress.totalFiles,
+                            downloaded: formatBytes(loaderProgress.downloadedBytes),
+                            totalBytes: formatBytes(loaderProgress.totalBytes),
+                          })}
+                          {loaderProgress.fileName ? ` · ${loaderProgress.fileName}` : ""}
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
+
                   <div className="flex gap-2">
                     <button
                       type="button"
                       onClick={() =>
-                        void installVersion(versionDetail.id, profileName || versionDetail.id)
+                        void installVersion(
+                          versionDetail.id,
+                          profileName || versionDetail.id,
+                          selectedLoader !== "vanilla" && loaderVersion
+                            ? { loader: selectedLoader, loaderVersion }
+                            : undefined,
+                        )
                       }
-                      disabled={isInstalling}
+                      disabled={
+                        isInstalling ||
+                        (selectedLoader !== "vanilla" &&
+                          (!loaderVersion || isLoadingLoaderVersions))
+                      }
                       className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-forge-500 px-4 py-2.5 text-xs font-semibold text-slate-950 transition-colors hover:bg-forge-400 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
                     >
                       {isInstalling ? (

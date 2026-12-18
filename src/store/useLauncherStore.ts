@@ -12,6 +12,11 @@ import type {
   JavaInstallResult,
   Language,
   LauncherPage,
+  LoaderInstallProgress,
+  LoaderInstallResult,
+  LoaderKind,
+  LoaderSelection,
+  LoaderVersionSummary,
   LaunchExit,
   LaunchOutputLine,
   LaunchResult,
@@ -161,9 +166,26 @@ interface LauncherState {
   installProgress: InstallProgress | null;
   isInstalling: boolean;
   installTaskId: string | null;
-  installVersion: (versionId: string, profileName?: string) => Promise<void>;
+  installVersion: (
+    versionId: string,
+    profileName?: string,
+    loader?: LoaderSelection,
+  ) => Promise<void>;
   cancelInstall: () => Promise<void>;
   clearInstallProgress: () => void;
+
+  /* Yükleyici (Fabric / Quilt / Forge / NeoForge) */
+  loaderProgress: LoaderInstallProgress | null;
+  isInstallingLoader: boolean;
+  loaderVersions: LoaderVersionSummary[];
+  isLoadingLoaderVersions: boolean;
+  loaderVersionsError: string | null;
+  loadLoaderVersions: (
+    mcVersion: string,
+    loader: Exclude<LoaderKind, "vanilla">,
+  ) => Promise<void>;
+  clearLoaderVersions: () => void;
+  clearLoaderProgress: () => void;
 
   /* Oyun başlatma */
   launchingInstanceId: string | null;
@@ -235,6 +257,9 @@ let mrpackProgressUnlisten: UnlistenFn | null = null;
 
 /** `updater://progress` (otomatik güncelleme) dinleyicisi. */
 let updaterProgressUnlisten: UnlistenFn | null = null;
+
+/** `loader://progress` (mod yükleyicisi kurulumu) dinleyicisi. */
+let loaderProgressUnlisten: UnlistenFn | null = null;
 
 /** Konsolda tutulacak en fazla satır sayısı (bellek dostu). */
 const MAX_CONSOLE_LINES = 300;
@@ -890,13 +915,18 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
   isInstalling: false,
   installTaskId: null,
 
-  installVersion: async (versionId, profileName) => {
+  installVersion: async (versionId, profileName, loader) => {
     if (!isTauriRuntime()) {
       set({ error: DEFAULT_ERROR });
       return;
     }
 
-    set({ isInstalling: true, error: null, installProgress: null });
+    set({
+      isInstalling: true,
+      error: null,
+      installProgress: null,
+      loaderProgress: null,
+    });
 
     try {
       // 1) Profil oluştur (ad verilmezse sürüm kimliği kullanılır).
@@ -918,6 +948,36 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
         instanceId: instance.id,
       });
 
+      // 4) Seçilen mod yükleyicisi (varsa) — `isInstalling` bu süre boyunca açık kalır.
+      if (loader) {
+        set({ isInstallingLoader: true });
+
+        try {
+          const loaderResult = await invoke<LoaderInstallResult>(
+            "installer_install_loader",
+            {
+              versionId,
+              loader: loader.loader,
+              loaderVersion: loader.loaderVersion,
+              instanceId: instance.id,
+            },
+          );
+
+          set((state) => ({
+            loaderProgress: state.loaderProgress
+              ? {
+                  ...state.loaderProgress,
+                  finished: true,
+                  percent: 100,
+                  message: `${loaderResult.loaderVersionId} kuruldu`,
+                }
+              : state.loaderProgress,
+          }));
+        } finally {
+          set({ isInstallingLoader: false });
+        }
+      }
+
       set({ isInstalling: false, installTaskId: null });
 
       // Son durumu koru (kullanıcı özeti görsün).
@@ -937,10 +997,55 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       set({
         error: toErrorMessage(err),
         isInstalling: false,
+        isInstallingLoader: false,
         installTaskId: null,
       });
     }
   },
+
+  /* --------------------------- Yükleyici (loader) ------------------------ */
+  loaderProgress: null,
+  isInstallingLoader: false,
+  loaderVersions: [],
+  isLoadingLoaderVersions: false,
+  loaderVersionsError: null,
+
+  loadLoaderVersions: async (mcVersion, loader) => {
+    if (!isTauriRuntime()) {
+      set({ error: DEFAULT_ERROR });
+      return;
+    }
+
+    set({
+      isLoadingLoaderVersions: true,
+      loaderVersions: [],
+      loaderVersionsError: null,
+    });
+
+    try {
+      const loaderVersions = await invoke<LoaderVersionSummary[]>(
+        "installer_list_loader_versions",
+        { mcVersion, loader },
+      );
+
+      set({ loaderVersions, isLoadingLoaderVersions: false });
+    } catch (err) {
+      set({
+        loaderVersions: [],
+        isLoadingLoaderVersions: false,
+        loaderVersionsError: toErrorMessage(err),
+      });
+    }
+  },
+
+  clearLoaderVersions: () =>
+    set({
+      loaderVersions: [],
+      isLoadingLoaderVersions: false,
+      loaderVersionsError: null,
+    }),
+
+  clearLoaderProgress: () => set({ loaderProgress: null }),
 
   cancelInstall: async () => {
     const taskId = get().installTaskId;
@@ -974,6 +1079,8 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       // Yeni oturum: konsol ve önceki çıkış bilgisi temizlenir.
       consoleLines: [],
       lastLaunchExit: null,
+      // Yükleyici otomatik onarımı gerekirse ilerlemesi burada görünür.
+      loaderProgress: null,
     });
 
     try {
@@ -1110,6 +1217,14 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
     updaterProgressUnlisten = await listen<UpdaterProgress>("updater://progress", (event) => {
       useLauncherStore.setState({ updaterProgress: event.payload });
     });
+
+    // Mod yükleyicisi (Fabric/Quilt/Forge/NeoForge) kurulum ilerlemesi.
+    loaderProgressUnlisten = await listen<LoaderInstallProgress>(
+      "loader://progress",
+      (event) => {
+        useLauncherStore.setState({ loaderProgress: event.payload });
+      },
+    );
   },
 
   detachListeners: () => {
@@ -1133,6 +1248,9 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
 
     updaterProgressUnlisten?.();
     updaterProgressUnlisten = null;
+
+    loaderProgressUnlisten?.();
+    loaderProgressUnlisten = null;
   },
 
   /* ----------------------------- Genel durum ----------------------------- */

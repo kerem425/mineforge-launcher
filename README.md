@@ -117,13 +117,16 @@ minecraft launcher/
         │   ├── java.rs          # Java tespiti + Adoptium JRE kurulumu
         │   │                    #   (runtimes/, java://progress, SHA-256)
         │   ├── launcher.rs      # JVM komut satırı + çıktı akışı + çökme analizi
+        │   ├── loader.rs        # Mod yükleyicileri: Fabric/Quilt (meta API),
+        │   │                    #   Forge/NeoForge (installer jar), loader://progress
         │   ├── modrinth.rs      # Modrinth arama, detay, sürümler, bağımlılık
         │   │                    #   çözümleme ve mods/ kurulumu
         │   ├── updater.rs       # Tauri updater köprüsü (yer tutucu kontrolü,
         │   │                    #   updater://progress, Türkçe durum mesajları)
         │   └── versions.rs      # Manifest + version.json indirme/önbellek
-        ├── launch_plan.rs       # Kural motoru (evaluate_rules) + classpath/
-        │                        #   JVM/oyun argüman üretimi → LaunchRequest
+        ├── launch_plan.rs       # Kural motoru (evaluate_rules), inheritsFrom
+        │                        #   zinciri birleştirme + classpath/JVM/oyun
+        │                        #   argüman üretimi → LaunchRequest
         └── models/
             ├── account.rs       # Account, AccountType, offline UUID
             ├── download.rs      # DownloadProgress/Result, Sha1Check
@@ -133,6 +136,8 @@ minecraft launcher/
             │                    #   JavaInstallProgress/Result/Stage
             ├── launch.rs        # LaunchRequest/Result, LaunchOutputLine,
             │                    #   LaunchExit, CrashAnalysis (Türkçe teşhis)
+            ├── loader.rs        # LoaderStage, LoaderInstallProgress/Result,
+            │                    #   LoaderVersionSummary
             ├── modrinth.rs      # Project(Detail), Version, File/Hashes,
             │                    #   Dependency, ModInstallProgress/Result
             ├── mods.rs          # InstalledMod + dosya adı yardımcıları
@@ -182,6 +187,8 @@ Rust parametreleri `snake_case`, JS tarafı `camelCase` gönderir (Tauri otomati
 | `mods_delete_mod` | `instanceId`, `fileName` | `()` |
 | `installer_inspect_mrpack` | `mrpackPath` | `MrpackInfo` |
 | `installer_import_mrpack` | `mrpackPath`, `instanceName?` | `MrpackImportResult` |
+| `installer_list_loader_versions` | `mcVersion`, `loader` | `LoaderVersionSummary[]` |
+| `installer_install_loader` | `versionId`, `loader`, `loaderVersion`, `instanceId?` | `LoaderInstallResult` |
 | `launcher_launch_instance` | `instanceId` | `LaunchResult` |
 | `updater_check` | — | `UpdaterStatus` |
 | `updater_install` | — | `UpdaterStatus` |
@@ -197,6 +204,7 @@ Rust parametreleri `snake_case`, JS tarafı `camelCase` gönderir (Tauri otomati
 | `launch://exit` | `LaunchExit` | `useLauncherStore` (çıkış kodu + Türkçe çökme analizi) |
 | `mods://progress` | `ModInstallProgress` | `useLauncherStore` (mod + bağımlılık kurulumu) |
 | `mrpack://progress` | `MrpackProgress` | `useLauncherStore` (`.mrpack` içe aktarma) |
+| `loader://progress` | `LoaderInstallProgress` | `useLauncherStore` (yükleyici kurulumu/onarımı) |
 | `updater://progress` | `UpdaterProgress` | `useLauncherStore` (güncelleme indirme/kurulum) |
 
 ### Hata sözleşmesi
@@ -289,6 +297,36 @@ Akış: Node 20 + Rust stable kurulum → `npm ci` → `cargo test --lib` → `c
 
 ---
 
+### Mod yükleyicileri (Fabric / Quilt / Forge / NeoForge)
+
+`commands/loader.rs` — `installer_list_loader_versions` + `installer_install_loader`.
+
+| Yükleyici | Kaynak | Yöntem |
+| --- | --- | --- |
+| **Fabric** | `meta.fabricmc.net/v2/versions/loader/{mc}/...` | `profile/json` indirilir → `versions/fabric-loader-<v>-<mc>/` yazılır → maven kütüphaneleri SHA1 doğrulamalı indirilir (Java gerekmez) |
+| **Quilt** | `meta.quiltmc.org/v3/...` | Fabric ile aynı akış (`quilt-loader-<v>-<mc>`) |
+| **Forge** | `maven.minecraftforge.net` | `forge-<mc>-<v>-installer.jar` (+ `.sha1`) indirilir → `java -jar installer.jar --installClient <kök>` çalıştırılır |
+| **NeoForge** | `maven.neoforged.net` | `neoforge-<v>-installer.jar` (+ `.sha1`) aynı şekilde çalıştırılır |
+
+- Sürüm listeleri: Fabric/Quilt meta API (JSON), Forge `maven-metadata.xml` + `promotions_slim.json`
+  (önerilen/en son işaretlenir), NeoForge `maven-metadata.xml` (MC 1.21.4 → `21.4.*` eşlemesi).
+- Temel sürüm kurulu değilse **önce o kurulur** (`install://progress`), ardından yükleyici kurulur.
+- İlerleme `loader://progress` event'iyle yayınlanır; UI'da sürüm ekleme modalı ve Kütüphane'deki
+  `LoaderProgressCard` gösterir.
+- **Başlatma entegrasyonu (`launcher_launch_instance`):** profil bir yükleyici kullanıyorsa
+  `versions/<id>/<id>.json` aranır; yoksa (ör. `.mrpack` ile oluşturulmuş profil) **otomatik kurulur**.
+  Fabric/Quilt kütüphaneleri eksikse sessizce onarılır; Forge/NeoForge'da eksik dosya varsa
+  Türkçe uyarı yükleyiciyi yeniden kurmaya yönlendirir.
+- **`inheritsFrom` zinciri:** `launch_plan.rs::resolve_version_chain` yükleyici profilini temel
+  sürümle birleştirir — `mainClass`/`assetIndex`/`javaVersion` çocukta önceliklidir, kütüphanelerde
+  çocuk önce + tekrarlanan koordinat çocukla, argümanlarda temel → çocuk sırası korunur;
+  döngü/derinlik koruması vardır.
+- Fabric/Quilt profillerindeki **maven `url` tabanlı** kütüphaneler (`downloads.artifact` yok)
+  `Library { url, sha1, size }` alanlarıyla desteklenir; `resolve_libraries` bunları
+  `url + maven yolu` ile çözer.
+
+---
+
 ## 🗺 Faz Planı
 
 ### ✅ Faz 0 — Temel İskelet *(tamamlandı)*
@@ -342,6 +380,15 @@ Akış: Node 20 + Rust stable kurulum → `npm ci` → `cargo test --lib` → `c
 - [x] Otomatik token yenileme: `expiresAt` yaklaşınca `auth_get_saved_account` / `launcher_launch_instance`
 - [x] Başlatmada `--userType msa` + geçerli erişim token'ı doğrulaması (token yoksa Türkçe hata)
 - [ ] `client_id` yapılandırması: `MINEFORGE_MS_CLIENT_ID` ortam değişkeni veya `DEFAULT_MS_CLIENT_ID`
+
+### 🚧 Mod Yükleyicileri (Fabric / Quilt / Forge / NeoForge) *(tamamlandı)*
+- [x] `installer_list_loader_versions`: Fabric/Quilt meta API, Forge promosyon + maven, NeoForge maven eşlemesi
+- [x] `installer_install_loader`: Fabric/Quilt profil JSON + SHA1'li kütüphane kuyruğu; Forge/NeoForge resmî installer (`java -jar --installClient`)
+- [x] Temel sürüm kurulu değilse önce vanilla kurulur; `loader://progress` ile Türkçe ilerleme
+- [x] `launch_plan.rs`: `inheritsFrom` zinciri birleştirme (kütüphane/argüman/mainClass/assetIndex, döngü koruması)
+- [x] Maven `url` tabanlı kütüphaneler (Fabric/Quilt `downloads.artifact` olmadan)
+- [x] `launcher_launch_instance`: eksik yükleyici profilini otomatik kurma; eksik kütüphanelerde Fabric/Quilt onarımı, Forge/NeoForge'da Türkçe uyarı
+- [x] Frontend: sürüm ekleme modalında yükleyici + sürüm seçimi, `LoaderProgressCard`, i18n TR/EN
 
 ### 🚧 Faz 5 — Cila & Yayın
 - [x] Otomatik güncelleme (Tauri updater — `updater_check` / `updater_install`, yer tutucu yapılandırma)

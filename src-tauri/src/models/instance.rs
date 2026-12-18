@@ -51,6 +51,10 @@ pub struct Instance {
     pub mc_version: String,
     pub loader: LoaderKind,
     pub loader_version: Option<String>,
+    /// Yükleyici profili kimliği: `versions/<id>/<id>.json`
+    /// (örn. `fabric-loader-0.16.9-1.21.4`). `None` ise kurulumda türetilir.
+    #[serde(default)]
+    pub loader_version_id: Option<String>,
     pub java_path: Option<String>,
     pub memory_mb: u32,
     /// Başlangıç belleği (`-Xms`). `None` ise `memory_mb / 2` kullanılır.
@@ -69,6 +73,7 @@ impl Instance {
             mc_version: mc_version.into(),
             loader: LoaderKind::Vanilla,
             loader_version: None,
+            loader_version_id: None,
             java_path: None,
             memory_mb: 4096,
             min_memory_mb: None,

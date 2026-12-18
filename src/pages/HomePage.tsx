@@ -12,6 +12,7 @@ import type { LucideIcon } from "lucide-react";
 import GameConsole from "@/components/GameConsole";
 import InstanceCard from "@/components/InstanceCard";
 import InstanceSettingsModal from "@/components/InstanceSettingsModal";
+import LoaderProgressCard from "@/components/LoaderProgressCard";
 import MicrosoftLoginCard from "@/components/MicrosoftLoginCard";
 import MrpackImportModal from "@/components/MrpackImportModal";
 import OfflineLoginCard from "@/components/OfflineLoginCard";
@@ -162,6 +163,8 @@ export default function HomePage() {
               ))}
             </div>
           )}
+
+          <LoaderProgressCard />
 
           {showConsole ? <GameConsole /> : null}
         </section>

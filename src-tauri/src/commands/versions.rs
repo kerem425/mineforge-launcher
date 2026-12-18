@@ -263,15 +263,30 @@ pub async fn versions_fetch_detail(
     version_id: String,
     force_refresh: Option<bool>,
 ) -> AppResult<VersionDetail> {
-    let force_refresh = force_refresh.unwrap_or(false);
+    fetch_detail_inner(
+        &app,
+        &state.http,
+        &version_id,
+        force_refresh.unwrap_or(false),
+    )
+    .await
+}
 
-    if !is_safe_version_id(&version_id) {
+/// Sürüm detayını indirir/önbellekten okur (komut dışından da kullanılır:
+/// yükleyici kurulumu temel sürümün detayına ihtiyaç duyar).
+pub async fn fetch_detail_inner(
+    app: &AppHandle,
+    http: &reqwest::Client,
+    version_id: &str,
+    force_refresh: bool,
+) -> AppResult<VersionDetail> {
+    if !is_safe_version_id(version_id) {
         return Err(AppError::Manifest(format!(
             "Geçersiz sürüm kimliği: {version_id}"
         )));
     }
 
-    let detail_path = detail_cache_path(&app, &version_id)?;
+    let detail_path = detail_cache_path(app, version_id)?;
 
     if force_refresh {
         // Doğrulamalı indirme, hash tutuyorsa ağa çıkmaz; zorlamak için silinir.
@@ -287,7 +302,7 @@ pub async fn versions_fetch_detail(
     }
 
     // Manifestten sürümün indirme bilgisini bul.
-    let snapshot = load_manifest(&app, &state.http, false).await?;
+    let snapshot = load_manifest(app, http, false).await?;
     let summary = snapshot
         .manifest
         .versions
@@ -297,8 +312,8 @@ pub async fn versions_fetch_detail(
 
     let task_id = format!("version-json-{version_id}");
     let downloaded = downloader::download_file_verified(
-        &app,
-        &state.http,
+        app,
+        http,
         &summary.url,
         &detail_path,
         summary.sha1.as_deref(),

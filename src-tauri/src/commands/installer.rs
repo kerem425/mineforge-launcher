@@ -525,31 +525,44 @@ pub async fn installer_install_version(
     version_id: String,
     instance_id: Option<String>,
 ) -> AppResult<InstallResult> {
-    if !is_safe_id(&version_id) {
+    install_version_inner(&app, &state, &version_id, instance_id.as_deref()).await
+}
+
+/// Sürüm kurulumunun gövdesi (komut dışından da kullanılır).
+///
+/// Yükleyici kurulumu (`commands::loader`) temel sürüm kurulu değilse bunu
+/// çağırarak önce vanilla sürümü indirir.
+pub async fn install_version_inner(
+    app: &AppHandle,
+    state: &AppState,
+    version_id: &str,
+    instance_id: Option<&str>,
+) -> AppResult<InstallResult> {
+    if !is_safe_id(version_id) {
         return Err(AppError::Config(format!(
             "Geçersiz sürüm kimliği: {version_id}"
         )));
     }
 
-    let task_id = match instance_id.as_deref() {
+    let task_id = match instance_id {
         Some(instance) => format!("install-{instance}-{version_id}"),
         None => format!("install-{version_id}"),
     };
 
-    let root = install_root(&app)?;
+    let root = install_root(app)?;
     let libraries_dir = root.join("libraries");
     let assets_dir = root.join("assets");
-    let version_dir = root.join("versions").join(&version_id);
+    let version_dir = root.join("versions").join(version_id);
     let client_jar = version_dir.join(format!("{version_id}.jar"));
 
-    let natives_dir = match instance_id.as_deref() {
-        Some(instance) => instance_dir(&app, instance)?.join("natives"),
+    let natives_dir = match instance_id {
+        Some(instance) => instance_dir(app, instance)?.join("natives"),
         None => version_dir.join("natives"),
     };
 
-    let game_dir = match instance_id.as_deref() {
+    let game_dir = match instance_id {
         Some(instance) => {
-            let dir = instance_dir(&app, instance)?;
+            let dir = instance_dir(app, instance)?;
             prepare_instance_dirs(&dir).await?;
             dir
         }
@@ -560,14 +573,9 @@ pub async fn installer_install_version(
         tokio::fs::create_dir_all(dir).await?;
     }
 
-    emit_preparing(
-        &app,
-        &task_id,
-        &version_id,
-        "Sürüm bilgileri hazırlanıyor...",
-    );
+    emit_preparing(app, &task_id, version_id, "Sürüm bilgileri hazırlanıyor...");
 
-    let detail: VersionDetail = crate::commands::versions::read_cached_detail(&app, &version_id)
+    let detail: VersionDetail = crate::commands::versions::read_cached_detail(app, version_id)
         .await?
         .ok_or_else(|| {
             AppError::NotFound(format!(
@@ -585,16 +593,16 @@ pub async fn installer_install_version(
         &Default::default(),
     )?;
 
-    let cancel = register_cancel(&state, &task_id);
+    let cancel = register_cancel(state, &task_id);
     let http = state.http.clone();
 
     let outcome = install_inner(
-        &app,
+        app,
         &http,
         &detail,
         &plan,
         &task_id,
-        &version_id,
+        version_id,
         &libraries_dir,
         &assets_dir,
         &client_jar,
@@ -603,11 +611,11 @@ pub async fn installer_install_version(
     )
     .await;
 
-    clear_cancel(&state, &task_id);
+    clear_cancel(state, &task_id);
 
     match outcome {
         Ok(mut result) => {
-            result.instance_id = instance_id;
+            result.instance_id = instance_id.map(str::to_string);
             Ok(result)
         }
         Err(err) => Err(err),

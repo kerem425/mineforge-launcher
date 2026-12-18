@@ -103,6 +103,17 @@ pub struct Library {
     pub rules: Vec<Rule>,
     #[serde(default)]
     pub extract: Option<ExtractRules>,
+    /// **Fabric / Quilt profilleri:** maven deposu tabanı
+    /// (örn. `https://maven.fabricmc.net/`). Mojang `downloads.artifact`
+    /// vermez; jar bu taban + maven yolu ile indirilir.
+    #[serde(default)]
+    pub url: Option<String>,
+    /// Bazı yükleyici profillerinde doğrudan verilen SHA1 (Mojang'da boştur).
+    #[serde(default)]
+    pub sha1: Option<String>,
+    /// Bazı yükleyici profillerinde doğrudan verilen dosya boyutu.
+    #[serde(default)]
+    pub size: Option<u64>,
 }
 
 /* ------------------------------- Argümanlar ------------------------------ */
