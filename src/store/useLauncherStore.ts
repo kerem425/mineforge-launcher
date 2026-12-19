@@ -1262,5 +1262,8 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
     await get().attachListeners();
     await get().restoreAccount();
     await get().refreshInstances();
+    // HomePage "Java" kartı ilk açılışta doğru sayı göstersin (Ayarlar'ı
+    // ziyaret etmeyi beklemeden).
+    await get().loadJavaInstallations();
   },
 }));

@@ -79,6 +79,42 @@ const tr: Dict = {
   "home.roadmap.4": "Faz 4 — Microsoft OAuth + cilt (skin) yönetimi",
   "home.roadmap.5": "Faz 5 — Otomatik güncelleme + paketleme",
 
+  /* ------------------------------ InstanceCard --------------------------- */
+  "card.neverPlayed": "Hiç oynanmadı",
+  "card.unknown": "Bilinmiyor",
+  "card.play": "Oyna",
+  "card.launching": "Başlatılıyor...",
+  "card.running": "Çalışıyor",
+  "card.playTitle": "{name} profilini başlat",
+  "card.openFolderTitle": "Profil klasörünü aç",
+  "card.settingsTitle": "Profil ayarları (RAM, Java yolu)",
+  "card.deleteTitle": "Profili ve dosyalarını sil",
+
+  /* --------------------------- Microsoft giriş kartı --------------------- */
+  "ms.title": "Microsoft ile Giriş Yap",
+  "ms.subtitle": "Java Edition hesabı · resmi Xbox Live doğrulaması",
+  "ms.openHint": "Tarayıcıda aşağıdaki adresi açın ve bu kodu girin:",
+  "ms.copyCode": "Kodu kopyala",
+  "ms.checking": "Onay kontrol ediliyor...",
+  "ms.waiting": "Kod onaylanması bekleniyor...",
+  "ms.cancel": "İptal",
+  "ms.expires":
+    "Kodun geçerlilik süresi: {minutes} dakika. Token'lar işletim sistemi güvenlik kasasında (keyring) saklanır.",
+  "ms.gettingCode": "Kod alınıyor...",
+  "ms.submit": "Microsoft ile Giriş Yap",
+  "ms.hintBefore": "Küçük bir kod gösterilir; kodu",
+  "ms.hintAfter":
+    "sayfasına girerek oturum açın. Erişim/yenileme token'ları düz metin saklanmaz; Windows Credential Manager / macOS Keychain / Secret Service kullanılır.",
+
+  /* --------------------------- Çevrimdışı giriş kartı -------------------- */
+  "offline.title": "Çevrimdışı Giriş",
+  "offline.subtitle": "Crack/offline mod — Microsoft hesabı gerekmez",
+  "offline.username": "Kullanıcı adı",
+  "offline.uuidHintBefore": "Offline UUID, Minecraft ile uyumlu olarak",
+  "offline.uuidHintAfter": "MD5 kuralıyla üretilir.",
+  "offline.submitting": "Giriş yapılıyor...",
+  "offline.submit": "Çevrimdışı Giriş Yap",
+
   /* ------------------------------- Ayarlar ------------------------------- */
   "settings.kicker": "Sistem",
   "settings.title": "Ayarlar",
@@ -109,6 +145,7 @@ const tr: Dict = {
   "settings.updates.check": "Güncelleme kontrol et",
   "settings.updates.checking": "Kontrol ediliyor...",
   "settings.updates.upToDate": "Uygulama güncel (v{version}).",
+  "settings.updates.available": "Yeni sürüm mevcut: v{version}",
   "settings.updates.notConfigured":
     "Otomatik güncelleme henüz yapılandırılmadı (updater endpoint ve imza anahtarı gerekli).",
 
@@ -158,7 +195,7 @@ const tr: Dict = {
   "is.java.placeholder": "Boş bırakılırsa otomatik seçilir (örn. Java 21)",
   "is.java.detected": "Tespit edilen kurulumlar:",
   "is.java.hint1": "Sürüm uyumsuzluğu",
-  "is.java.hint2": "yaşarsanız Ayarlar sayfasından uygun Java'yı indirip burada seçin.",
+  "is.java.hint2": " yaşarsanız Ayarlar sayfasından uygun Java'yı indirip burada seçin.",
   "is.folders.title": "Klasörler",
   "is.openFolder": "Klasörü Aç",
   "is.save": "Kaydet",
@@ -365,6 +402,42 @@ const en: Dict = {
   "home.roadmap.4": "Phase 4 — Microsoft OAuth + skin management",
   "home.roadmap.5": "Phase 5 — Auto-update + packaging",
 
+  /* ------------------------------ InstanceCard --------------------------- */
+  "card.neverPlayed": "Never played",
+  "card.unknown": "Unknown",
+  "card.play": "Play",
+  "card.launching": "Launching...",
+  "card.running": "Running",
+  "card.playTitle": "Launch profile {name}",
+  "card.openFolderTitle": "Open profile folder",
+  "card.settingsTitle": "Profile settings (RAM, Java path)",
+  "card.deleteTitle": "Delete profile and its files",
+
+  /* --------------------------- Microsoft login card ---------------------- */
+  "ms.title": "Sign in with Microsoft",
+  "ms.subtitle": "Java Edition account · official Xbox Live verification",
+  "ms.openHint": "Open the address below in your browser and enter this code:",
+  "ms.copyCode": "Copy code",
+  "ms.checking": "Checking approval...",
+  "ms.waiting": "Waiting for code approval...",
+  "ms.cancel": "Cancel",
+  "ms.expires":
+    "The code is valid for {minutes} minutes. Tokens are stored in the operating system keyring.",
+  "ms.gettingCode": "Requesting code...",
+  "ms.submit": "Sign in with Microsoft",
+  "ms.hintBefore": "A short code is shown; enter it on",
+  "ms.hintAfter":
+    "to sign in. Access/refresh tokens are never stored in plain text; Windows Credential Manager / macOS Keychain / Secret Service is used.",
+
+  /* ----------------------------- Offline login card ---------------------- */
+  "offline.title": "Offline Login",
+  "offline.subtitle": "Crack/offline mode — no Microsoft account required",
+  "offline.username": "Username",
+  "offline.uuidHintBefore": "The offline UUID is generated from",
+  "offline.uuidHintAfter": "using the MD5 rule compatible with Minecraft.",
+  "offline.submitting": "Signing in...",
+  "offline.submit": "Log in Offline",
+
   /* -------------------------------- Settings ----------------------------- */
   "settings.kicker": "System",
   "settings.title": "Settings",
@@ -395,6 +468,7 @@ const en: Dict = {
   "settings.updates.check": "Check for updates",
   "settings.updates.checking": "Checking...",
   "settings.updates.upToDate": "The app is up to date (v{version}).",
+  "settings.updates.available": "New version available: v{version}",
   "settings.updates.notConfigured":
     "Auto-update is not configured yet (updater endpoint and signing key required).",
 

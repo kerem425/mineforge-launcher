@@ -1,8 +1,10 @@
 import { LoaderCircle, LogIn, UserRound } from "lucide-react";
 import { useState } from "react";
+import { useT } from "@/i18n";
 import { useLauncherStore } from "@/store/useLauncherStore";
 
 export default function OfflineLoginCard() {
+  const t = useT();
   const [username, setUsername] = useState("");
   const loginOffline = useLauncherStore((state) => state.loginOffline);
   const isLoggingIn = useLauncherStore((state) => state.isLoggingIn);
@@ -19,15 +21,15 @@ export default function OfflineLoginCard() {
           <UserRound className="size-5" />
         </div>
         <div>
-          <h2 className="text-base font-semibold">Çevrimdışı Giriş</h2>
-          <p className="text-xs text-slate-500">Crack/offline mod — Microsoft hesabı gerekmez</p>
+          <h2 className="text-base font-semibold">{t("offline.title")}</h2>
+          <p className="text-xs text-slate-500">{t("offline.subtitle")}</p>
         </div>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-3">
         <div>
           <label htmlFor="offline-username" className="mb-1.5 block text-xs font-medium text-slate-400">
-            Kullanıcı adı
+            {t("offline.username")}
           </label>
           <input
             id="offline-username"
@@ -40,8 +42,8 @@ export default function OfflineLoginCard() {
             className="w-full rounded-lg border border-white/10 bg-slate-950/60 px-3 py-2 text-sm text-slate-100 outline-none transition-colors placeholder:text-slate-600 focus:border-forge-500/60 focus:ring-2 focus:ring-forge-500/20"
           />
           <p className="mt-1.5 text-[11px] text-slate-600">
-            Offline UUID, Minecraft ile uyumlu olarak <code className="text-slate-500">OfflinePlayer:&lt;ad&gt;</code> MD5
-            kuralıyla üretilir.
+            {t("offline.uuidHintBefore")}{" "}
+            <code className="text-slate-500">OfflinePlayer:&lt;ad&gt;</code> {t("offline.uuidHintAfter")}
           </p>
         </div>
 
@@ -53,12 +55,12 @@ export default function OfflineLoginCard() {
           {isLoggingIn ? (
             <>
               <LoaderCircle className="size-4 animate-spin" />
-              Giriş yapılıyor...
+              {t("offline.submitting")}
             </>
           ) : (
             <>
               <LogIn className="size-4" />
-              Çevrimdışı Giriş Yap
+              {t("offline.submit")}
             </>
           )}
         </button>

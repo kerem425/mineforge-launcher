@@ -8,9 +8,11 @@ import {
   X,
 } from "lucide-react";
 import { useLauncherStore } from "@/store/useLauncherStore";
+import { useT } from "@/i18n";
 
 /** Microsoft giriş kartı: cihaz kodu akışı (kod + bağlantı + yoklama durumu). */
 export default function MicrosoftLoginCard() {
+  const t = useT();
   const msDeviceCode = useLauncherStore((state) => state.msDeviceCode);
   const msLoginStatus = useLauncherStore((state) => state.msLoginStatus);
   const isStarting = useLauncherStore((state) => state.isStartingMsLogin);
@@ -38,18 +40,14 @@ export default function MicrosoftLoginCard() {
           <ShieldCheck className="size-5" />
         </div>
         <div>
-          <h2 className="text-base font-semibold">Microsoft ile Giriş Yap</h2>
-          <p className="text-xs text-slate-500">
-            Java Edition hesabı · resmi Xbox Live doğrulaması
-          </p>
+          <h2 className="text-base font-semibold">{t("ms.title")}</h2>
+          <p className="text-xs text-slate-500">{t("ms.subtitle")}</p>
         </div>
       </div>
 
       {msDeviceCode ? (
         <div className="space-y-3">
-          <p className="text-[11px] leading-relaxed text-slate-400">
-            Tarayıcıda aşağıdaki adresi açın ve bu kodu girin:
-          </p>
+          <p className="text-[11px] leading-relaxed text-slate-400">{t("ms.openHint")}</p>
 
           <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-slate-950/60 px-3 py-3">
             <span className="flex-1 text-center font-mono text-2xl font-bold tracking-[0.25em] text-forge-300">
@@ -58,7 +56,7 @@ export default function MicrosoftLoginCard() {
             <button
               type="button"
               onClick={() => void copy(msDeviceCode.userCode)}
-              title="Kodu kopyala"
+              title={t("ms.copyCode")}
               className="rounded-lg border border-white/10 p-2 text-slate-400 transition-colors hover:text-slate-200"
             >
               {copied ? (
@@ -82,9 +80,7 @@ export default function MicrosoftLoginCard() {
           <div className="flex items-center justify-between gap-2 rounded-lg border border-white/5 bg-slate-950/40 px-3 py-2 text-[11px] text-slate-400">
             <span className="flex items-center gap-1.5">
               <LoaderCircle className="size-3.5 animate-spin text-forge-400" />
-              {msLoginStatus === "checking"
-                ? "Onay kontrol ediliyor..."
-                : "Kod onaylanması bekleniyor..."}
+              {msLoginStatus === "checking" ? t("ms.checking") : t("ms.waiting")}
             </span>
 
             <button
@@ -93,13 +89,12 @@ export default function MicrosoftLoginCard() {
               className="flex items-center gap-1 rounded-md px-1.5 py-1 text-slate-500 transition-colors hover:bg-white/5 hover:text-slate-200"
             >
               <X className="size-3" />
-              İptal
+              {t("ms.cancel")}
             </button>
           </div>
 
           <p className="text-[10px] leading-relaxed text-slate-600">
-            Kodun geçerlilik süresi: {Math.round(msDeviceCode.expiresIn / 60)} dakika. Token'lar
-            işletim sistemi güvenlik kasasında (keyring) saklanır.
+            {t("ms.expires", { minutes: Math.round(msDeviceCode.expiresIn / 60) })}
           </p>
         </div>
       ) : (
@@ -113,20 +108,19 @@ export default function MicrosoftLoginCard() {
             {isBusy ? (
               <>
                 <LoaderCircle className="size-4 animate-spin" />
-                Kod alınıyor...
+                {t("ms.gettingCode")}
               </>
             ) : (
               <>
                 <ShieldCheck className="size-4" />
-                Microsoft ile Giriş Yap
+                {t("ms.submit")}
               </>
             )}
           </button>
 
           <p className="text-[10px] leading-relaxed text-slate-600">
-            Küçük bir kod gösterilir; kodu <code className="text-slate-500">microsoft.com/link</code>{" "}
-            sayfasına girerek oturum açın. Erişim/yenileme token'ları düz metin saklanmaz; Windows
-            Credential Manager / macOS Keychain / Secret Service kullanılır.
+            {t("ms.hintBefore")} <code className="text-slate-500">microsoft.com/link</code>{" "}
+            {t("ms.hintAfter")}
           </p>
         </div>
       )}

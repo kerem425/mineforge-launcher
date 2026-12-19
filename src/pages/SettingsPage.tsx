@@ -376,7 +376,11 @@ export default function SettingsPage() {
                     : "border-amber-500/30 bg-amber-500/10 text-amber-200",
               ].join(" ")}
             >
-              {updaterStatus.message}
+              {updaterStatus.available && updaterStatus.version
+                ? t("settings.updates.available", { version: updaterStatus.version })
+                : updaterStatus.configured
+                  ? t("settings.updates.upToDate", { version: updaterStatus.currentVersion })
+                  : t("settings.updates.notConfigured")}
             </p>
 
             {updaterStatus.available && updaterStatus.version ? (

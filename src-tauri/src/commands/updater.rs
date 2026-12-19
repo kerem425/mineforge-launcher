@@ -26,7 +26,11 @@ use crate::error::{AppError, AppResult};
 pub const UPDATER_PROGRESS_EVENT: &str = "updater://progress";
 
 /// Yapılandırmadaki yer tutucu işaretleri (depoya gerçek anahtar yazılmaz).
-const PLACEHOLDER_MARKERS: [&str; 5] = ["replace", "<", "owner/repo", "example.com", "your-"];
+///
+/// `owner/` işareti `OWNER/repo`, `OWNER/mineforge-launcher` gibi GitHub
+/// adreslerinin tamamını kapsar (release commit'inde `pubkey` gerçek anahtarla
+/// değiştirildikten sonra endpoint hâlâ `OWNER/...` taşıyor).
+const PLACEHOLDER_MARKERS: [&str; 5] = ["replace", "<", "owner/", "example.com", "your-"];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -297,6 +301,19 @@ mod tests {
         ));
         assert!(is_placeholder("https://example.com/update.json"));
         assert!(is_placeholder("https://your-domain.dev/latest.json"));
+    }
+
+    #[test]
+    fn gercek_anahtar_ve_owner_endpointi_yapilandirilmamis_sayilir() {
+        // E2E'de bulunan regresyon: release commit'inden sonra `pubkey` gerçek
+        // anahtardır, ama endpoint hâlâ `OWNER/mineforge-launcher` yer tutucusu
+        // içerir → yapılandırılmamış sayılmalı, ağa çıkılmamalı.
+        let config = parse_updater_config(Some(&json!({
+            "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IERCNUFGNkIzMkExQUI1RDEKUldUUnRSb3FzL1phMjVtdXByK3VXcHBvRXp2UzdEa2tpZEpBeEgxWjZ5UVBjR3N6MW10Y3ZFYVMK",
+            "endpoints": ["https://github.com/OWNER/mineforge-launcher/releases/latest/download/latest.json"]
+        })));
+
+        assert!(!config.is_configured());
     }
 
     #[test]

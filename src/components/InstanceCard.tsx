@@ -1,5 +1,7 @@
 import { Clock3, FolderOpen, LoaderCircle, Play, Settings, Trash2 } from "lucide-react";
-import type { Instance } from "@/types";
+import { useT } from "@/i18n";
+import { useLauncherStore } from "@/store/useLauncherStore";
+import type { Instance, Language } from "@/types";
 
 const LOADER_LABELS: Record<Instance["loader"], string> = {
   vanilla: "Vanilla",
@@ -17,13 +19,17 @@ const LOADER_STYLES: Record<Instance["loader"], string> = {
   quilt: "bg-pink-500/15 text-pink-300",
 };
 
-const formatDate = (value: string | null): string => {
-  if (!value) return "Hiç oynanmadı";
+const formatDate = (
+  value: string | null,
+  language: Language,
+  t: (key: string) => string,
+): string => {
+  if (!value) return t("card.neverPlayed");
 
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "Bilinmiyor";
+  if (Number.isNaN(date.getTime())) return t("card.unknown");
 
-  return date.toLocaleString("tr-TR", {
+  return date.toLocaleString(language === "tr" ? "tr-TR" : "en-US", {
     day: "2-digit",
     month: "short",
     year: "numeric",
@@ -51,6 +57,9 @@ export default function InstanceCard({
   onSettings,
   onOpenFolder,
 }: InstanceCardProps) {
+  const t = useT();
+  const language = useLauncherStore((state) => state.language);
+
   return (
     <article className="group relative overflow-hidden rounded-2xl border border-white/5 bg-white/[0.03] p-5 transition-colors hover:border-forge-500/30 hover:bg-white/[0.05]">
       <div className="flex items-start justify-between gap-3">
@@ -72,11 +81,11 @@ export default function InstanceCard({
 
       <p className="mt-4 flex items-center gap-1.5 text-[11px] text-slate-500">
         <Clock3 className="size-3.5" />
-        {formatDate(instance.lastPlayedAt)}
+        {formatDate(instance.lastPlayedAt, language, t)}
         {isRunning ? (
           <span className="ml-auto flex items-center gap-1 text-forge-300">
             <span className="size-1.5 animate-pulse rounded-full bg-forge-400" />
-            Çalışıyor
+            {t("card.running")}
           </span>
         ) : null}
       </p>
@@ -86,23 +95,23 @@ export default function InstanceCard({
           type="button"
           onClick={() => onLaunch(instance.id)}
           disabled={isLaunching || isRunning}
-          title={`${instance.name} profilini başlat`}
+          title={t("card.playTitle", { name: instance.name })}
           className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-forge-500/90 px-3 py-2 text-sm font-semibold text-slate-950 transition-colors hover:bg-forge-400 disabled:cursor-not-allowed disabled:bg-slate-700/80 disabled:text-slate-400"
         >
           {isLaunching ? (
             <>
               <LoaderCircle className="size-4 animate-spin" />
-              Başlatılıyor...
+              {t("card.launching")}
             </>
           ) : isRunning ? (
             <>
               <LoaderCircle className="size-4 animate-spin" />
-              Çalışıyor
+              {t("card.running")}
             </>
           ) : (
             <>
               <Play className="size-4" />
-              Oyna
+              {t("card.play")}
             </>
           )}
         </button>
@@ -110,7 +119,7 @@ export default function InstanceCard({
         <button
           type="button"
           onClick={() => onOpenFolder(instance.id)}
-          title="Profil klasörünü aç"
+          title={t("card.openFolderTitle")}
           className="rounded-lg border border-white/10 p-2 text-slate-500 transition-colors hover:border-forge-500/40 hover:text-forge-300"
         >
           <FolderOpen className="size-4" />
@@ -119,7 +128,7 @@ export default function InstanceCard({
         <button
           type="button"
           onClick={() => onSettings(instance)}
-          title="Profil ayarları (RAM, Java yolu)"
+          title={t("card.settingsTitle")}
           className="rounded-lg border border-white/10 p-2 text-slate-500 transition-colors hover:border-forge-500/40 hover:text-forge-300"
         >
           <Settings className="size-4" />
@@ -129,7 +138,7 @@ export default function InstanceCard({
           type="button"
           onClick={() => onDelete(instance.id)}
           disabled={isLaunching || isRunning}
-          title="Profili ve dosyalarını sil"
+          title={t("card.deleteTitle")}
           className="rounded-lg border border-white/10 p-2 text-slate-500 transition-colors hover:border-red-500/30 hover:text-red-400 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Trash2 className="size-4" />

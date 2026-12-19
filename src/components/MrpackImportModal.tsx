@@ -93,8 +93,8 @@ export default function MrpackImportModal({ open: isOpen, onClose }: MrpackImpor
     try {
       const selected = await open({
         multiple: false,
-        title: "Modrinth mod paketi seç (.mrpack)",
-        filters: [{ name: "Modrinth Mod Paketi", extensions: ["mrpack"] }],
+        title: t("mrpack.pickTitle"),
+        filters: [{ name: t("mrpack.pickFilter"), extensions: ["mrpack"] }],
       });
 
       if (typeof selected === "string" && selected.length > 0) {

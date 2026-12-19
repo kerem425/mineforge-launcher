@@ -276,6 +276,25 @@ async fn probe_java(path: &Path) -> Option<JavaInstallation> {
     })
 }
 
+/// Windows'ta `fs::canonicalize` yolun başına `\\?\` ("verbatim") öneki ekler.
+/// Bu önek UI'da (`\\?\C:\...`) çirkin görünür; ayrıca `starts_with(runtimes_root)`
+/// gibi önek karşılaştırmalarını bozar. Sade yola indirgenir.
+///
+/// `\\?\UNC\server\share` → `\\server\share` (ağ yolları korunur).
+fn strip_verbatim_prefix(path: PathBuf) -> PathBuf {
+    let text = path.to_string_lossy();
+
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{rest}"));
+    }
+
+    if let Some(rest) = text.strip_prefix(r"\\?\") {
+        return PathBuf::from(rest);
+    }
+
+    path
+}
+
 /// Sistemdeki tüm Java kurulumlarını (sürüme göre azalan) döndürür.
 #[tauri::command]
 pub async fn java_detect_installations(app: AppHandle) -> AppResult<Vec<JavaInstallation>> {
@@ -300,9 +319,11 @@ pub async fn detect_installations(app: &AppHandle) -> Vec<JavaInstallation> {
 
     for candidate in candidates {
         // Symlink/tekrarları ayıkla
-        let canonical = tokio::fs::canonicalize(&candidate)
-            .await
-            .unwrap_or_else(|_| candidate.clone());
+        let canonical = strip_verbatim_prefix(
+            tokio::fs::canonicalize(&candidate)
+                .await
+                .unwrap_or_else(|_| candidate.clone()),
+        );
 
         let key = canonical.to_string_lossy().to_lowercase();
         if !seen.insert(key) {
@@ -1106,6 +1127,28 @@ pub async fn java_get_runtime(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn verbatim_yol_oneki_temizlenir() {
+        // Windows canonicalize çıktısı: `\\?\C:\...` → `C:\...`
+        let verbatim =
+            PathBuf::from(r"\\?\C:\Users\arda1\AppData\Roaming\.minecraft\runtime\bin\javaw.exe");
+        assert_eq!(
+            strip_verbatim_prefix(verbatim),
+            PathBuf::from(r"C:\Users\arda1\AppData\Roaming\.minecraft\runtime\bin\javaw.exe")
+        );
+
+        // Ağ yolu: `\\?\UNC\server\share` → `\\server\share`
+        let unc = PathBuf::from(r"\\?\UNC\server\share\java\bin\java.exe");
+        assert_eq!(
+            strip_verbatim_prefix(unc),
+            PathBuf::from(r"\\server\share\java\bin\java.exe")
+        );
+
+        // Sade yollar değişmez.
+        let plain = PathBuf::from(r"C:\Java\bin\javaw.exe");
+        assert_eq!(strip_verbatim_prefix(plain.clone()), plain);
+    }
 
     #[test]
     fn gecerli_ana_surum_kontrolu() {

@@ -11,10 +11,17 @@ export default function App() {
   const bootstrap = useLauncherStore((state) => state.bootstrap);
   const error = useLauncherStore((state) => state.error);
   const clearError = useLauncherStore((state) => state.clearError);
+  const language = useLauncherStore((state) => state.language);
 
   useEffect(() => {
     void bootstrap();
   }, [bootstrap]);
+
+  // `<html lang>` özniteliği dile göre güncellenir: CSS `uppercase`
+  // (örn. "Offline" → "OFFLINE") ve ekran okuyucular doğru dili kullanır.
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
 
   return (
     <div className="flex h-full text-slate-100">
