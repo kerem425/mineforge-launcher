@@ -360,7 +360,9 @@ Akış: Node 20 + Rust stable kurulum → `npm ci` → `cargo test --lib` → `c
 - [x] "Sürüm ekle" modalı: manifest listesi, sürüm arama, tür filtresi, detay paneli
 - [x] Paralel kurulum motoru (8 eşzamanlı, 3 deneme, `AtomicBool` iptal, `install://progress`)
 - [x] Asset ağacı `assets/objects/<ilk2>/<sha1>` + `assets/indexes/<id>.json`
-- [x] Natives çıkarma (`extract.exclude` kuralları, yol geçişi koruması)
+- [x] Natives çıkarma: **düz (flat) çıkarım** — `natives/lwjgl.dll` (iç içe `windows/x64/...` yolu köke indirgenir), `extract.exclude` + `META-INF/` + yol geçişi koruması, `natives-*` sınıflandırıcılarının OS/arch süzgeci (`natives-windows` / `-x86_64` / `-arm64`)
+- [x] Başlatma öncesi `natives/` doğrulaması: `lwjgl.dll` (veya kökte herhangi bir native ikili) yoksa `extract_natives_to_dir` ile **otomatik onarım** (`launch://output`'a Türkçe satır)
+- [x] `-Djava.library.path` / `-Dorg.lwjgl.librarypath` **tek kaynaktan** (launcher `build_args`) gerçek `natives/` klasörünü gösterir; `version.json`'daki `${natives_directory}/java` gibi kopyalar plan transında ayıklanır
 - [x] Profil CRUD (`instances.json`) + izole `mods/resourcepacks/shaderpacks/config/saves`
 - [x] Profilden oyun başlatma (`launcher_launch_instance`): plan + Java seçimi + süreç
 - [ ] Toplu indirme kuyruğu (paralel, iptal edilebilir, yeniden denemeli)

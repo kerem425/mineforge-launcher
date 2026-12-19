@@ -20,7 +20,7 @@ use crate::error::{AppError, AppResult};
 use crate::launch_plan::{build_launch_plan, LaunchPaths, RuleContext};
 use crate::models::install::{InstallProgress, InstallResult, InstallStage};
 use crate::models::mrpack::client_supported;
-use crate::models::version_detail::{ExtractRules, VersionDetail};
+use crate::models::version_detail::{ExtractRules, Library, VersionDetail};
 use crate::models::{
     MrpackImportResult, MrpackIndex, MrpackInfo, MrpackProgress, INSTANCE_SUB_DIRS,
     MRPACK_PROGRESS_EVENT,
@@ -416,19 +416,23 @@ fn is_excluded(name: &str, rules: Option<&ExtractRules>) -> bool {
         .any(|pattern| !pattern.is_empty() && name.starts_with(pattern.as_str()))
 }
 
-/// Natives jar'larını hedef dizine çıkarır (senkron `zip` → `spawn_blocking`).
+/// Natives jar'larını **düz (flat)** olarak hedef dizine çıkarır.
 ///
-/// `extract.exclude` kurallarına uyar, `META-INF` girdilerini atlar ve
-/// yalnızca platform ikililerini (dll/so/dylib) yazar.
-async fn extract_natives(
+/// Yeni Mojang manifestleri (26.x / LWJGL 3.4) native dosyaları iç içe taşır:
+/// `windows/x64/org/lwjgl/lwjgl.dll`. `-Djava.library.path` ve
+/// `-Dorg.lwjgl.librarypath` bir **klasör** listesi olduğundan DLL'ler hedef
+/// klasörün **köküne** yazılır (`natives/lwjgl.dll`). `extract.exclude`
+/// kuralları orijinal (iç içe) yola göre uygulanır, `META-INF/` atlanır ve
+/// yalnızca platform ikilileri (dll/so/dylib/jnilib) yazılır.
+pub async fn extract_natives_to_dir(
     jars: Vec<(PathBuf, Option<ExtractRules>)>,
     dest: PathBuf,
 ) -> AppResult<u64> {
+    tokio::fs::create_dir_all(&dest).await?;
+
     if jars.is_empty() {
         return Ok(0);
     }
-
-    tokio::fs::create_dir_all(&dest).await?;
 
     let extracted = tokio::task::spawn_blocking(move || -> AppResult<u64> {
         use std::io::copy;
@@ -468,11 +472,13 @@ async fn extract_natives(
                     continue;
                 }
 
-                let target = dest.join(&name);
+                // Düz çıkarım: iç içe yolun (`windows/x64/org/lwjgl/lwjgl.dll`)
+                // yalnızca dosya adı kullanılır → `natives/lwjgl.dll`.
+                let Some(file_name) = enclosed.file_name() else {
+                    continue;
+                };
 
-                if let Some(parent) = target.parent() {
-                    let _ = std::fs::create_dir_all(parent);
-                }
+                let target = dest.join(file_name);
 
                 if let Ok(mut out) = std::fs::File::create(&target) {
                     if copy(&mut entry, &mut out).is_ok() {
@@ -488,6 +494,134 @@ async fn extract_natives(
     .map_err(|err| AppError::Other(format!("Natives çıkarma görevi iptal edildi: {err}")))??;
 
     Ok(extracted)
+}
+
+/// `natives/` klasöründe **kök düzeyinde** çıkarılmış native ikili var mı?
+///
+/// Önce platformun LWJGL kütüphanesi (`lwjgl.dll` / `liblwjgl.so` /
+/// `liblwjgl.dylib`) aranır; yoksa klasör kökündeki herhangi bir native ikili
+/// (`.dll`, `.so`, `.dylib`, `.jnilib`) yeterlidir. İç içe klasörlerdeki
+/// dosyalar (eski hatalı çıkarım: `natives/windows/x64/...`) "hazır" sayılmaz —
+/// `-Djava.library.path` kök klasörü gösterdiği için LWJGL onları bulamaz.
+pub async fn natives_ready(natives_dir: &Path) -> bool {
+    let lwjgl_library = if cfg!(windows) {
+        "lwjgl.dll"
+    } else if cfg!(target_os = "macos") {
+        "liblwjgl.dylib"
+    } else {
+        "liblwjgl.so"
+    };
+
+    if tokio::fs::try_exists(natives_dir.join(lwjgl_library))
+        .await
+        .unwrap_or(false)
+    {
+        return true;
+    }
+
+    let Ok(mut entries) = tokio::fs::read_dir(natives_dir).await else {
+        return false;
+    };
+
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let Ok(file_type) = entry.file_type().await else {
+            continue;
+        };
+
+        if !file_type.is_file() {
+            continue;
+        }
+
+        let name = entry.file_name().to_string_lossy().to_string();
+
+        if is_native_binary(&name) {
+            return true;
+        }
+    }
+
+    false
+}
+
+/// Natives çıkarılacak arşiv listesi: `(jar yolu, extract kuralları)`.
+///
+/// İki kaynağın birleşimi (yinelenen yollar tekilleştirilir):
+/// 1. **`LaunchPlan.natives`** — eski `classifiers` jar'ları ve modern
+///    `natives-windows` / `natives-windows-x86_64` / `natives-windows-arm64`
+///    artefaktları (`resolve_libraries` mimariye göre süzer).
+/// 2. **`libraries` taraması** — bu bağlama uygun `natives-*` sınıflandırıcılı
+///    her girdi; plan'da kaçmış olsa bile çıkarılır.
+pub fn native_archive_list(
+    plan: &crate::launch_plan::LaunchPlan,
+    libraries: &[Library],
+    libraries_dir: &Path,
+    ctx: &RuleContext,
+) -> Vec<(PathBuf, Option<ExtractRules>)> {
+    let mut jars: Vec<(PathBuf, Option<ExtractRules>)> = Vec::new();
+    let mut seen: Vec<PathBuf> = Vec::new();
+
+    // 1) Planın natives listesi (extract kuralları kütüphane adından bulunur).
+    for native in &plan.natives {
+        let jar = libraries_dir.join(&native.relative_path);
+
+        if seen.contains(&jar) {
+            continue;
+        }
+
+        let rules = libraries
+            .iter()
+            .find(|library| library.name == native.name)
+            .and_then(|library| library.extract.clone());
+
+        seen.push(jar.clone());
+        jars.push((jar, rules));
+    }
+
+    // 2) `libraries` içindeki platforma uygun `natives-*` sınıflandırıcılı girdiler.
+    let mut classified: Vec<(&Library, &str)> = libraries
+        .iter()
+        .filter_map(|library| {
+            let classifier = crate::launch_plan::native_classifier_of(&library.name)?;
+
+            if !crate::launch_plan::evaluate_rules(&library.rules, ctx)
+                || !crate::launch_plan::native_classifier_matches_os(classifier, ctx)
+                || !crate::launch_plan::native_classifier_matches_arch(classifier, ctx)
+            {
+                return None;
+            }
+
+            Some((library, classifier))
+        })
+        .collect();
+
+    // ARM64'te arm64'e özel jar varsa genel (pratikte x64) sınıflandırıcılı jar atlanır.
+    if ctx.arch.eq_ignore_ascii_case("arm64")
+        && classified
+            .iter()
+            .any(|(_, classifier)| crate::launch_plan::is_arm64_classifier(classifier))
+    {
+        classified.retain(|(_, classifier)| crate::launch_plan::is_arm64_classifier(classifier));
+    }
+
+    for (library, _) in classified {
+        let Some(artifact) = library.downloads.artifact.as_ref() else {
+            continue;
+        };
+
+        let relative_path = artifact
+            .path
+            .clone()
+            .unwrap_or_else(|| crate::launch_plan::maven_to_path(&library.name));
+        let jar = libraries_dir.join(relative_path);
+
+        if seen.contains(&jar) {
+            continue;
+        }
+
+        seen.push(jar.clone());
+        jars.push((jar, library.extract.clone()));
+    }
+
+    jars
 }
 
 /* ------------------------------- Ana komut ------------------------------- */
@@ -769,29 +903,20 @@ async fn install_inner(
         }
     };
 
-    /* 5) Natives çıkar. */
-    if !plan.natives.is_empty() {
+    /* 5) Natives çıkar (düz çıkarım: `natives/lwjgl.dll`). */
+    let native_jars = native_archive_list(
+        plan,
+        &detail.libraries,
+        libraries_dir,
+        &RuleContext::current(),
+    );
+
+    if !native_jars.is_empty() {
         reporter.set_stage(InstallStage::Natives);
         reporter.emit("", true);
 
-        // Kütüphane adı → extract kuralları eşlemesi.
-        let mut extract_rules: std::collections::HashMap<String, Option<ExtractRules>> =
-            std::collections::HashMap::new();
-
-        for library in &detail.libraries {
-            extract_rules.insert(library.name.clone(), library.extract.clone());
-        }
-
-        let jars: Vec<(PathBuf, Option<ExtractRules>)> = plan
-            .natives
-            .iter()
-            .map(|native| {
-                let rules = extract_rules.get(&native.name).cloned().flatten();
-                (libraries_dir.join(&native.relative_path), rules)
-            })
-            .collect();
-
-        result.extracted_natives = extract_natives(jars, natives_dir.to_path_buf()).await?;
+        result.extracted_natives =
+            extract_natives_to_dir(native_jars, natives_dir.to_path_buf()).await?;
     }
 
     reporter.finish();
@@ -1483,6 +1608,80 @@ mod tests {
         assert!(dest.join("config").join("sodium-options.json").is_file());
         assert!(dest.join("options.txt").is_file());
         assert!(!dest.join("server.properties").exists());
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test]
+    async fn ic_ice_yollu_natives_jari_duz_cikarilir_ve_hazir_durumu_dogru() {
+        use std::io::Write;
+
+        let base =
+            std::env::temp_dir().join(format!("mineforge-natives-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&base).expect("geçici dizin oluşturulamadı");
+
+        // 26.x (LWJGL 3.4) natives jar düzeni: dosyalar `windows/x64/...` içinde.
+        let jar_path = base.join("lwjgl-3.4.3-mojang-natives-windows.jar");
+
+        {
+            let file = std::fs::File::create(&jar_path).expect("jar oluşturulamadı");
+            let mut writer = zip::ZipWriter::new(file);
+            let options: zip::write::SimpleFileOptions = Default::default();
+
+            writer
+                .start_file("windows/x64/org/lwjgl/lwjgl.dll", options)
+                .expect("lwjgl.dll yazılamadı");
+            writer.write_all(b"LWJGL-X64").expect("içerik");
+
+            writer
+                .start_file("windows/x64/org/lwjgl/freetype/freetype.dll", options)
+                .expect("freetype.dll yazılamadı");
+            writer.write_all(b"FREETYPE").expect("içerik");
+
+            // META-INF altındaki kopyalar ve hash dosyaları çıkarılmamalı.
+            writer
+                .start_file("META-INF/windows/x64/org/lwjgl/lwjgl.dll", options)
+                .expect("META-INF yazılamadı");
+            writer.write_all(b"COPIED").expect("içerik");
+
+            writer
+                .start_file("META-INF/windows/x64/org/lwjgl/lwjgl.dll.sha1", options)
+                .expect("sha1 yazılamadı");
+            writer.write_all(b"hash").expect("içerik");
+
+            writer.finish().expect("zip kapatılamadı");
+        }
+
+        let natives = base.join("natives");
+        let extracted = extract_natives_to_dir(vec![(jar_path, None)], natives.clone())
+            .await
+            .expect("çıkarma başarısız");
+
+        assert_eq!(extracted, 2, "yalnızca iki dll çıkarılmalı");
+        // Düz çıkarım: DLL'ler `natives/` kökünde (iç içe klasör yok).
+        assert!(natives.join("lwjgl.dll").is_file());
+        assert!(natives.join("freetype.dll").is_file());
+        assert!(!natives.join("windows").exists());
+        assert!(!natives.join("lwjgl.dll.sha1").exists());
+
+        // `natives_ready`: kökte lwjgl.dll var → hazır.
+        assert!(natives_ready(&natives).await);
+
+        // Klasör yoksa → hazır değil.
+        assert!(!natives_ready(&base.join("yok")).await);
+
+        // Yalnızca iç içe dosya (eski hatalı çıkarım: `windows/x64/lwjgl.dll`) → hazır değil.
+        let nested = base.join("nested");
+        std::fs::create_dir_all(nested.join("windows").join("x64")).expect("iç içe dizin");
+        std::fs::write(nested.join("windows").join("x64").join("lwjgl.dll"), b"x")
+            .expect("iç içe dosya");
+        assert!(!natives_ready(&nested).await);
+
+        // Kökte başka bir native ikili (lwjgl.dll olmasa bile) → hazır sayılır.
+        let other = base.join("other");
+        std::fs::create_dir_all(&other).expect("dizin");
+        std::fs::write(other.join("OpenAL.dll"), b"x").expect("dosya");
+        assert!(natives_ready(&other).await);
 
         let _ = std::fs::remove_dir_all(&base);
     }

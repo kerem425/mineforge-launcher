@@ -95,17 +95,22 @@ async fn build_args(request: &LaunchRequest) -> AppResult<(PathBuf, PathBuf, Vec
         env!("CARGO_PKG_VERSION")
     ));
 
-    if cfg!(windows) {
-        // Windows'ta native kütüphaneler (LWJGL) için gerekli.
-        args.push(format!(
-            "-Djava.library.path={}",
-            game_dir.join("natives").display()
-        ));
-    }
-
     if let Some(extra) = request.extra_jvm_args.as_ref() {
         args.extend(extra.iter().cloned());
     }
+
+    // --- Natives klasörü: her platformda gerçek, var olan klasörü göster ---
+    //
+    // `-Djava.library.path` / `-Dorg.lwjgl.librarypath` birer **klasör** listesidir;
+    // DLL/SO/DYLIB dosyaları `natives/` kökündedir (düz çıkarım, bkz.
+    // `installer::extract_natives_to_dir`). `version.json`'dan gelen kopyalar
+    // (`launch_plan` tarafından ayıklanır) çakışma yaratmaz; son söz buradadır.
+    // Klasör yoksa bile oluşturulur (gerçekten var olan bir yol verilir).
+    let natives_dir = game_dir.join("natives");
+    tokio::fs::create_dir_all(&natives_dir).await?;
+
+    args.push(format!("-Djava.library.path={}", natives_dir.display()));
+    args.push(format!("-Dorg.lwjgl.librarypath={}", natives_dir.display()));
 
     // --- Sınıf yolu + ana sınıf ---
     args.push("-cp".to_string());
@@ -776,6 +781,95 @@ mod tests {
         let empty = launch_identity_for(&account(AccountType::Microsoft, Some("   ")));
         assert!(empty.is_err());
     }
+
+    /// `build_args`: `-Djava.library.path` ve `-Dorg.lwjgl.librarypath` tam olarak
+    /// bir kez eklenir, gerçekten var olan `natives/` klasörünü gösterir ve
+    /// `version.json`'dan gelen çelişkili kopyaları geçersiz kılar (son söz bizim).
+    #[tokio::test]
+    async fn natives_argumanlari_gercek_ve_bos_olmayan_klasoru_gosterir() {
+        let root =
+            std::env::temp_dir().join(format!("mineforge-launch-test-{}", uuid::Uuid::new_v4()));
+        let game_dir = root.join("game");
+        std::fs::create_dir_all(&game_dir).expect("oyun dizini");
+
+        let java_name = if cfg!(windows) { "java.exe" } else { "java" };
+        let java_path = root.join(java_name);
+        std::fs::write(&java_path, b"stub").expect("sahte java");
+
+        let request = LaunchRequest {
+            instance_dir: game_dir.to_string_lossy().to_string(),
+            java_path: java_path.to_string_lossy().to_string(),
+            main_class: "net.minecraft.client.main.Main".to_string(),
+            classpath: vec!["/mc/versions/26.4.1/26.4.1.jar".to_string()],
+            game_dir: game_dir.to_string_lossy().to_string(),
+            assets_dir: Some("/mc/assets".to_string()),
+            asset_index: Some("19".to_string()),
+            version_id: "26.4.1".to_string(),
+            username: "Steve".to_string(),
+            uuid: "0".to_string(),
+            access_token: "0".to_string(),
+            user_type: "legacy".to_string(),
+            memory_mb: 2048,
+            min_memory_mb: None,
+            extra_jvm_args: Some(vec![
+                // `launch_plan` normalde ayıklar; yine de gelirse son söz bizdedir.
+                "-Djava.library.path=/yanlis/yol/java".to_string(),
+                "-Dorg.lwjgl.librarypath=/yanlis/yol".to_string(),
+                "-Dorg.lwjgl.system.SharedLibraryExtractPath=/mc/natives/lwjgl".to_string(),
+                "-Dsun.stdout.encoding=UTF-8".to_string(),
+            ]),
+            extra_game_args: None,
+        };
+
+        let (_, resolved_game_dir, args) =
+            build_args(&request).await.expect("argümanlar üretilemedi");
+
+        let natives_dir = resolved_game_dir.join("natives");
+        let expected_library_path = format!("-Djava.library.path={}", natives_dir.display());
+        let expected_lwjgl_path = format!("-Dorg.lwjgl.librarypath={}", natives_dir.display());
+
+        // Son atama (HotSpot'ta son -D kazanır) bizim değerimiz olmalı; böylece
+        // `extra_jvm_args` içinde çelişkili bir kopya gelse bile gerçek klasör kazanır.
+        let last_library_path = args
+            .iter()
+            .rev()
+            .find(|arg| arg.starts_with("-Djava.library.path="))
+            .expect("java.library.path yok");
+        assert_eq!(last_library_path, &expected_library_path);
+
+        let last_lwjgl_path = args
+            .iter()
+            .rev()
+            .find(|arg| arg.starts_with("-Dorg.lwjgl.librarypath="))
+            .expect("org.lwjgl.librarypath yok");
+        assert_eq!(last_lwjgl_path, &expected_lwjgl_path);
+
+        // Bizim eklediğimiz değerler her zaman en sonda ve yalnızca bir kez
+        // (extra args'taki kopyalar onlardan önce gelir).
+        let our_library_path_index = args
+            .iter()
+            .rposition(|arg| arg == &expected_library_path)
+            .expect("java.library.path eklenmemiş");
+        assert_eq!(
+            args.iter()
+                .filter(|arg| *arg == &expected_library_path)
+                .count(),
+            1,
+            "java.library.path bir kez eklenmeli"
+        );
+        assert!(our_library_path_index > 0);
+
+        // Klasör gerçekten var (yanlış/sanal yol değil).
+        assert!(natives_dir.is_dir(), "natives klasörü oluşturulmalı");
+
+        // Çalışma klasörü ve diğer JVM argümanları korunur.
+        assert!(args
+            .iter()
+            .any(|arg| arg == "-Dorg.lwjgl.system.SharedLibraryExtractPath=/mc/natives/lwjgl"));
+        assert!(args.iter().any(|arg| arg == "-Dsun.stdout.encoding=UTF-8"));
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
 
 /* ------------------------ Profilden oyun başlatma ------------------------- */
@@ -951,6 +1045,55 @@ async fn ensure_loader_profile(
     Ok((profile_id, profile))
 }
 
+/// Başlatma öncesi `natives/` klasörünü doğrular ve gerekirse onarır.
+///
+/// `natives/` kökünde `lwjgl.dll` (veya herhangi bir native ikili) yoksa —
+/// ör. eski sürüm kurulumundan kalan iç içe çıkarım (`natives/windows/x64/...`),
+/// ya da silinmiş dosyalar — platforma uygun `natives-*` jar'larından
+/// `installer::extract_natives_to_dir` ile **otomatik** çıkarılır. Sonuç
+/// `launch://output` ile konsola Türkçe satır olarak yazılır.
+async fn ensure_natives_ready(
+    app: &tauri::AppHandle,
+    instance_id: &str,
+    plan: &crate::launch_plan::LaunchPlan,
+    libraries: &[crate::models::version_detail::Library],
+    libraries_dir: &Path,
+    natives_dir: &Path,
+) -> AppResult<()> {
+    use crate::commands::installer;
+    use crate::launch_plan::RuleContext;
+
+    if installer::natives_ready(natives_dir).await {
+        return Ok(());
+    }
+
+    let jars =
+        installer::native_archive_list(plan, libraries, libraries_dir, &RuleContext::current());
+
+    // Natives jar'ı olmayan çok eski/özel sürümlerde yapılacak bir şey yok.
+    if jars.is_empty() {
+        return Ok(());
+    }
+
+    let extracted = installer::extract_natives_to_dir(jars, natives_dir.to_path_buf()).await?;
+
+    use tauri::Emitter;
+
+    let _ = app.emit(
+        LAUNCH_OUTPUT_EVENT,
+        LaunchOutputLine {
+            instance_id: instance_id.to_string(),
+            stream: LaunchStream::Stdout,
+            line: format!(
+                "Natives dosyaları eksikti, platforma uygun jar'lardan otomatik çıkarıldı ({extracted} dosya)."
+            ),
+            timestamp: chrono::Utc::now().to_rfc3339(),
+        },
+    );
+
+    Ok(())
+}
+
 /// Profili kurulu sürümüyle birlikte başlatır.
 ///
 /// Akış: profil → sürüm detayı (önbellek) → yükleyici profili (gerekirse
@@ -1011,11 +1154,17 @@ pub async fn launcher_launch_instance(
 
     let rule_ctx = RuleContext::current();
 
+    // Natives çıkarma kuralları için kütüphane listesi (temel + yükleyici profili).
+    let mut extract_libraries: Vec<crate::models::version_detail::Library> =
+        detail.libraries.clone();
+
     let plan = if instance.loader == LoaderKind::Vanilla {
         build_launch_plan(&detail, &rule_ctx, &paths, &LaunchIdentity::default())?
     } else {
         // 1) Yükleyici profili hazır (yoksa `loader://progress` ile kurulur).
         let (profile_id, profile) = ensure_loader_profile(&app, &state, &instance).await?;
+
+        extract_libraries.extend(profile.libraries.iter().cloned());
 
         // 2) `inheritsFrom` zinciri birleştirilerek plan üretilir.
         let build_plan = |profile: &crate::models::VersionDetail| {
@@ -1083,6 +1232,18 @@ pub async fn launcher_launch_instance(
 
         plan
     };
+
+    // 4) Natives: `natives/` kökünde `lwjgl.dll` (veya *.dll) yoksa
+    //    platforma uygun `natives-*` jar'larından otomatik çıkar.
+    ensure_natives_ready(
+        &app,
+        &instance.id,
+        &plan,
+        &extract_libraries,
+        &libraries_dir,
+        &natives_dir,
+    )
+    .await?;
 
     let java_path = resolve_java(
         &app,

@@ -340,12 +340,91 @@ pub fn maven_to_path(name: &str) -> String {
     )
 }
 
-/// Maven adında `natives-*` sınıflandırıcısı var mı? (1.19+ modern biçim)
-fn is_native_classifier_name(name: &str) -> bool {
+/// Maven adındaki `natives-*` sınıflandırıcısını döndürür (varsa).
+///
+/// Örnek: `org.lwjgl:lwjgl:3.4.3-mojang:natives-windows` → `Some("natives-windows")`.
+/// Eski biçimde (`natives` eşlemesi + `classifiers`) sınıflandırıcı adın içinde
+/// yer almaz; o yüzden `None` döner.
+pub fn native_classifier_of(name: &str) -> Option<&str> {
     name.split(':')
         .nth(3)
-        .map(|classifier| classifier.contains("natives"))
-        .unwrap_or(false)
+        .map(str::trim)
+        .filter(|classifier| classifier.contains("natives"))
+}
+
+/// Maven adında `natives-*` sınıflandırıcısı var mı? (1.19+ modern biçim)
+fn is_native_classifier_name(name: &str) -> bool {
+    native_classifier_of(name).is_some()
+}
+
+/// `natives-*` sınıflandırıcısının hedeflediği işletim sistemi bu bağlamla uyumlu mu?
+///
+/// Örnek: `natives-windows` → `windows`, `natives-macos-arm64` → `osx`.
+/// Sınıflandırıcıda işletim sistemi adı yoksa (`natives-64` gibi) uyumlu sayılır.
+pub fn native_classifier_matches_os(classifier: &str, ctx: &RuleContext) -> bool {
+    let lower = classifier.to_ascii_lowercase();
+    let tokens: Vec<&str> = lower.split('-').collect();
+
+    let os = if tokens
+        .iter()
+        .any(|token| *token == "windows" || *token == "win")
+    {
+        Some("windows")
+    } else if tokens.iter().any(|token| *token == "linux") {
+        Some("linux")
+    } else if tokens
+        .iter()
+        .any(|token| *token == "macos" || *token == "osx" || *token == "mac")
+    {
+        Some("osx")
+    } else {
+        None
+    };
+
+    match os {
+        Some(os) => ctx.os_name.eq_ignore_ascii_case(os),
+        None => true,
+    }
+}
+
+/// `natives-*` sınıflandırıcısının hedeflediği mimari bu bağlamla uyumlu mu?
+///
+/// **Kritik:** Yeni Mojang manifestlerinde (ör. 26.4.1) `natives-windows-arm64`
+/// girdisi `rules` içinde `os.arch` taşımaz — yalnızca `os.name = windows`
+/// vardır. Yani x64 makinede hem `natives-windows` hem `natives-windows-arm64`
+/// kuralı geçer! Mimariyi yalnızca sınıflandırıcı adı söyler; yanlış mimarili
+/// jar'lar hem indirilmemeli hem de `natives/` klasörüne çıkarılmamalıdır
+/// (aksi halde x64 `lwjgl.dll` arm64 sürümüyle ezilir).
+pub fn native_classifier_matches_arch(classifier: &str, ctx: &RuleContext) -> bool {
+    let lower = classifier.to_ascii_lowercase();
+    let tokens: Vec<&str> = lower.split('-').collect();
+
+    let requested = if tokens
+        .iter()
+        .any(|token| *token == "arm64" || *token == "aarch64")
+    {
+        Some("arm64")
+    } else if tokens
+        .iter()
+        .any(|token| *token == "x86_64" || *token == "amd64")
+    {
+        Some("x86_64")
+    } else if tokens
+        .iter()
+        .any(|token| *token == "x86" || *token == "i386" || *token == "32")
+    {
+        Some("x86")
+    } else if tokens.iter().any(|token| *token == "64") {
+        Some("x86_64")
+    } else {
+        None
+    };
+
+    match requested {
+        Some(arch) => ctx.arch.eq_ignore_ascii_case(arch),
+        // Mimarisi belirtilmeyen (genel) sınıflandırıcı: tüm mimarilerde geçerli.
+        None => true,
+    }
 }
 
 /// Platforma göre `natives` sınıflandırıcısını üretir (örn. `natives-windows-64`).
@@ -354,6 +433,14 @@ fn native_classifier(library: &Library, ctx: &RuleContext) -> Option<String> {
     let bits = if ctx.arch.contains("64") { "64" } else { "32" };
 
     Some(template.replace("${arch}", bits))
+}
+
+/// Sınıflandırıcı doğrudan ARM64 mü hedefliyor? (`arm64` / `aarch64`)
+pub fn is_arm64_classifier(classifier: &str) -> bool {
+    classifier
+        .to_ascii_lowercase()
+        .split('-')
+        .any(|token| token == "arm64" || token == "aarch64")
 }
 
 /// Kütüphaneleri kurallara göre ayırır: classpath jarları ve natives.
@@ -368,6 +455,18 @@ fn resolve_libraries(
     for library in &detail.libraries {
         if !evaluate_rules(&library.rules, ctx) {
             continue;
+        }
+
+        // `natives-*` sınıflandırıcılı jar'lar: işletim sistemi/mimari sınıflandırıcı
+        // adından da doğrulanır. Yeni manifestlerde `rules` yalnızca `os.name`
+        // taşır (ör. `natives-windows-arm64` x64'te de "allow" olur); mimariyi
+        // sınıflandırıcı belirler.
+        if let Some(classifier) = native_classifier_of(&library.name) {
+            if !native_classifier_matches_os(classifier, ctx)
+                || !native_classifier_matches_arch(classifier, ctx)
+            {
+                continue;
+            }
         }
 
         // 1.19+ biçimi: `natives` eşlemesi yok, sınıflandırıcı maven adında.
@@ -448,6 +547,24 @@ fn resolve_libraries(
                     library.name, classifier
                 )),
             }
+        }
+    }
+
+    // ARM64'te mimarisi belirtilmeyen (genel → pratikte x64) natives jar'ı,
+    // arm64'e özel jar varsa kullanılmaz. ARM64'e özel jar yoksa (eski
+    // sürümler) genel jar'a düşülür.
+    if ctx.arch.eq_ignore_ascii_case("arm64") {
+        let has_arm64_specific = natives
+            .iter()
+            .filter_map(|native| native_classifier_of(&native.name))
+            .any(is_arm64_classifier);
+
+        if has_arm64_specific {
+            natives.retain(|native| match native_classifier_of(&native.name) {
+                Some(classifier) => is_arm64_classifier(classifier),
+                // Eski biçim (`classifiers` eşlemesi) — kural motoru zaten süzdü.
+                None => true,
+            });
         }
     }
 
@@ -579,6 +696,26 @@ fn strip_launcher_managed_args(args: Vec<String>) -> Vec<String> {
     filtered
 }
 
+/// Launcher'ın kendisi tarafından yönetilen JVM `-D` argümanları.
+///
+/// `commands::launcher::build_args` bu iki yolu **gerçekten var olan** `natives/`
+/// klasörüne işaret edecek şekilde her platformda kendisi ekler.
+/// `version.json`'dan gelen kopyalar (ör. 26.x: `-Djava.library.path=${natives_directory}/java`)
+/// çift/çelişkili argüman üretmesin diye plan dışında tutulur.
+const LAUNCHER_MANAGED_JVM_PREFIXES: &[&str] =
+    &["-Djava.library.path=", "-Dorg.lwjgl.librarypath="];
+
+/// Launcher'ın yönettiği `-D...` argümanlarını listeden çıkarır.
+fn strip_launcher_managed_jvm_args(args: Vec<String>) -> Vec<String> {
+    args.into_iter()
+        .filter(|arg| {
+            !LAUNCHER_MANAGED_JVM_PREFIXES
+                .iter()
+                .any(|prefix| arg.starts_with(prefix))
+        })
+        .collect()
+}
+
 /// `-cp` / `-classpath` çiftlerini listeden çıkarır.
 ///
 /// Classpath planın ayrı alanıdır; launcher `-cp` bayrağını kendisi ekler.
@@ -648,11 +785,10 @@ pub fn build_launch_plan(
             resolve_argument_entries(&arguments.game, ctx, &vars, &mut warnings),
         ),
         None => {
-            // 1.12 ve öncesi: JVM argümanlarını launcher sağlar.
-            let legacy_jvm = vec![format!(
-                "-Djava.library.path={}",
-                paths.natives_dir.to_string_lossy()
-            )];
+            // 1.12 ve öncesi: `-cp`, `-Djava.library.path` ve
+            // `-Dorg.lwjgl.librarypath` launcher (`build_args`) tarafından eklenir;
+            // sürümden gelen başka JVM argümanı yoktur.
+            let legacy_jvm: Vec<String> = Vec::new();
 
             let legacy_game = match detail.minecraft_arguments.as_ref() {
                 Some(template) => template
@@ -682,7 +818,7 @@ pub fn build_launch_plan(
         version_id: detail.id.clone(),
         main_class: detail.main_class.clone(),
         classpath,
-        jvm_args: strip_classpath_args(jvm_args),
+        jvm_args: strip_launcher_managed_jvm_args(strip_classpath_args(jvm_args)),
         game_args: strip_launcher_managed_args(game_args),
         libraries: library_jars,
         natives,
@@ -1204,6 +1340,89 @@ mod rule_tests {
         assert!(result.contains("${bilinmeyen}"));
         assert_eq!(warnings.len(), 1);
     }
+
+    #[test]
+    fn natives_siniflandiricisi_ad_ve_mimari_eslesmesi() {
+        // Sınıflandırıcı ayrıştırma: yalnızca 4. parça `natives` içeriyorsa.
+        assert_eq!(
+            native_classifier_of("org.lwjgl:lwjgl:3.4.3-mojang:natives-windows"),
+            Some("natives-windows")
+        );
+        assert_eq!(
+            native_classifier_of("org.lwjgl:lwjgl:3.4.3-mojang:natives-windows-arm64"),
+            Some("natives-windows-arm64")
+        );
+        assert_eq!(native_classifier_of("org.lwjgl:lwjgl:3.3.3"), None);
+        assert_eq!(native_classifier_of("com.mojang:brigadier:1.0.18"), None);
+
+        let win64 = RuleContext::new("windows", "x86_64");
+        let win_arm = RuleContext::new("windows", "arm64");
+        let linux64 = RuleContext::new("linux", "x86_64");
+        let mac_arm = RuleContext::new("osx", "arm64");
+
+        // İşletim sistemi eşleşmesi
+        assert!(native_classifier_matches_os("natives-windows", &win64));
+        assert!(!native_classifier_matches_os("natives-linux", &win64));
+        assert!(native_classifier_matches_os(
+            "natives-macos-arm64",
+            &mac_arm
+        ));
+        assert!(native_classifier_matches_os("natives-macos", &mac_arm));
+        assert!(native_classifier_matches_os("natives-64", &linux64)); // OS belirtilmemiş
+
+        // Mimari eşleşmesi: 26.x'te `rules` os.arch taşımaz, sınıflandırıcı belirler.
+        assert!(native_classifier_matches_arch("natives-windows", &win64));
+        assert!(!native_classifier_matches_arch(
+            "natives-windows-arm64",
+            &win64
+        ));
+        assert!(native_classifier_matches_arch(
+            "natives-windows-arm64",
+            &win_arm
+        ));
+        assert!(native_classifier_matches_arch(
+            "natives-windows-x86_64",
+            &win64
+        ));
+        assert!(!native_classifier_matches_arch(
+            "natives-windows-x86",
+            &win64
+        ));
+        assert!(native_classifier_matches_arch(
+            "natives-windows-x86",
+            &RuleContext::new("windows", "x86")
+        ));
+        // Eski biçim: `natives-windows-64` / `natives-windows-32`
+        assert!(native_classifier_matches_arch("natives-windows-64", &win64));
+        assert!(!native_classifier_matches_arch(
+            "natives-windows-64",
+            &win_arm
+        ));
+        assert!(native_classifier_matches_arch(
+            "natives-windows-32",
+            &RuleContext::new("windows", "x86")
+        ));
+    }
+
+    #[test]
+    fn kullanici_yonetimli_jvm_argumanlari_ayiklanir() {
+        let args = vec![
+            "-Djava.library.path=/eski/yol/java".to_string(),
+            "-Dorg.lwjgl.librarypath=/eski/yol".to_string(),
+            "-Dorg.lwjgl.system.SharedLibraryExtractPath=/mc/natives/lwjgl".to_string(),
+            "-Djna.tmpdir=/mc/natives/jna".to_string(),
+        ];
+
+        let stripped = strip_launcher_managed_jvm_args(args);
+
+        assert_eq!(
+            stripped,
+            vec![
+                "-Dorg.lwjgl.system.SharedLibraryExtractPath=/mc/natives/lwjgl",
+                "-Djna.tmpdir=/mc/natives/jna",
+            ]
+        );
+    }
 }
 
 #[cfg(test)]
@@ -1307,11 +1526,25 @@ mod plan_tests {
         // Natives: classifiers jar'ı + modern natives artefaktı
         assert_eq!(plan.natives.len(), 2);
 
-        // JVM: -cp ayıklanmış, java.library.path çözülmüş
-        assert!(plan
-            .jvm_args
-            .iter()
-            .any(|a| a == "-Djava.library.path=/mc/natives"));
+        // JVM: `-cp` ayıklanmış; `-Djava.library.path` / `-Dorg.lwjgl.librarypath`
+        // plan dışında tutulur (launcher `build_args` gerçek natives klasörüyle
+        // her platformda kendisi ekler → çakışma olmaz).
+        assert!(
+            !plan
+                .jvm_args
+                .iter()
+                .any(|a| a.starts_with("-Djava.library.path")),
+            "jvm_args: {:?}",
+            plan.jvm_args
+        );
+        assert!(
+            !plan
+                .jvm_args
+                .iter()
+                .any(|a| a.starts_with("-Dorg.lwjgl.librarypath")),
+            "jvm_args: {:?}",
+            plan.jvm_args
+        );
         assert!(!plan.jvm_args.iter().any(|a| a == "-cp"));
         assert!(plan.jvm_args.iter().any(|a| a == "-Dos.name=Windows"));
 
@@ -1362,11 +1595,9 @@ mod plan_tests {
         )
         .expect("plan üretilemedi");
 
-        // Legacy JVM argümanı launcher tarafından sağlanır.
-        assert!(plan
-            .jvm_args
-            .iter()
-            .any(|a| a == "-Djava.library.path=/mc/natives"));
+        // Legacy sürümlerde `-Djava.library.path` / `-Dorg.lwjgl.librarypath`
+        // ve `-cp` launcher (`build_args`) tarafından eklenir → plan boş kalır.
+        assert!(plan.jvm_args.is_empty(), "jvm_args: {:?}", plan.jvm_args);
 
         // --username / --version / --gameDir / --assetsDir launcher tarafından eklenir.
         assert!(plan.game_args.is_empty(), "game_args: {:?}", plan.game_args);
@@ -1416,5 +1647,138 @@ mod plan_tests {
         );
 
         assert!(result.is_err());
+    }
+
+    /* ------------------- Modern (26.x / LWJGL 3.4) natives ------------------- */
+
+    /// 26.x manifesti: `natives-*` sınıflandırıcılı jar'lar, `os.arch` taşımayan
+    /// `rules` (arm64 de `windows` için "allow") ve `${natives_directory}/java`
+    /// gibi launcher tarafından yönetilen JVM argümanları.
+    const SAMPLE_MODERN_NATIVES: &str = r#"{
+        "id": "26.4.1",
+        "type": "release",
+        "mainClass": "net.minecraft.client.main.Main",
+        "arguments": {
+            "jvm": [
+                "-Djava.library.path=${natives_directory}/java",
+                "-Dorg.lwjgl.librarypath=${natives_directory}",
+                "-Dorg.lwjgl.system.SharedLibraryExtractPath=${natives_directory}/lwjgl",
+                "-Djava.library.path=/yanlis/yol",
+                "-cp",
+                "${classpath}"
+            ],
+            "game": ["--versionType", "${version_type}"]
+        },
+        "libraries": [
+            { "name": "org.lwjgl:lwjgl:3.4.3-mojang",
+              "downloads": { "artifact": { "path": "org/lwjgl/lwjgl/3.4.3-mojang/lwjgl-3.4.3-mojang.jar",
+                                           "sha1": "a1", "size": 1, "url": "https://example.com/lwjgl.jar" } } },
+            { "name": "org.lwjgl:lwjgl:3.4.3-mojang:natives-windows",
+              "rules": [ { "action": "allow", "os": { "name": "windows" } } ],
+              "downloads": { "artifact": { "path": "org/lwjgl/lwjgl/3.4.3-mojang/lwjgl-3.4.3-mojang-natives-windows.jar",
+                                           "sha1": "a2", "size": 2, "url": "https://example.com/nw.jar" } } },
+            { "name": "org.lwjgl:lwjgl:3.4.3-mojang:natives-windows-arm64",
+              "rules": [ { "action": "allow", "os": { "name": "windows" } } ],
+              "downloads": { "artifact": { "path": "org/lwjgl/lwjgl/3.4.3-mojang/lwjgl-3.4.3-mojang-natives-windows-arm64.jar",
+                                           "sha1": "a3", "size": 3, "url": "https://example.com/nwa.jar" } } },
+            { "name": "org.lwjgl:lwjgl:3.4.3-mojang:natives-linux",
+              "rules": [ { "action": "allow", "os": { "name": "linux" } } ],
+              "downloads": { "artifact": { "path": "org/lwjgl/lwjgl/3.4.3-mojang/lwjgl-3.4.3-mojang-natives-linux.jar",
+                                           "sha1": "a4", "size": 4, "url": "https://example.com/nl.jar" } } }
+        ]
+    }"#;
+
+    fn modern_detail() -> VersionDetail {
+        serde_json::from_str(SAMPLE_MODERN_NATIVES).expect("modern örnek ayrıştırılamadı")
+    }
+
+    #[test]
+    fn modern_natives_jar_lari_natives_listesine_girer_arm64_x64_te_elenir() {
+        let detail = modern_detail();
+        let plan = build_launch_plan(
+            &detail,
+            &RuleContext::new("windows", "x86_64"),
+            &sample_paths(),
+            &sample_identity(),
+        )
+        .expect("plan üretilemedi");
+
+        let native_names: Vec<&str> = plan.natives.iter().map(|n| n.name.as_str()).collect();
+
+        // Yalnızca x64 Windows natives jar'ı: `natives-windows-arm64` aynı
+        // `rules`'a (os.name = windows) sahip olsa da sınıflandırıcı adından elenir.
+        assert_eq!(
+            native_names,
+            vec!["org.lwjgl:lwjgl:3.4.3-mojang:natives-windows"],
+            "natives: {:?}",
+            native_names
+        );
+        assert!(plan.natives.iter().all(|native| native.is_native));
+        assert_eq!(
+            plan.natives[0].relative_path,
+            "org/lwjgl/lwjgl/3.4.3-mojang/lwjgl-3.4.3-mojang-natives-windows.jar"
+        );
+
+        // Natives jar'ları classpath'e girmez; arm64/linux jar'ları da hiç listelenmez.
+        assert!(!plan.classpath.iter().any(|path| path.contains("natives")));
+        assert!(!plan
+            .libraries
+            .iter()
+            .any(|lib| lib.name.contains("natives")));
+
+        // ARM64 makinede ise arm64 jar'ı seçilir.
+        let arm_plan = build_launch_plan(
+            &detail,
+            &RuleContext::new("windows", "arm64"),
+            &sample_paths(),
+            &sample_identity(),
+        )
+        .expect("plan üretilemedi");
+
+        assert_eq!(arm_plan.natives.len(), 1);
+        assert!(arm_plan.natives[0].name.ends_with(":natives-windows-arm64"));
+    }
+
+    #[test]
+    fn jvm_argumanlarinda_java_library_path_ve_org_lwjgl_librarypath_cakismaz() {
+        let detail = modern_detail();
+        let plan = build_launch_plan(
+            &detail,
+            &RuleContext::new("windows", "x86_64"),
+            &sample_paths(),
+            &sample_identity(),
+        )
+        .expect("plan üretilemedi");
+
+        let library_path_args: Vec<&String> = plan
+            .jvm_args
+            .iter()
+            .filter(|arg| arg.starts_with("-Djava.library.path"))
+            .collect();
+        let lwjgl_path_args: Vec<&String> = plan
+            .jvm_args
+            .iter()
+            .filter(|arg| arg.starts_with("-Dorg.lwjgl.librarypath"))
+            .collect();
+
+        // `version.json`'daki `${natives_directory}/java` gibi girdiler ayıklanır;
+        // bu iki özellik yalnızca launcher (`build_args`) tarafından eklenir.
+        assert!(
+            library_path_args.is_empty(),
+            "java.library.path plan'da kalmamalı: {:?}",
+            library_path_args
+        );
+        assert!(
+            lwjgl_path_args.is_empty(),
+            "org.lwjgl.librarypath plan'da kalmamalı: {:?}",
+            lwjgl_path_args
+        );
+
+        // Çalışma klasörleri korunur ve gerçek natives yolunu gösterir.
+        assert!(plan
+            .jvm_args
+            .iter()
+            .any(|arg| arg == "-Dorg.lwjgl.system.SharedLibraryExtractPath=/mc/natives/lwjgl"));
+        assert!(!plan.jvm_args.iter().any(|arg| arg == "-cp"));
     }
 }
