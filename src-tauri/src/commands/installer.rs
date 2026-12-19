@@ -496,29 +496,16 @@ pub async fn extract_natives_to_dir(
     Ok(extracted)
 }
 
-/// `natives/` klasöründe **kök düzeyinde** çıkarılmış native ikili var mı?
+/// `natives/` klasöründe **kök düzeyinde** çıkarılmış **LWJGL** kütüphanesi var mı?
 ///
-/// Önce platformun LWJGL kütüphanesi (`lwjgl.dll` / `liblwjgl.so` /
-/// `liblwjgl.dylib`) aranır; yoksa klasör kökündeki herhangi bir native ikili
-/// (`.dll`, `.so`, `.dylib`, `.jnilib`) yeterlidir. İç içe klasörlerdeki
-/// dosyalar (eski hatalı çıkarım: `natives/windows/x64/...`) "hazır" sayılmaz —
-/// `-Djava.library.path` kök klasörü gösterdiği için LWJGL onları bulamaz.
+/// Yalnızca platformun LWJGL ikilisi aranır: `lwjgl.dll` (LWJGL 3 ve LWJGL 2
+/// 32-bit), `lwjgl64.dll` (LWJGL 2 64-bit), `liblwjgl.so`, `liblwjgl.dylib`.
+/// Kökte rastgele başka bir dll olması (`jtracy-jni-windows.dll` gibi) profili
+/// "hazır" saymaz — E2E'de eski/bozuk kurulumda tam bu yüzden otomatik onarım
+/// tetiklenmiyordu. İç içe klasörlerdeki dosyalar (`natives/windows/x64/...`,
+/// eski hatalı çıkarım) da "hazır" sayılmaz; `-Djava.library.path` /
+/// `-Dorg.lwjgl.librarypath` kök klasörü gösterir.
 pub async fn natives_ready(natives_dir: &Path) -> bool {
-    let lwjgl_library = if cfg!(windows) {
-        "lwjgl.dll"
-    } else if cfg!(target_os = "macos") {
-        "liblwjgl.dylib"
-    } else {
-        "liblwjgl.so"
-    };
-
-    if tokio::fs::try_exists(natives_dir.join(lwjgl_library))
-        .await
-        .unwrap_or(false)
-    {
-        return true;
-    }
-
     let Ok(mut entries) = tokio::fs::read_dir(natives_dir).await else {
         return false;
     };
@@ -529,12 +516,13 @@ pub async fn natives_ready(natives_dir: &Path) -> bool {
         };
 
         if !file_type.is_file() {
+            // Alt klasörler (ör. eski `windows/x64/...`) hesaba katılmaz.
             continue;
         }
 
-        let name = entry.file_name().to_string_lossy().to_string();
+        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
 
-        if is_native_binary(&name) {
+        if is_native_binary(&name) && name.contains("lwjgl") {
             return true;
         }
     }
@@ -1677,10 +1665,16 @@ mod tests {
             .expect("iç içe dosya");
         assert!(!natives_ready(&nested).await);
 
-        // Kökte başka bir native ikili (lwjgl.dll olmasa bile) → hazır sayılır.
+        // Kökte LWJGL dışı bir dll (ör. jtracy) → hazır SAYILMAZ.
+        // E2E regresyonu: eski bozuk kurulumda (`natives/windows/x64/...` + kökte
+        // yalnızca `jtracy-jni-windows.dll`) otomatik onarım bu yüzden tetiklenmiyordu.
         let other = base.join("other");
         std::fs::create_dir_all(&other).expect("dizin");
-        std::fs::write(other.join("OpenAL.dll"), b"x").expect("dosya");
+        std::fs::write(other.join("jtracy-jni-windows.dll"), b"x").expect("dosya");
+        assert!(!natives_ready(&other).await);
+
+        // LWJGL 2'nin 64-bit ikilisi (`lwjgl64.dll`) da kabul edilir.
+        std::fs::write(other.join("lwjgl64.dll"), b"x").expect("dosya");
         assert!(natives_ready(&other).await);
 
         let _ = std::fs::remove_dir_all(&base);
