@@ -52,7 +52,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IERCNUFGNkIzMkExQUI1RDEKUldUUnRSb3FzL1phMjVtdXByK3VXcHBvRXp2UzdEa2tpZEpBeEgxWjZ5UVBjR3N6MW10Y3ZFYVMK",
       "endpoints": [
-        "https://github.com/OWNER/mineforge-launcher/releases/latest/download/latest.json"
+        "https://github.com/kerem425/mineforge-launcher/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"
