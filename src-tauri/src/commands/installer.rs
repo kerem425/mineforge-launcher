@@ -907,6 +907,23 @@ async fn install_inner(
             extract_natives_to_dir(native_jars, natives_dir.to_path_buf()).await?;
     }
 
+    /* 6) `versions/<id>/<id>.json` — standart Mojang düzeni.
+     *
+     * Önbellekteki **ham** `version.json` buraya kopyalanır. Forge/NeoForge
+     * yükleyicileri (client jar'ı bulamazlarsa) ve resmî launcher bu dosyayı
+     * bekler; `versions/<id>/<id>.jar` ile aynı klasörde durur. */
+    if let Some(raw) = crate::commands::versions::read_cached_detail_raw(app, version_id).await? {
+        let version_json = client_jar.with_extension("json");
+
+        if !tokio::fs::try_exists(&version_json).await.unwrap_or(false) {
+            if let Some(parent) = version_json.parent() {
+                tokio::fs::create_dir_all(parent).await?;
+            }
+
+            tokio::fs::write(&version_json, raw).await?;
+        }
+    }
+
     reporter.finish();
 
     Ok(result)

@@ -247,6 +247,27 @@ pub(crate) async fn read_cached_detail(
     Ok(serde_json::from_slice::<VersionDetail>(&bytes).ok())
 }
 
+/// Önbellekteki sürüm detayının **ham** (Mojang biçimi) JSON baytlarını okur.
+///
+/// `read_cached_detail` ayrıştırılmış `VersionDetail` döner; bu fonksiyon ise
+/// `minecraft/versions/<id>/<id>.json` dosyasına olduğu gibi kopyalanabilecek
+/// orijinal JSON'u verir (Forge/NeoForge yükleyicileri ve resmî launcher bu
+/// biçimi bekler).
+pub(crate) async fn read_cached_detail_raw(
+    app: &AppHandle,
+    version_id: &str,
+) -> AppResult<Option<Vec<u8>>> {
+    if !is_safe_version_id(version_id) {
+        return Err(AppError::Manifest(format!(
+            "Geçersiz sürüm kimliği: {version_id}"
+        )));
+    }
+
+    let path = detail_cache_path(app, version_id)?;
+
+    Ok(tokio::fs::read(&path).await.ok())
+}
+
 /// Sürüm detayını (`version.json`) indirir ve ayrıştırır.
 ///
 /// Akış:

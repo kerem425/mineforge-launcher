@@ -645,6 +645,95 @@ where
     })
 }
 
+/// Forge/NeoForge resmî yükleyicileri `minecraft` kökünde bir **launcher profil
+/// dosyası** (`launcher_profiles.json` ya da Microsoft Store varyantı) bulunmasını
+/// şart koşar; yoksa `There is no minecraft launcher profile in "<kök>", you need
+/// to run the launcher first!` hatasıyla çıkarlar (resmî launcher bu dosyayı
+/// kendisi oluşturur).
+///
+/// Dosya yoksa geçerli, minimal bir profil dosyası yazılır; yükleyici kurulum
+/// sonunda kendi profilini (`profiles` nesnesi) buraya ekler.
+async fn ensure_launcher_profiles(root: &Path) -> AppResult<()> {
+    const PROFILES_FILE: &str = "launcher_profiles.json";
+    const STORE_FILE: &str = "launcher_profiles_microsoft_store.json";
+
+    if tokio::fs::try_exists(root.join(PROFILES_FILE))
+        .await
+        .unwrap_or(false)
+        || tokio::fs::try_exists(root.join(STORE_FILE))
+            .await
+            .unwrap_or(false)
+    {
+        return Ok(());
+    }
+
+    tokio::fs::create_dir_all(root).await?;
+
+    // Resmî launcher'ın `launcher_profiles.json` yapısıyla uyumlu minimal içerik.
+    let content = r#"{
+  "profiles": {},
+  "settings": {
+    "crashAssistance": true,
+    "enableAnalytics": false,
+    "enableAdvanced": false,
+    "enableRelease": true,
+    "hasSeenOldMinecraft": true,
+    "javaArgs": "",
+    "keepLauncherOpen": false,
+    "locale": "en_us",
+    "openIfPinned": false,
+    "profileSorting": "lastPlayed",
+    "showOnboarding": false,
+    "showReleaseTime": true,
+    "showSnapshots": false,
+    "soundOn": true,
+    "syncForce": false,
+    "useCustomResolution": false,
+    "useNewSkin": true
+  },
+  "version": 3
+}
+"#;
+
+    tokio::fs::write(root.join(PROFILES_FILE), content.as_bytes()).await?;
+
+    Ok(())
+}
+
+/// `versions/<mc>/<mc>.json` (Mojang düzeni) yoksa önbellekteki **ham**
+/// `version.json` içeriğinden yazar.
+///
+/// Forge/NeoForge yükleyicisi client jar'ı diskte bulamazsa vanilla sürüm
+/// JSON'una (`Util.getVanillaVersion`) ihtiyaç duyar; ayrıca bu dosya
+/// `minecraft` dizininin standart düzeninin parçasıdır (resmî launcher ve
+/// diğer araçlar `versions/<id>/<id>.json` bekler).
+async fn ensure_vanilla_version_json(
+    app: &AppHandle,
+    root: &Path,
+    mc_version: &str,
+) -> AppResult<()> {
+    let path = root
+        .join("versions")
+        .join(mc_version)
+        .join(format!("{mc_version}.json"));
+
+    if tokio::fs::try_exists(&path).await.unwrap_or(false) {
+        return Ok(());
+    }
+
+    let Some(raw) = versions::read_cached_detail_raw(app, mc_version).await? else {
+        return Ok(());
+    };
+
+    if let Some(parent) = path.parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+
+    tokio::fs::write(&path, raw).await?;
+
+    Ok(())
+}
+
 /// Resmî Forge/NeoForge installer jar'ını indirir ve
 /// `java -jar installer.jar --installClient <kök>` ile çalıştırır.
 async fn install_jar_installer(
@@ -718,6 +807,17 @@ async fn install_jar_installer(
     // Installer'ı çalıştıracak Java (gereken ana sürüm temel sürümden gelir).
     let java_path =
         launcher::resolve_java(app, http, None, base_detail.required_java_major()).await?;
+
+    // Forge/NeoForge yükleyicisi `--installClient` için standart Minecraft klasör
+    // düzenini bekler: `versions/`, `libraries/`, `versions/<mc>/<mc>.json` ve en
+    // önemlisi `launcher_profiles.json` (yoksa "There is no minecraft launcher
+    // profile in ..., you need to run the launcher first!" hatasıyla çıkar).
+    for dir in [root.join("versions"), root.join("libraries")] {
+        tokio::fs::create_dir_all(&dir).await?;
+    }
+
+    ensure_launcher_profiles(root).await?;
+    ensure_vanilla_version_json(app, root, mc_version).await?;
 
     reporter.set_stage(LoaderStage::Installing);
     reporter.emit(
@@ -1512,6 +1612,68 @@ mod tests {
             versions,
             vec!["54.1.22", "54.1.2", "54.0.1", "21.4.161", "21.4.9"]
         );
+    }
+
+    #[tokio::test]
+    async fn launcher_profiles_dosyasi_eksikse_olusturulur_ve_mevcudu_ezmez() {
+        let root =
+            std::env::temp_dir().join(format!("mineforge-profiles-test-{}", uuid::Uuid::new_v4()));
+
+        // Kök dizin yokken bile dosya oluşturulur (resmî launcher'ın yapısıyla uyumlu).
+        ensure_launcher_profiles(&root)
+            .await
+            .expect("launcher_profiles.json yazılamadı");
+
+        let path = root.join("launcher_profiles.json");
+        assert!(path.is_file(), "launcher_profiles.json oluşturulmalı");
+
+        let value: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).expect("dosya okunamadı"))
+                .expect("geçerli JSON olmalı");
+        assert!(
+            value.get("profiles").is_some_and(|p| p.is_object()),
+            "profiles nesnesi olmalı: {value}"
+        );
+        assert_eq!(
+            value.get("version").and_then(|v| v.as_u64()),
+            Some(3),
+            "version = 3 olmalı"
+        );
+
+        // Var olan dosya (ör. yükleyicinin eklediği profiller) EZİLMEZ.
+        std::fs::write(
+            &path,
+            r#"{"profiles":{"neoforge-21.1.268":{"lastVersionId":"neoforge-21.1.268"}}}"#,
+        )
+        .expect("özel içerik yazılamadı");
+
+        ensure_launcher_profiles(&root).await.unwrap();
+
+        let after = std::fs::read_to_string(&path).expect("dosya okunamadı");
+        assert!(
+            after.contains("neoforge-21.1.268"),
+            "mevcut profil içeriği korunmalı: {after}"
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn microsoft_store_profil_dosyasi_varsa_yeni_dosya_yazilmaz() {
+        let root =
+            std::env::temp_dir().join(format!("mineforge-store-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).expect("dizin oluşturulamadı");
+        std::fs::write(root.join("launcher_profiles_microsoft_store.json"), "{}")
+            .expect("store dosyası yazılamadı");
+
+        ensure_launcher_profiles(&root).await.unwrap();
+
+        assert!(
+            !root.join("launcher_profiles.json").exists(),
+            "store varyantı varken ikinci dosya yazılmamalı"
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /* ------------------------- Canlı doğrulama testleri ------------------- */

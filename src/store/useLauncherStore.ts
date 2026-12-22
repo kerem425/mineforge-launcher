@@ -930,7 +930,23 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
 
     try {
       // 1) Profil oluştur (ad verilmezse sürüm kimliği kullanılır).
-      const instance = await get().createInstance(profileName?.trim() || versionId, versionId);
+      //
+      // Önceki bir yükleyici kurulumu (ör. Forge/NeoForge) başarısız olduysa
+      // geride aynı adla bir **vanilla** profil kalır; aynı adla tekrar denemek
+      // `instances_create`'in "Bu adda bir profil zaten var" hatasına takılır.
+      // Bu durumda mevcut vanilla profil yeniden kullanılır (yükleyici kurulumu
+      // başarılı olunca `instances_update` onu zaten yükleyiciye çevirir).
+      await get().refreshInstances();
+
+      const requestedName = profileName?.trim() || versionId;
+      const reusable = get().instances.find(
+        (item) =>
+          item.name.toLowerCase() === requestedName.toLowerCase() &&
+          item.mcVersion === versionId &&
+          item.loader === "vanilla",
+      );
+
+      const instance = reusable ?? (await get().createInstance(requestedName, versionId));
 
       if (!instance) {
         // `createInstance` zaten hatayı yazdı.
