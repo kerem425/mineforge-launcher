@@ -1,6 +1,6 @@
 [package]
 name = "mineforge-launcher"
-version = "0.1.0"
+version = "0.1.1"
 description = "MineForge — Modern, yüksek performanslı, çevrimdışı destekli Minecraft Launcher"
 authors = ["Arda"]
 edition = "2021"

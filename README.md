@@ -299,8 +299,8 @@ Gerçek yayın için kalan adımlar:
 `v*` biçiminde bir tag push edildiğinde (veya Actions → *Run workflow*) çalışır:
 
 ```powershell
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.1.1
+git push origin v0.1.1
 ```
 
 Akış: Node 20 + Rust stable kurulum → `npm ci` → `cargo test --lib` → `cargo check` →
@@ -404,12 +404,14 @@ Akış: Node 20 + Rust stable kurulum → `npm ci` → `cargo test --lib` → `c
 - [x] `launcher_launch_instance`: eksik yükleyici profilini otomatik kurma; eksik kütüphanelerde Fabric/Quilt onarımı, Forge/NeoForge'da Türkçe uyarı
 - [x] Frontend: sürüm ekleme modalında yükleyici + sürüm seçimi, `LoaderProgressCard`, i18n TR/EN
 
-### 🚧 Faz 5 — Cila & Yayın
-- [x] Otomatik güncelleme (Tauri updater — `updater_check` / `updater_install`, yer tutucu yapılandırma)
+### ✅ Faz 5 — Cila & Yayın
+- [x] Otomatik güncelleme (Tauri updater — `updater_check` / `updater_install`)
 - [x] Çoklu dil (TR/EN) — `src/i18n/index.ts` + Ayarlar → Dil
 - [x] GitHub Actions ile otomatik release (`.github/workflows/release.yml` — NSIS + MSI taslak sürüm)
-- [ ] Kod imzalama (sertifika) + gerçek updater anahtarı/endpoint değerleri
-- [ ] İkon/logo son rötuşları, sürüm etiketi `v0.1.0`
+- [x] Gerçek updater imza anahtarı (`pubkey`) + endpoint (`kerem425/mineforge-launcher`)
+- [x] Sürüm etiketleri: `v0.1.0` (ilk yayın) · `v0.1.1` (NeoForge/Forge düzeltmesi)
+- [ ] Kod imzalama sertifikası (SmartScreen uyarısını kaldırır)
+- [ ] İkon/logo son rötuşları
 
 ---
 
