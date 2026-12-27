@@ -23,6 +23,8 @@ export interface LauncherSettings {
   downloadConcurrency: number;
   /** Uygulama açılışında gösterilecek sayfa. */
   lastPage: LauncherPage;
+  /** Microsoft girişi için Azure uygulama (client) kimliği; boşsa giriş kapalı. */
+  microsoftClientId: string;
 }
 
 /** `settings_update` için kısmi güncelleme isteği. */

@@ -292,6 +292,47 @@ döndürüldü.
 
 ---
 
+## ADIM 5.5 — Orijinal (Microsoft) hesap girişi  ·  [x] P1
+
+**Hedef:** "Microsoft ile Giriş Yap" akışının gerçekten çalışması — kullanıcı
+kod ayrı bir terminalden ortam değişkeni ayarlamak zorunda kalmadan.
+
+**Sorun:** `commands/auth.rs` içindeki `microsoft_client_id()` yalnızca
+`MINEFORGE_MS_CLIENT_ID` ortam değişkenine bakıyordu; tanımlı değilse
+`DEFAULT_MS_CLIENT_ID` ("0000…") yer tutucusu yüzünden giriş
+*"Azure uygulama kimliği (client_id) tanımlı değil"* hatasıyla duruyordu.
+Yani uç kullanıcı için orijinal hesap girişi **kapalıydı**.
+
+**Görevler:**
+- [x] `models/settings.rs`: `LauncherSettings.microsoft_client_id`
+      (`microsoftClientId`, varsayılan boş) + `SettingsPatch.microsoft_client_id`;
+      `normalized()` değeri kırpar.
+- [x] `commands/auth.rs`: `resolve_client_id(env, settings)` — öncelik
+      **ortam değişkeni → `settings.json`**; ikisi de boş/yer tutucuysa Türkçe
+      hata ("Ayarlar → Microsoft hesabı bölümünden … girin").
+      `microsoft_client_id(app)` async; `auth_microsoft_start` `AppHandle` aldı.
+- [x] Frontend: `LauncherSettings.microsoftClientId` tipi, store'da
+      `microsoftClientId` + `setMicrosoftClientId` (debounce'lı kalıcı yazım),
+      Ayarlar sayfasında **"Microsoft hesabı"** kartı (girdi + Kaydet +
+      Yapılandırıldı/Yapılandırılmadı rozeti + 3 maddelik açıklama).
+- [x] i18n: 9 yeni anahtar (tr + en).
+- [x] Testler: `istemci_kimligi_cozuluyor` (öncelik sırası, kırpma, yer tutucu
+      reddi), `microsoft_client_id_kirpilir_ve_yamayla_guncellenir`.
+
+**Kullanım (uç kullanıcı):**
+
+1. https://portal.azure.com → *Microsoft Entra ID → App registrations → New registration*
+2. Desteklenen hesap türü: **kişisel Microsoft hesapları** (consumers)
+3. *Authentication → Allow public client flows* = **Yes** (cihaz kodu akışı)
+4. Uygulama (istemci) kimliğini kopyala
+5. MineForge → **Ayarlar → Microsoft hesabı** → yapıştır → **Kaydet**
+6. **Kütüphane → Microsoft ile Giriş Yap** → kod + microsoft.com/link
+
+Token'lar yine OS keyring'de saklanır; `client_id` gizli bilgi değildir
+(yalnızca giriş ekranını gösterir), bu yüzden düz ayar dosyasında tutulabilir.
+
+---
+
 ## ADIM 6 — Sidebar sürümünü dinamik yap  ·  [ ] P1
 
 **Hedef:** `Launcher v0.1.0` sabit yazısı sürümle birlikte görünsün.

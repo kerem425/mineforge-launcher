@@ -40,6 +40,11 @@ pub struct LauncherSettings {
     pub download_concurrency: u32,
     /// Uygulama açılışında gösterilecek sayfa.
     pub last_page: String,
+    /// Microsoft girişi için Azure uygulama (client) kimliği.
+    ///
+    /// Boşsa Microsoft ile giriş devre dışıdır (Ayarlar sayfasından girilir).
+    /// `MINEFORGE_MS_CLIENT_ID` ortam değişkeni bu değeri geçersiz kılar.
+    pub microsoft_client_id: String,
 }
 
 impl Default for LauncherSettings {
@@ -49,6 +54,7 @@ impl Default for LauncherSettings {
             language: DEFAULT_LANGUAGE.to_string(),
             download_concurrency: DEFAULT_DOWNLOAD_CONCURRENCY,
             last_page: DEFAULT_LAST_PAGE.to_string(),
+            microsoft_client_id: String::new(),
         }
     }
 }
@@ -82,6 +88,9 @@ impl LauncherSettings {
                 .download_concurrency
                 .clamp(MIN_DOWNLOAD_CONCURRENCY, MAX_DOWNLOAD_CONCURRENCY),
             last_page: last_page.to_string(),
+            // Yalnızca kırpılır; geçerlilik denetimi giriş anında `auth` tarafında
+            // yapılır (kullanıcıya anlaşılır Türkçe hata verilebilsin).
+            microsoft_client_id: self.microsoft_client_id.trim().to_string(),
         }
     }
 }
@@ -96,6 +105,7 @@ pub struct SettingsPatch {
     pub language: Option<String>,
     pub download_concurrency: Option<u32>,
     pub last_page: Option<String>,
+    pub microsoft_client_id: Option<String>,
 }
 
 impl SettingsPatch {
@@ -115,6 +125,10 @@ impl SettingsPatch {
                 .last_page
                 .clone()
                 .unwrap_or_else(|| base.last_page.clone()),
+            microsoft_client_id: self
+                .microsoft_client_id
+                .clone()
+                .unwrap_or_else(|| base.microsoft_client_id.clone()),
         }
     }
 }
@@ -183,6 +197,7 @@ mod tests {
             language: "en".to_string(),
             download_concurrency: 4,
             last_page: "mods".to_string(),
+            ..LauncherSettings::default()
         };
 
         let json = serde_json::to_string(&settings).expect("serilestirme");
@@ -212,6 +227,7 @@ mod tests {
             language: "en".to_string(),
             download_concurrency: 4,
             last_page: "mods".to_string(),
+            ..LauncherSettings::default()
         };
 
         let patch = SettingsPatch {
@@ -232,5 +248,42 @@ mod tests {
         let merged = language_patch.apply(&base);
         assert_eq!(merged.language, "tr");
         assert_eq!(merged.memory_mb, 6144);
+    }
+
+    #[test]
+    fn microsoft_client_id_kirpilir_ve_yamayla_guncellenir() {
+        let base = LauncherSettings::default();
+        assert!(base.microsoft_client_id.is_empty());
+
+        // Boşluklar kırpılır.
+        let padded = LauncherSettings {
+            microsoft_client_id: "  abc-def-123  ".to_string(),
+            ..LauncherSettings::default()
+        };
+        assert_eq!(padded.normalized().microsoft_client_id, "abc-def-123");
+
+        // Yama ile güncellenir, yamada yoksa korunur.
+        let patch = SettingsPatch {
+            microsoft_client_id: Some("11111111-2222-3333-4444-555555555555".to_string()),
+            ..SettingsPatch::default()
+        };
+        let merged = patch.apply(&base);
+        assert_eq!(
+            merged.microsoft_client_id,
+            "11111111-2222-3333-4444-555555555555"
+        );
+
+        let other = SettingsPatch {
+            memory_mb: Some(2048),
+            ..SettingsPatch::default()
+        };
+        assert_eq!(
+            other.apply(&merged).microsoft_client_id,
+            "11111111-2222-3333-4444-555555555555"
+        );
+
+        // JSON alanı camelCase.
+        let json = serde_json::to_string(&merged).expect("serilestirme");
+        assert!(json.contains("\"microsoftClientId\""));
     }
 }

@@ -120,30 +120,44 @@ fn fallback_token_file(app: &AppHandle) -> AppResult<PathBuf> {
     Ok(config_dir(app)?.join(TOKEN_FALLBACK_FILE))
 }
 
-/// Azure istemci kimliğini çözer (ortam değişkeni → varsayılan sabit).
+/// Azure istemci kimliğini çözer.
 ///
-/// Yer tutucu değer kullanılıyorsa Türkçe, yönlendirici bir hata döner.
-pub(crate) fn resolve_client_id(env_value: Option<&str>) -> AppResult<String> {
-    let value = env_value
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .unwrap_or(DEFAULT_MS_CLIENT_ID);
+/// Öncelik sırası:
+/// 1. `MINEFORGE_MS_CLIENT_ID` ortam değişkeni (geliştirici/test geçersiz kılması)
+/// 2. `settings.json → microsoftClientId` (Ayarlar sayfasından girilir)
+/// 3. Hiçbiri yoksa Türkçe, yönlendirici hata
+pub(crate) fn resolve_client_id(
+    env_value: Option<&str>,
+    settings_value: Option<&str>,
+) -> AppResult<String> {
+    let candidates = [env_value, settings_value];
 
-    if value == DEFAULT_MS_CLIENT_ID {
-        return Err(AppError::Config(
-            "Microsoft girişi için Azure uygulama kimliği (client_id) tanımlı değil. \
-             `MINEFORGE_MS_CLIENT_ID` ortam değişkenini ayarlayın veya kaynak koddaki \
-             `DEFAULT_MS_CLIENT_ID` sabitini güncelleyin."
-                .to_string(),
-        ));
+    for candidate in candidates.into_iter().flatten() {
+        let value = candidate.trim();
+
+        if !value.is_empty() && value != DEFAULT_MS_CLIENT_ID {
+            return Ok(value.to_string());
+        }
     }
 
-    Ok(value.to_string())
+    Err(AppError::Config(
+        "Microsoft girişi için Azure uygulama kimliği (client_id) tanımlı değil. \
+         Ayarlar → Microsoft hesabı bölümünden uygulama kimliğinizi girin \
+         (veya `MINEFORGE_MS_CLIENT_ID` ortam değişkenini ayarlayın)."
+            .to_string(),
+    ))
 }
 
-fn microsoft_client_id() -> AppResult<String> {
+/// Etkin istemci kimliği: ortam değişkeni → `settings.json`.
+async fn microsoft_client_id(app: &AppHandle) -> AppResult<String> {
     let env_value = std::env::var("MINEFORGE_MS_CLIENT_ID").ok();
-    resolve_client_id(env_value.as_deref())
+
+    let settings_value = crate::commands::settings::load_settings(app)
+        .await
+        .map(|settings| settings.microsoft_client_id)
+        .unwrap_or_default();
+
+    resolve_client_id(env_value.as_deref(), Some(settings_value.as_str()))
 }
 
 /* ------------------------------ Token deposu ----------------------------- */
@@ -525,6 +539,53 @@ pub(crate) fn map_poll_error(error: &str, description: Option<&str>) -> AppResul
 
 /* -------------------- Microsoft cihaz kodu: akış adımları ----------------- */
 
+/// Microsoft OAuth hata yanıtını (`{"error": "…", "error_description": "…"}`)
+/// kullanıcıya gösterilecek Türkçe mesaja çevirir.
+///
+/// Örnek: yanlış/eksik `client_id` → `invalid_client`
+/// (AADSTS700016). Ham İngilizce metin yerine ne yapılacağını söyleriz.
+pub(crate) fn oauth_error_message(
+    status: reqwest::StatusCode,
+    body: &str,
+    context: &str,
+) -> String {
+    #[derive(Deserialize, Default)]
+    struct OAuthError {
+        #[serde(default)]
+        error: String,
+        #[serde(default)]
+        error_description: String,
+    }
+
+    let parsed: OAuthError = serde_json::from_str(body).unwrap_or_default();
+    let code = parsed.error.trim();
+
+    let message = match code {
+        "invalid_client" | "unauthorized_client" => {
+            "Girdiğiniz Azure uygulama kimliği (client_id) geçersiz ya da cihaz kodu \
+             akışına izin verilmemiş. Ayarlar → Microsoft hesabı bölümünden kimliği \
+             kontrol edin (Azure'da \"genel istemci akışları\" etkin olmalı)."
+                .to_string()
+        }
+        "invalid_scope" => {
+            "İstenen izinler (scope) reddedildi. Azure uygulamasına `XboxLive.signin` \
+             iznini ekleyin."
+                .to_string()
+        }
+        "" => format!("{context} başarısız (HTTP {status})."),
+        other => format!("{context} başarısız: {other} (HTTP {status})."),
+    };
+
+    // İngilizce ayrıntıyı (AADSTS kodu) kısa tutarak ekle — destek için faydalı.
+    let detail = parsed.error_description.trim();
+    if detail.is_empty() {
+        message
+    } else {
+        let short: String = detail.chars().take(180).collect();
+        format!("{message} [{short}]")
+    }
+}
+
 /// Ağ hatasını Türkçe mesaja çevirir.
 fn network_error(what: &str, err: reqwest::Error) -> AppError {
     AppError::Other(format!(
@@ -718,8 +779,11 @@ async fn complete_microsoft_login(
 ///
 /// Frontend: `invoke("auth_microsoft_start")`
 #[tauri::command]
-pub async fn auth_microsoft_start(state: State<'_, AppState>) -> AppResult<MsDeviceCode> {
-    let client_id = microsoft_client_id()?;
+pub async fn auth_microsoft_start(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> AppResult<MsDeviceCode> {
+    let client_id = microsoft_client_id(&app).await?;
 
     let response = state
         .http
@@ -731,9 +795,13 @@ pub async fn auth_microsoft_start(state: State<'_, AppState>) -> AppResult<MsDev
         .map_err(|err| network_error("Microsoft girişi", err))?;
 
     if !response.status().is_success() {
-        return Err(AppError::Other(format!(
-            "Microsoft cihaz kodu isteği başarısız (HTTP {}).",
-            response.status()
+        let status = response.status();
+        let body = response.text().await.unwrap_or_default();
+
+        return Err(AppError::Other(oauth_error_message(
+            status,
+            &body,
+            "Microsoft cihaz kodu isteği",
         )));
     }
 
@@ -764,7 +832,7 @@ pub async fn auth_microsoft_poll(
     state: State<'_, AppState>,
     device_code: String,
 ) -> AppResult<MsPollStatus> {
-    let client_id = microsoft_client_id()?;
+    let client_id = microsoft_client_id(&app).await?;
 
     let response = state
         .http
@@ -827,7 +895,7 @@ pub(crate) async fn refresh_microsoft_account(
     app: &AppHandle,
     http: &reqwest::Client,
 ) -> AppResult<Account> {
-    let client_id = microsoft_client_id()?;
+    let client_id = microsoft_client_id(app).await?;
 
     let saved = read_saved_account(app).await.ok_or_else(|| {
         AppError::NotFound("Kayıtlı hesap yok. Önce Microsoft ile giriş yapın.".to_string())
@@ -894,15 +962,74 @@ mod tests {
 
     #[test]
     fn istemci_kimligi_cozuluyor() {
-        assert_eq!(resolve_client_id(Some("abc-123")).unwrap(), "abc-123");
+        // 1) Ortam değişkeni önceliklidir.
+        assert_eq!(
+            resolve_client_id(Some("abc-123"), Some("settings-id")).unwrap(),
+            "abc-123"
+        );
 
-        // Boş / yer tutucu değerler Türkçe yönlendirmeli hata verir.
-        assert!(resolve_client_id(None).is_err());
-        assert!(resolve_client_id(Some("   ")).is_err());
-        assert!(resolve_client_id(Some(DEFAULT_MS_CLIENT_ID)).is_err());
+        // 2) Ortam değişkeni yoksa Ayarlar'daki değer kullanılır.
+        assert_eq!(
+            resolve_client_id(None, Some("settings-id")).unwrap(),
+            "settings-id"
+        );
+        assert_eq!(
+            resolve_client_id(Some("   "), Some("settings-id")).unwrap(),
+            "settings-id"
+        );
+        // Boşluklar kırpılır.
+        assert_eq!(
+            resolve_client_id(None, Some("  settings-id  ")).unwrap(),
+            "settings-id"
+        );
 
-        let message = resolve_client_id(None).unwrap_err().to_string();
+        // 3) Boş / yer tutucu değerler Türkçe yönlendirmeli hata verir.
+        assert!(resolve_client_id(None, None).is_err());
+        assert!(resolve_client_id(Some("   "), Some("  ")).is_err());
+        assert!(resolve_client_id(Some(DEFAULT_MS_CLIENT_ID), None).is_err());
+        // Yer tutucu ayar değeri de kabul edilmez.
+        assert!(resolve_client_id(None, Some(DEFAULT_MS_CLIENT_ID)).is_err());
+
+        let message = resolve_client_id(None, None).unwrap_err().to_string();
+        assert!(message.contains("Ayarlar"));
         assert!(message.contains("MINEFORGE_MS_CLIENT_ID"));
+    }
+
+    #[test]
+    fn oauth_hatasi_turkce_mesaja_cevrilir() {
+        let status = reqwest::StatusCode::BAD_REQUEST;
+
+        // Yanlış client_id → kullanıcı Ayarlar sayfasına yönlendirilir.
+        let invalid = oauth_error_message(
+            status,
+            r#"{"error":"invalid_client","error_description":"AADSTS700016: Application with identifier was not found"}"#,
+            "Microsoft cihaz kodu isteği",
+        );
+        assert!(invalid.contains("Azure uygulama kimliği"));
+        assert!(invalid.contains("Ayarlar"));
+        assert!(invalid.contains("AADSTS700016"));
+
+        // Scope hatası ayrı mesaj.
+        let scope = oauth_error_message(
+            status,
+            r#"{"error":"invalid_scope","error_description":""}"#,
+            "Microsoft cihaz kodu isteği",
+        );
+        assert!(scope.contains("XboxLive.signin"));
+
+        // Bilinmeyen hata kodu mesaja eklenir.
+        let other = oauth_error_message(
+            status,
+            r#"{"error":"temporarily_unavailable"}"#,
+            "Microsoft cihaz kodu isteği",
+        );
+        assert!(other.contains("temporarily_unavailable"));
+        assert!(other.contains("400"));
+
+        // Gövde JSON değilse HTTP durum koduyla genel mesaj döner.
+        let plain = oauth_error_message(status, "not-json", "Microsoft cihaz kodu isteği");
+        assert!(plain.contains("Microsoft cihaz kodu isteği"));
+        assert!(plain.contains("400"));
     }
 
     #[test]

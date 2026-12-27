@@ -132,6 +132,18 @@ const tr: Dict = {
   "settings.concurrency.value": "{n} eşzamanlı",
   "settings.concurrency.hint":
     "Yüksek değer daha hızlı indirir; bağlantınız yavaşsa düşürün (1-16).",
+  "settings.ms.title": "Microsoft hesabı",
+  "settings.ms.desc": "Orijinal (Microsoft) hesapla giriş için Azure uygulama kimliği",
+  "settings.ms.configured": "Yapılandırıldı",
+  "settings.ms.notConfigured": "Yapılandırılmadı",
+  "settings.ms.placeholder": "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
+  "settings.ms.save": "Kaydet",
+  "settings.ms.hint1":
+    "Azure portalında bir uygulama kaydedin: genel istemci (public client) + \"cihaz kodu akışı\" etkin olmalı.",
+  "settings.ms.hint2":
+    "Bu kimlik gizli bir bilgi değildir; yalnızca Microsoft giriş ekranını gösterir. Token'lar OS keyring'de saklanır.",
+  "settings.ms.hint3":
+    "Kimlik girilince Kütüphane sayfasındaki \"Microsoft ile Giriş Yap\" akışı çalışır.",
   "settings.jre.title": "Otomatik JRE (Adoptium Temurin)",
   "settings.jre.desc":
     "Eksik Java sürümlerini tek tıkla indir (runtimes/java-<sürüm> altına kurulur)",
@@ -462,6 +474,18 @@ const en: Dict = {
   "settings.concurrency.value": "{n} concurrent",
   "settings.concurrency.hint":
     "Higher values download faster; lower it if your connection is slow (1-16).",
+  "settings.ms.title": "Microsoft account",
+  "settings.ms.desc": "Azure application ID for signing in with a real (Microsoft) account",
+  "settings.ms.configured": "Configured",
+  "settings.ms.notConfigured": "Not configured",
+  "settings.ms.placeholder": "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
+  "settings.ms.save": "Save",
+  "settings.ms.hint1":
+    "Register an app in the Azure portal: it must be a public client with the \"device code flow\" enabled.",
+  "settings.ms.hint2":
+    "This ID is not a secret — it only shows the Microsoft sign-in page. Tokens are stored in the OS keyring.",
+  "settings.ms.hint3":
+    "Once the ID is set, the \"Sign in with Microsoft\" flow on the Library page works.",
   "settings.jre.title": "Automatic JRE (Adoptium Temurin)",
   "settings.jre.desc":
     "Download missing Java versions with one click (installed under runtimes/java-<version>)",

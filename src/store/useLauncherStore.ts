@@ -244,6 +244,9 @@ interface LauncherState {
   /** Ayarlar dosyası en az bir kez okundu mu (bootstrap göstergesi). */
   settingsLoaded: boolean;
   loadSettings: () => Promise<void>;
+  /** Microsoft girişi için Azure istemci kimliği (Ayarlar'dan girilir). */
+  microsoftClientId: string;
+  setMicrosoftClientId: (microsoftClientId: string) => void;
 
   /* Dil (i18n) — localStorage önbellek + settings.json kalıcı */
   language: Language;
@@ -915,6 +918,7 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
   /* ------------------------------- Ayarlar ------------------------------- */
   memoryMb: 4096,
   downloadConcurrency: 8,
+  microsoftClientId: "",
   settingsLoaded: false,
 
   /** Ayarları `settings.json`'dan yükler (bootstrap). */
@@ -930,6 +934,7 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       set((state) => ({
         memoryMb: settings.memoryMb,
         language: settings.language,
+        microsoftClientId: settings.microsoftClientId ?? "",
         downloadConcurrency: settings.downloadConcurrency,
         settingsLoaded: true,
         // Kayıtlı sayfa geçerliyse açılışta ona dön.
@@ -954,6 +959,15 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
   setDownloadConcurrency: (downloadConcurrency) => {
     set({ downloadConcurrency });
     queueSettingsPatch({ downloadConcurrency }, (err) => set({ error: toErrorMessage(err) }));
+  },
+
+  /** Azure istemci kimliğini günceller ve kalıcı yazar (Microsoft girişi). */
+  setMicrosoftClientId: (microsoftClientId) => {
+    const trimmed = microsoftClientId.trim();
+    set({ microsoftClientId: trimmed });
+    queueSettingsPatch({ microsoftClientId: trimmed }, (err) =>
+      set({ error: toErrorMessage(err) }),
+    );
   },
 
   /* Dil (i18n) */

@@ -220,14 +220,27 @@ UI bunu `ErrorBanner` bileşeninde gösterir; ham panic/stacktrace asla gösteri
 
 ### Microsoft girişi (cihaz kodu) yapılandırması
 
-`auth_microsoft_start` bir Azure uygulama (`client_id`) kimliği ister. Tanımlı değilse
-Türkçe bir yapılandırma hatası döner. İki yolla verilebilir:
+`auth_microsoft_start` bir Azure uygulama (`client_id`) kimliği ister. Çözümleme sırası:
 
-1. **Ortam değişkeni (önerilen):** `MINEFORGE_MS_CLIENT_ID=<azure-client-id>` ile uygulamayı başlatın.
-2. **Sabit:** `src-tauri/src/commands/auth.rs` içindeki `DEFAULT_MS_CLIENT_ID` değerini değiştirin.
+1. **Ortam değişkeni:** `MINEFORGE_MS_CLIENT_ID=<azure-client-id>` (geliştirici geçersiz kılması)
+2. **`settings.json → microsoftClientId`:** **Ayarlar → Microsoft hesabı** kartından girilir
+   (uç kullanıcı için önerilen yol; değer `settings.json`'a kalıcı yazılır)
+3. Hiçbiri yoksa Türkçe yapılandırma hatası döner ve kullanıcı Ayarlar sayfasına yönlendirilir
+
+`client_id` **gizli bilgi değildir** (yalnızca Microsoft giriş ekranını gösterir); bu yüzden
+düz ayar dosyasında tutulabilir. Token'lar ise yalnızca OS keyring'de saklanır.
 
 Azure Portal'da uygulama: *Kimlik doğrulama → Genel istemci akışlarına izin ver = Evet*
 ("cihaz kodu akışı" etkin) ve **kişisel Microsoft hesapları** için `consumers` uç noktası kullanılır.
+
+**Kurulum adımları (uç kullanıcı):**
+
+1. https://portal.azure.com → *Microsoft Entra ID → App registrations → New registration*
+2. Desteklenen hesap türü: **kişisel Microsoft hesapları**
+3. *Authentication → Allow public client flows* = **Yes**
+4. Uygulama (istemci) kimliğini kopyalayın
+5. MineForge → **Ayarlar → Microsoft hesabı** → yapıştırın → **Kaydet**
+6. **Kütüphane → Microsoft ile Giriş Yap** → kod + `microsoft.com/link`
 
 Token'lar **OS keyring**'inde saklanır (`com.mineforge.launcher` / `microsoft-tokens`):
 Windows Credential Manager, macOS Keychain veya Linux Secret Service. Keyring kullanılamazsa
