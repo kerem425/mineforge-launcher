@@ -25,6 +25,7 @@
 - [Tauri Komut Sözleşmesi](#-tauri-komut-sözleşmesi)
 - [Faz Planı](#-faz-planı)
 - [Katkı Kuralları](#-katkı-kuralları)
+- [Sıradaki Adımlar (ADIMLAR.md)](ADIMLAR.md)
 - [Lisans](#-lisans)
 
 ---
@@ -78,6 +79,8 @@ minecraft launcher/
 ├── .clinerules                  # Proje çalışma kuralları (teknoloji, git, raporlama)
 ├── .github/workflows/release.yml# Windows NSIS + MSI derlemesi → taslak sürüm
 ├── .gitignore                   # node_modules, src-tauri/target, instances, runtimes...
+├── ADIMLAR.md                   # Sıradaki adımlar (yol haritası) — sırayla yapılır
+├── CHANGELOG.md                 # Sürüm değişiklik kaydı (v0.1.0, v0.1.1)
 ├── index.html                   # Vite giriş noktası
 ├── package.json                 # Frontend bağımlılıkları ve script'ler
 ├── tsconfig.json                # TS yapılandırması (@/* alias)

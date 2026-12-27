@@ -1,0 +1,435 @@
+# 🪜 MineForge Launcher — Sıradaki Adımlar
+
+> **Son güncelleme:** 2026-12-26 · **Yayındaki sürüm:** `v0.1.1`
+> Bu dosya, `.clinerules` kurallarına uygun olarak **sırayla** yapılacak
+> adımların tek kaynağıdır. Bir adım bitince kutusu işaretlenir, commit atılır
+> ve sıradakine geçilir.
+
+---
+
+## 📌 Nasıl Kullanılır?
+
+1. Adımlar **bu sırayla** yapılır; bir adım tamamen bitmeden sonrakine geçilmez
+   (istisna: dış bağımlılık bekleyen adımlar işaretlenir, atlanır).
+2. Her adımda uyulacak kural: `.clinerules` → `cargo fmt --all -- --check`,
+   `cargo check`, `cargo test --lib`, `npm run build`; Conventional Commits +
+   **Türkçe** commit mesajı; remote varsa `git push`; 4 başlıklı Türkçe rapor.
+3. Yeni bir fikir çıkarsa `## 💡 Fikir Havuzu` altına eklenir, sırası
+   gelince yukarı taşınır.
+4. Adım tamamlanınca `[ ]` → `[x]` yapılır, alttaki "Durum" satırı güncellenir.
+
+---
+
+## 🧭 Mevcut Durum (başlangıç noktası)
+
+| Başlık | Değer |
+|---|---|
+| Sürüm | `0.1.1` (5 dosyada hizalı; `v0.1.0` ve `v0.1.1` tag'leri uzakta) |
+| Branch | `main` ⟷ `origin/main` eşit, çalışma ağacı temiz |
+| Repo | `github.com/kerem425/mineforge-launcher` (**private**) |
+| Release | `v0.1.1` yayında: NSIS `.exe` (2,78 MB) + MSI (3,82 MB) + `.sig`'ler + `latest.json` |
+| CI | `.github/workflows/release.yml` — tag'de `cargo test --lib`, `cargo check`, `npm run build`, NSIS+MSI, taslak release |
+| Test | `cargo test --lib` → 104 passed / 0 failed (7 canlı test ignore) |
+| Kod | Rust ~11,5k satır (29 dosya) · TS/TSX ~5,8k satır (22 dosya) |
+| Sözleşme | 36 Tauri komutu · 9 event · 273 i18n anahtarı × TR/EN |
+
+### Bilinen açıklar (bu dosyanın çıkış nedeni)
+
+1. **Updater çalışmıyor:** repo private → `releases/latest/download/latest.json`
+   anonim isteğe **404** dönüyor → "Güncelleme kontrol et" hata veriyor.
+2. **Yerel git'te iki hesap kayıtlı:** `Nedz-z` (yetkisiz) ve `kerem425`
+   (sahip). GCM'de karışıklık yaratabilir.
+3. **Sürüm bump'ı elle:** 5 dosya + CHANGELOG + tag elle yapılıyor.
+4. **Kod imzalama yok:** SmartScreen "bilinmeyen yayıncı" uyarısı.
+5. **CI'da `cargo fmt --check` yok.**
+6. **`settings.json` yok:** Ayarlar'daki global RAM yalnızca bellekte;
+   yeni profillere uygulanmıyor, yeniden başlatınca sıfırlanıyor.
+7. **Sidebar'da `Launcher v0.1.0` sabit yazıyor** (sürüm 0.1.1'e rağmen).
+8. **Rust'tan gelen dinamik mesajlar Türkçe sabit** (EN arayüzde de Türkçe).
+9. **`LICENSE` dosyası yok** (repo public yapılmadan önce gerekli).
+10. **Mod güncelleme kontrolü yok** (kurulan mod güncellenmiyor).
+11. **`crash-reports/*.txt` okunmuyor**, GameConsole sanallaştırma yok.
+12. **E2E betikleri repoda değil** (yalnızca bu oturumda kullanıldı).
+
+---
+
+## 🗂 Adım Dizini
+
+| # | Adım | Öncelik | Durum |
+|---:|---|---|---|
+| 1 | Repo görünürlüğü + updater'ın gerçekten çalışması | **P0** | ⬜ |
+| 2 | `LICENSE` (MIT) + README lisans bölümü | **P0** | ⬜ |
+| 3 | Yerel git kimlik temizliği + `bump-version` scripti | P1 | ⬜ |
+| 4 | CI sertleştirme: `cargo fmt --check`, `cargo audit` | P1 | ⬜ |
+| 5 | `settings.json` kalıcılığı (global RAM/dil/pencere) | P1 | ⬜ |
+| 6 | Sidebar sürümünü dinamik yap (`getVersion()`) | P1 | ⬜ |
+| 7 | Mod güncelleme kontrolü (Modrinth hash lookup) | P1 | ⬜ |
+| 8 | Rust mesajlarının i18n'i (yapısal mesaj + UI'da `t()`) | P2 | ⬜ |
+| 9 | E2E betiklerini repoya al + CI smoke | P2 | ⬜ |
+| 10 | Modpack arama (Modrinth `project_type:modpack`) + `.mrpack` dışa aktarma | P2 | ⬜ |
+| 11 | Çoklu hesap desteği | P2 | ⬜ |
+| 12 | UX rötuşları: toast, crash-reports, sanallaştırma, tray, tema | P3 | ⬜ |
+| 13 | Kod imzalama sertifikası (dış bağımlılık: sertifika) | P3 | ⬜ |
+| 14 | CHANGELOG otomasyonu (git-cliff) + release gövdesi | P3 | ⬜ |
+
+---
+
+## ADIM 1 — Repo görünürlüğü ve updater'ın gerçekten çalışması  ·  [ ] P0
+
+**Hedef:** `Ayarlar → Güncelleme kontrol et` düğmesinin uç kullanıcıda
+çalışması: `v0.1.0` kurulu bir makinede **v0.1.1**'i görüp indirebilmek.
+
+**Sorun:** Repo `private` → `https://github.com/kerem425/mineforge-launcher/releases/latest/download/latest.json`
+anonim istekte **404** dönüyor. Tauri updater'ın `endpoints`'i bu adresi
+kullanıyor (`src-tauri/tauri.conf.json`).
+
+**Görevler:**
+- [ ] Repoyu **public** yap: GitHub → *Settings → General → Danger Zone →
+      Change repository visibility → Public* (onay yazısını kopyala/yaz).
+- [ ] (Alternatif: repo private kalacaksa) `latest.json` + kurulum dosyalarını
+      herkese açık bir adrese taşı (public bir repo / CDN) ve
+      `plugins.updater.endpoints` değerini güncelle + yeni sürüm çıkar.
+- [ ] Doğrula: `Invoke-WebRequest https://github.com/kerem425/mineforge-launcher/releases/latest/download/latest.json`
+      → **HTTP 200** ve `"version": "0.1.1"`.
+- [ ] Eski **v0.1.0** kurulumunda *Ayarlar → Güncelleme kontrol et* → "Yeni
+      sürüm mevcut: v0.1.1" → **Kur** → indirme/`updater://progress`/imza
+      doğrulama → uygulamanın yeniden başlaması.
+- [ ] `CHANGELOG.md` / `README.md`'de indirme bağlantılarının anonim çalıştığını
+      teyit et.
+
+**Kabul kriteri:** Anonim (oturumsuz) bir makinede `latest.json` 200 dönüyor
+**ve** v0.1.0 → v0.1.1 güncellemesi uygulama içinden tamamlanıyor.
+
+**Riskler:** Repo public olunca tüm geçmiş görünür — sır/token taraması yapılmalı
+(`git log -p | Select-String -Pattern "token|secret|password"` benzeri kontrol).
+`TAURI_SIGNING_PRIVATE_KEY` repoda **değil** (sadece GitHub Secret'ta) → güvenli.
+
+---
+
+## ADIM 2 — `LICENSE` (MIT) ve README lisans bölümü  ·  [ ] P0
+
+**Hedef:** Public repo için yasal netlik. Şu an `LICENSE` dosyası **yok**
+(README'de yalnızca "Lisans" başlığı var).
+
+**Görevler:**
+- [ ] Kökte `LICENSE` dosyası (MIT, yıl `2026`, telif `Arda (kerem425)`).
+- [ ] `README.md → ## 📄 Lisans` bölümünü MIT metnine/bağlantısına göre yaz.
+- [ ] `package.json` içine `"license": "MIT"` (opsiyonel ama tutarlı).
+- [ ] `src-tauri/Cargo.toml` içine `license = "MIT"` (opsiyonel).
+
+**Kabul kriteri:** GitHub repo sayfasında lisans "MIT" olarak görünüyor;
+README lisans bölümü `LICENSE` ile çelişmiyor.
+
+---
+
+## ADIM 3 — Yerel git kimlik temizliği + `bump-version` scripti  ·  [ ] P1
+
+**Hedef:** (a) Push'ta hesap karışıklığı olmasın, (b) sürüm çıkışı tek komut
+olsun.
+
+**Görevler:**
+- [ ] `git-credential-manager github logout Nedz-z` (yetkisiz hesabı kaldır;
+      `kerem425` kalsın). Doğrula: `git-credential-manager github list` →
+      yalnızca `kerem425`.
+- [ ] `scripts/bump-version.ps1`:
+      - girdi: `0.1.2` (veya `patch|minor|major`)
+      - `package.json`, `package-lock.json` (2 yer), `src-tauri/Cargo.toml`,
+        `src-tauri/Cargo.lock` (`mineforge-launcher` girdisi),
+        `src-tauri/tauri.conf.json` güncellenir
+      - `CHANGELOG.md` başına `## [x.y.z] — YYYY-MM-DD` taslağı ekler
+      - `npm run build`, `cargo check`, `cargo test --lib` çalıştırır
+      - commit (`chore(release): vX.Y.Z surum yukseltmesi`) + annotated tag
+        (`vX.Y.Z`) + `git push origin main` + `git push origin vX.Y.Z`
+      - `-DryRun` bayrağı: yalnızca ne değişeceğini yazar
+- [ ] `README.md`'ye "Sürüm çıkarma" kısa bölümü (`scripts/bump-version.ps1 0.1.2`).
+
+**Kabul kriteri:** `-DryRun` doğru 5 dosyayı listeliyor; gerçek çalıştırmada
+tag push'u release workflow'unu tetikliyor.
+
+---
+
+## ADIM 4 — CI sertleştirme: `cargo fmt --check`, `cargo audit`  ·  [ ] P1
+
+**Hedef:** Bozuk format/lisans ihlali CI'da yakalansın.
+
+**Görevler:**
+- [ ] `.github/workflows/release.yml` içine `cargo fmt --all -- --check` adımı
+      (`cargo check` öncesi).
+- [ ] (Opsiyonel) `cargo audit` + `npm audit --audit-level=high` adımları;
+      bulgu çıkarsa `dependabot.yml` ile otomatik PR.
+- [ ] `.github/dependabot.yml` (cargo + npm, haftalık).
+- [ ] README → "CI / Release" bölümünde adımları güncelle.
+
+**Kabul kriteri:** Tag'siz de tetiklenebilen bir `workflow_dispatch` koşusunda
+tüm adımlar yeşil; format hatası bilerek eklenip CI'ın kırmızıya döndüğü görülür.
+
+---
+
+## ADIM 5 — `settings.json` kalıcılığı  ·  [ ] P1
+
+**Hedef:** Ayarlar gerçekten kalıcı olsun ve profillere uygulansın.
+
+**Bugün:** `store.memoryMb` yalnızca bellekte; `instances_create` çağrısı
+`memoryMb` göndermiyor (`{ name, mcVersion }`) → yeni profiller her zaman 4096 MB
+ile açılıyor, uygulama yeniden başlayınca RAM seçimi sıfırlanıyor.
+
+**Görevler:**
+- [ ] `models/settings.rs`: `LauncherSettings { memory_mb, language,
+      download_concurrency, last_page }` (`camelCase`).
+- [ ] `commands/settings.rs`: `settings_get` / `settings_update` komutları;
+      dosya: `app_data_dir/settings.json` (atomik yazım: `.tmp` + rename).
+      Eksik/bozuk dosya → varsayılanlar (4096 MB, `tr`, 8 eşzamanlı).
+- [ ] `lib.rs`'e iki komutu kaydet.
+- [ ] `store` bootstrap: ayarları yükle; `setMemoryMb` → `settings_update` +
+      iyimser güncelleme.
+- [ ] `createInstance`: `args: { name, mcVersion, memoryMb, minMemoryMb }`
+      (mevcut Rust `CreateInstanceArgs` alanları zaten var).
+- [ ] `HomePage` "RAM" kartı global ayarı, profil kartları kendi `memoryMb`'sini
+      göstermeye devam etsin.
+- [ ] Testler: dosya gidiş-dönüş, bozuk JSON → varsayılan, `memory_mb` clamp.
+
+**Kabul kriteri:** Ayarlar'dan 6144 MB seçip uygulamayı yeniden başlatınca
+değer korunuyor; bu ayardan sonra oluşturulan yeni profilin `memoryMb` değeri
+6144 oluyor.
+
+---
+
+## ADIM 6 — Sidebar sürümünü dinamik yap  ·  [ ] P1
+
+**Hedef:** `Launcher v0.1.0` sabit yazısı sürümle birlikte görünsün.
+
+**Bugün:** `src/components/Sidebar.tsx` → `Launcher v0.1.0` (sürüm 0.1.1'e rağmen).
+
+**Görevler:**
+- [ ] `@tauri-apps/api/app` → `getVersion()` ile gerçek sürüm (tarayıcıda
+      `import.meta.env`/`package.json` yedeği).
+- [ ] Store'a `appVersion` (bootstrap'ta bir kez) veya Sidebar'da `useEffect`.
+- [ ] `HomePage` yol haritası / hakkında kartında da aynı değeri kullan.
+
+**Kabul kriteri:** Sidebar `Launcher v0.1.1` gösteriyor; `tauri.conf.json`
+sürümü değişince ekran da değişiyor (kod dokunmadan).
+
+---
+
+## ADIM 7 — Mod güncelleme kontrolü  ·  [ ] P1
+
+**Hedef:** Kurulu modlar için "güncelleme var" tespiti ve tek tık güncelleme.
+
+**Görevler:**
+- [ ] `commands/modrinth.rs` (veya `instances.rs`):
+      - `mods_check_updates(instance_id)` → `mods/` altındaki jar'ların **SHA1**'i
+        ile `GET /v2/version_file/{sha1}?algorithm=sha1` → proje + sürüm bilgisi
+      - proje için `GET /v2/project/{id}/version` (mcVersion + loader filtreli) →
+        daha yeni sürüm var mı? (`date_published` / `version_number` karşılaştırması)
+      - dönüş: `ModUpdateInfo { fileName, projectId, projectTitle, currentVersion,
+        latestVersion, latestVersionId, latestFileName, hasUpdate }`
+      - dosya hash'i Modrinth'te bulunamazsa `projectId: null` (bilinmiyor) —
+        uyarı değil, sessiz atla
+- [ ] `modrinth_install_mod` zaten var → güncelleme için yeniden kullan
+      (eski jar'ı `mods_delete_mod` ile kaldır, yenisini kur).
+- [ ] Frontend: `InstalledModsPanel` → "Güncellemeleri kontrol et" düğmesi, satır
+      başına "güncelleme var" rozeti + **Güncelle**; üstte **Hepsini güncelle**.
+- [ ] i18n anahtarları (TR/EN): `im.checkUpdates`, `im.updateAvailable`,
+      `im.update`, `im.updateAll`, `im.upToDate`.
+- [ ] Testler: hash→proje eşleme (mock JSON), sürüm karşılaştırma, bulunamayan
+      hash davranışı.
+
+**Kabul kriteri:** Eski sürüm Sodium kurulu profilde "güncelleme var" görünüyor;
+**Güncelle** → yeni jar iner, eski silinir, liste yenilenir.
+
+**Not:** Modrinth API'si hash ile arama için `POST /v2/version_files` (çoklu) da
+destekler — tek istekte 50+ dosya sorgulanabilir.
+
+---
+
+## ADIM 8 — Rust mesajlarının i18n'i  ·  [ ] P2
+
+**Hedef:** EN arayüzde Türkçe satır kalmasın.
+
+**Bugün:** `InstallProgress.message`, `LoaderInstallProgress.message`,
+`MrpackProgress.message`, `ModInstallProgress.message`, `JavaInstallProgress.message`
+ve `CrashAnalysis.title/detail/suggestions` Rust'ta **Türkçe sabit** üretiliyor;
+`updater` mesajları da öyle.
+
+**Yaklaşım (tercih edilen):** Rust **yapısal** veri göndersin, UI metni üretsin.
+- [ ] `InstallProgress`: `stage` zaten var → `message` yerine UI'da
+      `t("install.stage." + stage)`; dosya/sayaç alanları aynı kalır.
+- [ ] `LoaderInstallProgress`: `stage` + `label`; aşama mesajları UI'da.
+- [ ] `MrpackProgress`: `stage` + sayaçlar; mesaj UI'da.
+- [ ] `CrashAnalysis`: `code: "oom" | "sigkill" | "java_version" | "class_not_found"
+      | "mod_conflict" | "opengl" | "access_violation" | "stack_overflow"
+      | "normal" | "unknown"`, `severity`, `params` (suggestions için anahtar
+      listesi) → UI `t("crash.<code>.title")` vb.
+- [ ] `updater_check` / `updater_install`: `configured`, `available`, `version`,
+      `currentVersion` alanları yeterli; `message` alanı **kaldırılmaz** (API
+      uyumu için) ama UI artık kendi metnini kullanır (zaten böyle).
+- [ ] `java.rs` / `loader.rs` / `versions.rs` hata metinleri: `AppError`
+      mesajları **Türkçe kalır** (kural gereği) — yalnızca ilerleme/analiz
+      metinleri çevrilir.
+- [ ] i18n: TR/EN `install.*`, `crash.*` anahtarları; `i18n` eşitlik kontrolü.
+
+**Kabul kriteri:** Arayüz EN iken kurulum + çökme + loader ilerlemesinde Türkçe
+karakterli/kelimeli satır yok (kullanıcı adları/Minecraft logları hariç).
+
+---
+
+## ADIM 9 — E2E betiklerini repoya al + CI smoke  ·  [ ] P2
+
+**Hedef:** Bu oturumda kullanılan gerçek pencere testleri kalıcı olsun.
+
+**Görevler:**
+- [ ] `scripts/e2e/cdp.mjs` (WebView2 `--remote-debugging-port` ile CDP istemcisi:
+      `eval`, `shot`, `mouse`, `info`) — repoya ekle.
+- [ ] `scripts/e2e/smoke.ps1`: uygulamayı debug/release exe ile açar,
+      `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222`
+      verir, şu senaryoları koşar ve **çıkış koduna** yazar:
+      1. Ana sayfa render (`body.innerText.length > 200`)
+      2. Dil TR↔EN geçişi + `localStorage` kalıcılığı
+      3. Sürüm ekle modalı açılır, manifest listesi gelir
+      4. `SkinPreview` sürükleme açısı değişir
+      5. Güncelleme kontrolü hata verse de uygulama çökmez
+- [ ] `.github/workflows/smoke.yml`: `workflow_dispatch` + PR'da (opsiyonel)
+      Windows runner'da `npm run build` sonrası build + smoke.
+- [ ] `README.md` → "E2E test" kısa bölümü.
+
+**Kabul kriteri:** `smoke.ps1` yerelde yeşil; Actions'ta manuel tetiklemede
+yeşil.
+
+---
+
+## ADIM 10 — Modpack arama + `.mrpack` dışa aktarma  ·  [ ] P2
+
+**Hedef:** Modrinth'in modpack ekosistemine giriş.
+
+**Görevler:**
+- [ ] `modrinth_search_mods` girişine `project_type` parametresi (default `mod`;
+      modpack araması `project_type:modpack` facet'i ile).
+- [ ] `ModsPage`: "Modlar / Mod paketleri" alt sekmesi; modpack sonuçları için
+      detay panelinde **"Profili oluştur ve kur"** (mevcut `installer_import_mrpack`
+      dosya yolu istiyor → yeni `installer_install_modpack_version(projectId, versionId)`
+      yani `.mrpack` dosyasını indirip içe aktarma akışı).
+- [ ] `installer_export_mrpack(instance_id, out_path)`:
+      - `modrinth.index.json` üret: `game`, `versionId`, `name`, `files[]`
+        (mods/ altındaki jar'lar → Modrinth hash lookup ile `path`/`downloads`/`hashes`;
+        tanınmayan jar'lar `overrides/mods/` altına)
+      - `overrides/` (config, options.txt, resourcepacks…) ekle
+      - zip yaz (`zip` crate, deflate)
+- [ ] i18n + testler (index JSON üretimi, bilinmeyen jar → overrides).
+
+**Kabul kriteri:** Bir modpack aramadan profil oluşturulabiliyor; mevcut profil
+`.mrpack` olarak dışa aktarılıp başka yerde içe aktarılabiliyor.
+
+---
+
+## ADIM 11 — Çoklu hesap desteği  ·  [ ] P2
+
+**Hedef:** Birden fazla Microsoft/çevrimdışı hesap arasında hızlı geçiş.
+
+**Görevler:**
+- [ ] `accounts.json` (liste) + `activeAccountId`; `account.json` geriye uyumlu
+      (ilk açılışta taşı).
+- [ ] Keyring anahtarı hesap başına: `microsoft-tokens-<uuid>` (eski
+      `microsoft-tokens` bir kez taşınır).
+- [ ] `auth_list_accounts`, `auth_set_active_account`, `auth_remove_account`.
+- [ ] Sidebar: hesap değiştirici (dropdown + "Hesap ekle").
+- [ ] Testler: liste gidiş-dönüşü, migration.
+
+**Kabul kriteri:** İki hesapla giriş yapılıyor; Sidebar'dan geçiş yapıldığında
+"Oyna" seçili hesapla başlatıyor.
+
+---
+
+## ADIM 12 — UX rötuşları  ·  [ ] P3
+
+- [ ] **Toast bildirimleri** (`components/Toast.tsx` + store kuyruğu):
+      başarı/hata/ilerleme; `ErrorBanner` tek başına yetersiz.
+- [ ] **`crash-reports/*.txt` okuma**: oyun çıkışında dosyayı bulup çökme
+      kartına "raporu aç" bağlantısı + ilk 20 satırı göster.
+- [ ] **GameConsole sanallaştırma** (300+ satırda akıcı; bağımlılık eklemeden
+      basit pencereleme veya `content-visibility`).
+- [ ] **Sistem tepsisi (tray)** — kural gereği **yeni bağımlılık önce onay** → sorulacak.
+- [ ] **Tema seçimi** (yalnızca koyu / sistem) — CSS değişkenleri.
+- [ ] **Sürükle-bırak `.mrpack`**: pencereye dosya bırakma → içe aktarma modali.
+- [ ] **Pencere boyutu/konumu hatırlama** (settings.json'a `window` alanı —
+      ADIM 5 ile birlikte yapılabilir).
+
+---
+
+## ADIM 13 — Kod imzalama sertifikası  ·  [ ] P3 · ⏳ dış bağımlılık
+
+**Hedef:** SmartScreen "bilinmeyen yayıncı" uyarısını kaldırmak.
+
+**Görevler:**
+- [ ] Sertifika edin (EV kod imzalama veya OV; yıllık ücretli, kimlik doğrulaması
+      gerekir — **dış bağımlılık**, kullanıcı yapar).
+- [ ] `tauri.conf.json → bundle.windows`:
+      `certificateThumbprint`, `digestAlgorithm: "sha256"`,
+      `timestampUrl: "http://timestamp.digicert.com"`.
+- [ ] CI: `CERT_PFX` / `CERT_PASSWORD` GitHub Secret'ları; workflow'da `.pfx`
+      içe aktarma adımı.
+- [ ] Doğrula: kurulum `.exe` özelliklerinde "Dijital İmzalar" sekmesi.
+
+---
+
+## ADIM 14 — CHANGELOG otomasyonu + release gövdesi  ·  [ ] P3
+
+**Görevler:**
+- [ ] `git-cliff` yapılandırması (`cliff.toml`) — Conventional Commits'ten
+      `CHANGELOG.md` üretimi.
+- [ ] `.github/workflows/release.yml`: `releaseBody` yerine cliff çıktısı
+      (veya öncesinde dosyaya yaz → `releaseBodyFile`).
+- [ ] `scripts/bump-version.ps1` (ADIM 3) ile entegre.
+
+---
+
+## 📝 Yapılan Adımların Günlüğü
+
+| Tarih | Adım | Commit | Not |
+|---|---|---|---|
+| 2026-12-26 | `ADIMLAR.md` oluşturuldu | `docs(roadmap): siradaki adimlar dosyasi eklendi` | v0.1.1 sonrası yol haritası |
+
+---
+
+## 💡 Fikir Havuzu (sırası gelince yukarı taşınır)
+
+- **Mod filtreleri:** ModsPage'te yükleyici / MC sürümü çipleriyle daraltma
+  (sunucu tarafında `loaders`+`game_versions` filtreli istek).
+- **Mod sürümü sabitleme (pin):** bir profilde mod sürümlerini kilitle, geri al.
+- **Profil dışa/içe aktarma:** `.mineforge-profile.zip` (instances.json satırı +
+  `mods/`, `config/`, `options.txt`).
+- **Kayıt (saves) yedeği:** zip + geri yükleme, ekran görüntüleri galerisi.
+- **Sunucu listesi + hızlı bağlan:** `--quickPlayMultiplayer` (LaunchPlan zaten
+  argümanı taşıyor) — mini sunucu listesi UI'ı.
+- **Tamir et (Verify & repair):** eksik/bozuk kütüphane, asset, natives
+  dosyalarını yeniden indir; `natives_ready` altyapısı hazır.
+- **İndirme devamlılık (Range):** yarıda kalan indirmeleri sürdür; eşzamanlılık
+  ayarı (settings.json).
+- **Java yönetimi ekranı:** kurulu JRE'ler + "yönetilen JRE'yi sil".
+- **Yönetilen JRE güncellemesi:** Adoptium "latest" değişince bildirim.
+- **Bağımlılık grafiği:** mod çakışması / eksik zorunlu bağımlılık uyarıları.
+- **Resource pack / shader pack yönetimi** (Modrinth kategori + kurulum).
+- **Toplu güncelleme + ana sayfada "güncelleme var" rozeti.**
+- **Tanılama paketi:** son loglar + `instances.json` + java listesi zip'i.
+- **JVM bayrakları:** kullanıcı seçimli ek JVM argümanları (profil ayarları).
+- **Tema (açık/koyu) + aksan rengi.**
+- **Linux / macOS build matrisi** (kod platform-agnostik).
+- **i18n dil ekleme:** DE/ES (sözlük yapısı hazır).
+- **Otomatik başlatma (Windows startup) opsiyonu.**
+
+---
+
+## ⚠️ Uyulacak Notlar
+
+- **ADIM 1–2 birlikte yapılmalı:** repo public yapılmadan önce `LICENSE`
+  eklenmiş olmalı.
+- **Yeni bağımlılık kuralı:** `.clinerules` gereği yeni crate/npm paketi
+  eklemeden önce **kullanıcıya sorulur** (ör. tray, sanallaştırma).
+- **Sırlar:** `TAURI_SIGNING_PRIVATE_KEY` yalnızca GitHub Secret ve yerel
+  `~/.tauri/mineforge.key`'te; repoya asla girmez.
+- **Tag → sürüm:** `v*` tag push'u release workflow'unu tetikler ve **taslak**
+  release oluşturur; yayımlamak elle (API/UI) yapılır.
+- **Her adım sonunda:** `cargo fmt --all -- --check`, `cargo check`,
+  `cargo test --lib`, `npm run build` → Conventional Commit (Türkçe) → `git push`.
+
+
+
