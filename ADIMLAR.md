@@ -24,10 +24,10 @@
 
 | Başlık | Değer |
 |---|---|
-| Sürüm | `0.1.1` (5 dosyada hizalı; `v0.1.0` ve `v0.1.1` tag'leri uzakta) |
+| Sürüm | `0.1.2` (5 dosyada hizalı; `v0.1.0`, `v0.1.1`, `v0.1.2` tag'leri uzakta) |
 | Branch | `main` ⟷ `origin/main` eşit, çalışma ağacı temiz |
-| Repo | `github.com/kerem425/mineforge-launcher` (**private**) |
-| Release | `v0.1.1` yayında: NSIS `.exe` (2,78 MB) + MSI (3,82 MB) + `.sig`'ler + `latest.json` |
+| Repo | `github.com/kerem425/mineforge-launcher` (**public**, lisans `GPL-3.0`) |
+| Release | `v0.1.2` yayında: NSIS `.exe` (2,78 MB) + MSI (3,82 MB) + `.sig`'ler + `latest.json` |
 | CI | `.github/workflows/release.yml` — tag'de `cargo test --lib`, `cargo check`, `npm run build`, NSIS+MSI, taslak release |
 | Test | `cargo test --lib` → 104 passed / 0 failed (7 canlı test ignore) |
 | Kod | Rust ~11,5k satır (29 dosya) · TS/TSX ~5,8k satır (22 dosya) |
@@ -35,21 +35,20 @@
 
 ### Bilinen açıklar (bu dosyanın çıkış nedeni)
 
-1. **Updater çalışmıyor:** repo private → `releases/latest/download/latest.json`
-   anonim isteğe **404** dönüyor → "Güncelleme kontrol et" hata veriyor.
-2. **Yerel git'te iki hesap kayıtlı:** `Nedz-z` (yetkisiz) ve `kerem425`
-   (sahip). GCM'de karışıklık yaratabilir.
-3. **Sürüm bump'ı elle:** 5 dosya + CHANGELOG + tag elle yapılıyor.
-4. **Kod imzalama yok:** SmartScreen "bilinmeyen yayıncı" uyarısı.
-5. **CI'da `cargo fmt --check` yok.**
-6. **`settings.json` yok:** Ayarlar'daki global RAM yalnızca bellekte;
-   yeni profillere uygulanmıyor, yeniden başlatınca sıfırlanıyor.
-7. **Sidebar'da `Launcher v0.1.0` sabit yazıyor** (sürüm 0.1.1'e rağmen).
-8. **Rust'tan gelen dinamik mesajlar Türkçe sabit** (EN arayüzde de Türkçe).
-9. **`LICENSE` dosyası yok** (repo public yapılmadan önce gerekli).
-10. **Mod güncelleme kontrolü yok** (kurulan mod güncellenmiyor).
-11. **`crash-reports/*.txt` okunmuyor**, GameConsole sanallaştırma yok.
-12. **E2E betikleri repoda değil** (yalnızca bu oturumda kullanıldı).
+1. ~~**Updater çalışmıyor:** repo private → 404~~ → ✅ **çözüldü** (repo public +
+   imza anahtarı hizalandı; v0.1.0 → v0.1.2 güncellemesi doğrulandı).
+2. ~~**Yerel git'te iki hesap kayıtlı:** `Nedz-z` + `kerem425`~~ → ✅ **çözüldü**
+   (`git-credential-manager github logout Nedz-z`; yalnızca `kerem425`).
+3. **Sürüm bump'ı elle:** 5 dosya + CHANGELOG + tag elle yapılıyor (ADIM 3).
+4. **Kod imzalama yok:** SmartScreen "bilinmeyen yayıncı" uyarısı (ADIM 13).
+5. **CI'da `cargo fmt --check` yok** (ADIM 4).
+6. **`settings.json` yok:** Ayarlar'daki global RAM yalnızca bellekte (ADIM 5).
+7. **Sidebar'da `Launcher v0.1.0` sabit yazıyor** (sürüm 0.1.2'ye rağmen — ADIM 6).
+8. **Rust'tan gelen dinamik mesajlar Türkçe sabit** (ADIM 8).
+9. ~~**`LICENSE` dosyası yok**~~ → ✅ **çözüldü** (GPL-3.0 eklendi).
+10. **Mod güncelleme kontrolü yok** (ADIM 7).
+11. **`crash-reports/*.txt` okunmuyor**, GameConsole sanallaştırma yok (ADIM 12).
+12. **E2E betikleri repoda değil** (ADIM 9).
 
 ---
 
@@ -57,7 +56,7 @@
 
 | # | Adım | Öncelik | Durum |
 |---:|---|---|---|
-| 1 | Repo görünürlüğü + updater'ın gerçekten çalışması | **P0** | ⬜ |
+| 1 | Repo görünürlüğü + updater'ın gerçekten çalışması | **P0** | ✅ |
 | 2 | `LICENSE` (GPL-3.0) + README lisans bölümü | **P0** | ✅ |
 | 3 | Yerel git kimlik temizliği + `bump-version` scripti | P1 | ⬜ |
 | 4 | CI sertleştirme: `cargo fmt --check`, `cargo audit` | P1 | ⬜ |
@@ -74,31 +73,38 @@
 
 ---
 
-## ADIM 1 — Repo görünürlüğü ve updater'ın gerçekten çalışması  ·  [ ] P0
+## ADIM 1 — Repo görünürlüğü ve updater'ın gerçekten çalışması  ·  [x] P0
 
 **Hedef:** `Ayarlar → Güncelleme kontrol et` düğmesinin uç kullanıcıda
-çalışması: `v0.1.0` kurulu bir makinede **v0.1.1**'i görüp indirebilmek.
+çalışması: `v0.1.0` kurulu bir makinede **v0.1.2**'yi görüp indirebilmek.
 
 **Sorun:** Repo `private` → `https://github.com/kerem425/mineforge-launcher/releases/latest/download/latest.json`
 anonim istekte **404** dönüyor. Tauri updater'ın `endpoints`'i bu adresi
 kullanıyor (`src-tauri/tauri.conf.json`).
 
 **Görevler:**
-- [ ] Repoyu **public** yap: GitHub → *Settings → General → Danger Zone →
-      Change repository visibility → Public* (onay yazısını kopyala/yaz).
-- [ ] (Alternatif: repo private kalacaksa) `latest.json` + kurulum dosyalarını
-      herkese açık bir adrese taşı (public bir repo / CDN) ve
-      `plugins.updater.endpoints` değerini güncelle + yeni sürüm çıkar.
-- [ ] Doğrula: `Invoke-WebRequest https://github.com/kerem425/mineforge-launcher/releases/latest/download/latest.json`
-      → **HTTP 200** ve `"version": "0.1.1"`.
-- [ ] Eski **v0.1.0** kurulumunda *Ayarlar → Güncelleme kontrol et* → "Yeni
-      sürüm mevcut: v0.1.1" → **Kur** → indirme/`updater://progress`/imza
-      doğrulama → uygulamanın yeniden başlaması.
-- [ ] `CHANGELOG.md` / `README.md`'de indirme bağlantılarının anonim çalıştığını
-      teyit et.
+- [x] Repoyu **public** yap (GitHub API `PATCH /repos/... {private:false}` →
+      `visibility=public`, GitHub lisansı `GPL-3.0` algıladı).
+- [x] Geçmişte sır taraması (`ghp_`, `github_pat_`, `AKIA…`, private key,
+      `.env`) → bulgu yok.
+- [x] Doğrula: anonim `latest.json` → **HTTP 200**, `"version": "0.1.2"`;
+      NSIS `.exe` HEAD → **200** (2,9 MB).
+- [x] **Ek hata bulundu ve düzeltildi:** v0.1.0/v0.1.1 uygulamalarına gömülü
+      `pubkey` (key id `D1B51A2A…`) ile CI imza anahtarı (`E6061F99…`) farklı
+      anahtar çiftleriydi → `The signature was created with a different key
+      than the one provided`. GitHub Secret `TAURI_SIGNING_PRIVATE_KEY`,
+      pubkey ile eşleşen anahtara döndürüldü (`mineforge.key.bak`), lokal
+      `~/.tauri/mineforge.key` de aynı anahtara çevrildi; `v0.1.2` bu anahtarla
+      imzalandı.
+- [x] Eski **v0.1.0** kurulumunda *Ayarlar → Güncelleme kontrol et* → "Yeni
+      sürüm mevcut: v0.1.2" → **Kur** → indirme/`updater://progress`/imza
+      doğrulama → uygulamanın yeniden başlaması. *(doğrulandı: registry
+      `DisplayVersion 0.1.2`, uygulama yeniden başladı, CDP açık)*
+- [x] `CHANGELOG.md` / `README.md`'de indirme bağlantılarının anonim çalıştığını
+      teyit et (WebClient ile oturumsuz `latest.json` + NSIS exe 200).
 
 **Kabul kriteri:** Anonim (oturumsuz) bir makinede `latest.json` 200 dönüyor
-**ve** v0.1.0 → v0.1.1 güncellemesi uygulama içinden tamamlanıyor.
+**ve** v0.1.0 → v0.1.2 güncellemesi uygulama içinden tamamlanıyor.
 
 **Riskler:** Repo public olunca tüm geçmiş görünür — sır/token taraması yapılmalı
 (`git log -p | Select-String -Pattern "token|secret|password"` benzeri kontrol).
@@ -391,6 +397,7 @@ yeşil.
 |---|---|---|---|
 | 2026-12-26 | `ADIMLAR.md` oluşturuldu | `docs(roadmap): siradaki adimlar dosyasi eklendi` | v0.1.1 sonrası yol haritası |
 | 2026-12-26 | **ADIM 2 — LICENSE (GPL-3.0)** | `docs(license): GPL-3.0 lisans dosyasi ve lisans alanlari eklendi` | LICENSE + README + package.json + Cargo.toml |
+| 2026-12-27 | **ADIM 1 — repo public + updater** | `chore(release): v0.1.2 surum yukseltmesi` | Repo public, CI imza anahtarı pubkey ile hizalandı, v0.1.0 → v0.1.2 güncellemesi doğrulandı |
 
 ---
 
@@ -430,6 +437,11 @@ yeşil.
   eklemeden önce **kullanıcıya sorulur** (ör. tray, sanallaştırma).
 - **Sırlar:** `TAURI_SIGNING_PRIVATE_KEY` yalnızca GitHub Secret ve yerel
   `~/.tauri/mineforge.key`'te; repoya asla girmez.
+- **İmza anahtarı (2026-12-27 itibarıyla):** `~/.tauri/mineforge.key`
+  (parolasız, key id `D1B51A2A…`) ↔ GitHub Secret `TAURI_SIGNING_PRIVATE_KEY`
+  **aynı**. `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` secret'ı **yok** (anahtar
+  parolasız; varsa "Wrong password for that key" hatası). `mineforge.key.new`
+  dosyası kullanılmıyor (eski, hizalanmamış anahtar).
 - **Tag → sürüm:** `v*` tag push'u release workflow'unu tetikler ve **taslak**
   release oluşturur; yayımlamak elle (API/UI) yapılır.
 - **Her adım sonunda:** `cargo fmt --all -- --check`, `cargo check`,
