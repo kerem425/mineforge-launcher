@@ -177,20 +177,50 @@ Test sonrası `git reset --hard` + `git tag -d v0.1.3` ile geri alındı (sürü
 
 ---
 
-## ADIM 4 — CI sertleştirme: `cargo fmt --check`, `cargo audit`  ·  [ ] P1
+## ADIM 4 — CI sertleştirme: `cargo fmt --check`, `cargo audit`  ·  [x] P1
 
 **Hedef:** Bozuk format/lisans ihlali CI'da yakalansın.
 
 **Görevler:**
-- [ ] `.github/workflows/release.yml` içine `cargo fmt --all -- --check` adımı
+- [x] `.github/workflows/release.yml` içine `cargo fmt --all -- --check` adımı
       (`cargo check` öncesi).
-- [ ] (Opsiyonel) `cargo audit` + `npm audit --audit-level=high` adımları;
+- [x] (Opsiyonel) `cargo audit` + `npm audit --audit-level=high` adımları;
       bulgu çıkarsa `dependabot.yml` ile otomatik PR.
-- [ ] `.github/dependabot.yml` (cargo + npm, haftalık).
-- [ ] README → "CI / Release" bölümünde adımları güncelle.
+- [x] `.github/dependabot.yml` (cargo + npm + github-actions, haftalık).
+- [x] README → "CI / Release" bölümünde adımları güncelle.
+
+**Ek olarak yapılanlar:**
+- **Yeni `.github/workflows/ci.yml`** (push `**` + PR + `workflow_dispatch`):
+  ayrı bir CI akışı; kalite kapıları `cargo fmt --all -- --check` → `cargo check`
+  → `cargo test --lib` → `npm run build`, ardından rapor amaçlı
+  `cargo audit` + `npm audit --audit-level=high` (`continue-on-error: true`).
+  `concurrency: ci-${{ github.ref }}` + `cancel-in-progress` aynı branch'te eski
+  koşuyu iptal eder. `dtolnay/rust-toolchain@stable` üzerine `components: rustfmt`
+  eklendi (fmt adımı için); `cargo-audit` binary'si `taiki-e/install-action@v2`
+  ile hızlı kurulur.
+- **dependabot.yml**: cargo (`/src-tauri`), npm (`/`) ve `github-actions`
+  ekosistemleri; npm'de `frontend-toolchain` (react/vite/tailwindcss/typescript)
+  ve `types` (`@types/*` + `@tauri-apps/*`) grupları. Başlangıçta başlıklar
+  `chore(deps)(deps): …` çift kapsamlıydı → `prefix: "chore"` + `include: "scope"`
+  yapılarak `chore(deps): …` biçimine getirildi (kapsamı dependabot ekliyor).
 
 **Kabul kriteri:** Tag'siz de tetiklenebilen bir `workflow_dispatch` koşusunda
 tüm adımlar yeşil; format hatası bilerek eklenip CI'ın kırmızıya döndüğü görülür.
+
+**Canlı doğrulama (2026-12-27, GitHub Actions):**
+
+| Run | Commit | Branch | Sonuç |
+|---|---|---|---|
+| `52142228228` | `78fc508` | `main` | ✅ **success** (ilk ci.yml koşusu, ~1 dk — rust-cache) |
+| `52143138001` | `9e60a1f` | `main` | ✅ **success** (push `**` genişletmesi) |
+| `52143345902` | `df6d703` | `ci-format-test` | ❌ **failure** — adım 7 `cargo fmt --check` düştü, adım 8+ **skipped** |
+
+- Kırmızı test: geçici `ci-format-test` branch'ine `error.rs` içine
+  `pub fn bicim_testi(a:i32,b:i32)->i32{a+b}` (bilerek bozuk biçim) commit'lendi;
+  yerelde `cargo fmt --all -- --check` **EXIT=-1**, CI'da aynı adım **failure**,
+  sonraki adımlar atlandı. Branch (uzak + yerel) silindi, `main` temiz kaldı.
+- Dependabot eklenir eklenmez **12 PR** açtı (5 cargo, 4 npm/grup, 3 actions) ve
+  her PR'da `ci.yml` koşmaya başladı → DEPENDABOT ↔ CI entegrasyonu canlı.
 
 ---
 

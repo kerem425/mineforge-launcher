@@ -3,6 +3,9 @@ version: 2
 # Bağımlılık güncellemeleri: haftada bir PR.
 # CI (.github/workflows/ci.yml) her PR'da biçim + derleme + test koşar;
 # `cargo audit` / `npm audit --audit-level=high` bulguları bu PR'lara dönüşür.
+#
+# Commit mesajı notu: kapsamı (deps / deps-dev) dependabot kendisi ekler
+# (`include: scope`), bu yüzden prefix sade `chore` bırakılır → "chore(deps): bump ..."
 updates:
   # --- Rust (src-tauri) -----------------------------------------------------
   - package-ecosystem: "cargo"
@@ -12,8 +15,8 @@ updates:
       day: "monday"
     open-pull-requests-limit: 5
     commit-message:
-      prefix: "chore(deps)"
-      prefix-development: "chore(deps-dev)"
+      prefix: "chore"
+      prefix-development: "chore"
       include: "scope"
     labels:
       - "dependencies"
@@ -27,8 +30,8 @@ updates:
       day: "monday"
     open-pull-requests-limit: 5
     commit-message:
-      prefix: "chore(deps)"
-      prefix-development: "chore(deps-dev)"
+      prefix: "chore"
+      prefix-development: "chore"
       include: "scope"
     labels:
       - "dependencies"
@@ -57,7 +60,7 @@ updates:
       day: "monday"
     open-pull-requests-limit: 5
     commit-message:
-      prefix: "chore(ci)"
+      prefix: "chore"
       include: "scope"
     labels:
       - "dependencies"
