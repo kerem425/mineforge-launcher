@@ -260,11 +260,12 @@ function Revert-Changes {
     & git checkout -- package.json package-lock.json src-tauri/Cargo.toml src-tauri/Cargo.lock src-tauri/tauri.conf.json CHANGELOG.md 2>$null | Out-Null
 }
 
-function Invoke-Verify([string]$label, [string]$cmdArgs) {
+function Invoke-Verify([string]$label, [string]$cmdArgs, [string]$workDir) {
     Info "Dogrulama: $label"
     $outLog = Join-Path $env:TEMP "mf-bump-verify.out.log"
     $errLog = Join-Path $env:TEMP "mf-bump-verify.err.log"
-    $proc = Start-Process -FilePath "cmd.exe" -ArgumentList $cmdArgs -NoNewWindow -PassThru -Wait `
+    $proc = Start-Process -FilePath "cmd.exe" -ArgumentList $cmdArgs -WorkingDirectory $workDir `
+        -NoNewWindow -PassThru -Wait `
         -RedirectStandardOutput $outLog -RedirectStandardError $errLog
 
     if ($proc.ExitCode -ne 0) {
@@ -284,9 +285,9 @@ if (-not $SkipVerify) {
     $cargoBin = Join-Path $env:USERPROFILE ".cargo\bin"
     if (Test-Path $cargoBin) { $env:Path = "$cargoBin;$env:Path" }
 
-    Invoke-Verify "npm run build" "/c npm run build"
-    Invoke-Verify "cargo check" "/c cargo check"
-    Invoke-Verify "cargo test --lib" "/c cargo test --lib"
+    Invoke-Verify "npm run build" "/c npm run build" $root
+    Invoke-Verify "cargo check" "/c cargo check" (Join-Path $root "src-tauri")
+    Invoke-Verify "cargo test --lib" "/c cargo test --lib" (Join-Path $root "src-tauri")
 }
 else {
     Warn "-SkipVerify: dogrulama komutlari atlandi."
