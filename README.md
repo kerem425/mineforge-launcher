@@ -341,7 +341,17 @@ git push origin main
 git push origin vX.Y.Z
 ```
 
-> `-NoPush` bayrağı eklenerek commit + tag yerelde bırakılabilir.
+Bayraklar:
+
+| Bayrak | Etki |
+|---|---|
+| `-DryRun` | Hiçbir dosya yazılmaz; değişecek dosyalar + CHANGELOG taslağı yazdırılır |
+| `-SkipVerify` | `npm run build` / `cargo check` / `cargo test --lib` atlanır |
+| `-NoPush` | Commit + tag yerelde bırakılır (push edilmez) |
+| `-Notes "metin"` | Commit gövdesine ve tag mesajına ek not eklenir |
+
+> Doğrulama adımlarından biri hata verirse **hiçbir dosya değiştirilmez** —
+> script değişiklikleri `git checkout --` ile geri alıp hata mesajıyla çıkar.
 
 ---
 

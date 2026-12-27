@@ -131,16 +131,16 @@ README lisans bölümü `LICENSE` ile çelişmiyor.
 
 ---
 
-## ADIM 3 — Yerel git kimlik temizliği + `bump-version` scripti  ·  [ ] P1
+## ADIM 3 — Yerel git kimlik temizliği + `bump-version` scripti  ·  [x] P1
 
 **Hedef:** (a) Push'ta hesap karışıklığı olmasın, (b) sürüm çıkışı tek komut
 olsun.
 
 **Görevler:**
-- [ ] `git-credential-manager github logout Nedz-z` (yetkisiz hesabı kaldır;
+- [x] `git-credential-manager github logout Nedz-z` (yetkisiz hesabı kaldır;
       `kerem425` kalsın). Doğrula: `git-credential-manager github list` →
-      yalnızca `kerem425`.
-- [ ] `scripts/bump-version.ps1`:
+      yalnızca `kerem425`. ✅ *(list → yalnızca `kerem425`)*
+- [x] `scripts/bump-version.ps1`:
       - girdi: `0.1.2` (veya `patch|minor|major`)
       - `package.json`, `package-lock.json` (2 yer), `src-tauri/Cargo.toml`,
         `src-tauri/Cargo.lock` (`mineforge-launcher` girdisi),
@@ -150,10 +150,30 @@ olsun.
       - commit (`chore(release): vX.Y.Z surum yukseltmesi`) + annotated tag
         (`vX.Y.Z`) + `git push origin main` + `git push origin vX.Y.Z`
       - `-DryRun` bayrağı: yalnızca ne değişeceğini yazar
-- [ ] `README.md`'ye "Sürüm çıkarma" kısa bölümü (`scripts/bump-version.ps1 0.1.2`).
+      - *(ek)* `-SkipVerify`, `-NoPush`, `-Notes "..."` bayrakları; doğrulama
+        hatasında değişiklikler `git checkout --` ile **otomatik geri alınır**
+- [x] `README.md`'ye "Sürüm çıkarma" kısa bölümü (`scripts/bump-version.ps1 0.1.2`).
 
 **Kabul kriteri:** `-DryRun` doğru 5 dosyayı listeliyor; gerçek çalıştırmada
 tag push'u release workflow'unu tetikliyor.
+
+**Bulunan 2 gerçek hata (düzeltildi):**
+1. **Script `git add` adımında kesiliyordu** — Windows PowerShell 5.1'de
+   `$ErrorActionPreference = "Stop"` iken git'in stderr'e yazdığı zararsız
+   uyarı (`LF will be replaced by CRLF`) ölümcül hata sayılıyordu. Tüm git
+   çağrıları `Invoke-Git` sarmalayıcısına alındı (stderr normal çıktı olarak
+   basılır, hata kararı yalnızca `$LASTEXITCODE` ile verilir).
+2. **CHANGELOG'da karışık satır sonu** — yeni bölüm dosyanın kendi satır sonunu
+   (CRLF) kullanmıyor, link referansı `\n` ile ekleniyordu. Artık `$nl`
+   dosyadan algılanıp bölüm + link satırı ona göre yazılıyor
+   *(doğrulandı: CRLF=69, yalnız-LF=0)*.
+
+**Doğrulama (gerçek çalıştırma):** `0.1.3 -NoPush -SkipVerify` ile denendi →
+5 dosya + `CHANGELOG.md` güncellendi, `chore(release): v0.1.3 surum yukseltmesi`
+commit'i ve `v0.1.3` annotated tag'i oluştu, `main`'deki 4 `version` alanı
+(`package.json`, `Cargo.toml`, `Cargo.lock`, `tauri.conf.json`) 0.1.3 oldu.
+Test sonrası `git reset --hard` + `git tag -d v0.1.3` ile geri alındı (sürüm
+0.1.2'de bırakıldı, gereksiz release tetiklenmedi).
 
 ---
 
