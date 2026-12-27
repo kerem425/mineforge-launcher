@@ -1,0 +1,64 @@
+version: 2
+
+# Bağımlılık güncellemeleri: haftada bir PR.
+# CI (.github/workflows/ci.yml) her PR'da biçim + derleme + test koşar;
+# `cargo audit` / `npm audit --audit-level=high` bulguları bu PR'lara dönüşür.
+updates:
+  # --- Rust (src-tauri) -----------------------------------------------------
+  - package-ecosystem: "cargo"
+    directory: "/src-tauri"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
+      prefix-development: "chore(deps-dev)"
+      include: "scope"
+    labels:
+      - "dependencies"
+      - "rust"
+
+  # --- Frontend (npm) ------------------------------------------------------
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
+      prefix-development: "chore(deps-dev)"
+      include: "scope"
+    labels:
+      - "dependencies"
+      - "frontend"
+    groups:
+      # React + Vite + Tailwind gibi araç zinciri aynı PR'da test edilir.
+      frontend-toolchain:
+        patterns:
+          - "react*"
+          - "vite*"
+          - "@vitejs/*"
+          - "tailwindcss*"
+          - "@tailwindcss/*"
+          - "typescript*"
+          - "eslint*"
+      types:
+        patterns:
+          - "@types/*"
+          - "@tauri-apps/*"
+
+  # --- GitHub Actions ------------------------------------------------------
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(ci)"
+      include: "scope"
+    labels:
+      - "dependencies"
+      - "ci"

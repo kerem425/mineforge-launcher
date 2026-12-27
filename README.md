@@ -298,18 +298,33 @@ Gerçek yayın için kalan adımlar:
 
 **İzinler:** `capabilities/default.json` içinde `updater:default` bulunur.
 
-### CI / Release (`.github/workflows/release.yml`)
+### CI / Release (`.github/workflows/`)
 
-`v*` biçiminde bir tag push edildiğinde (veya Actions → *Run workflow*) çalışır:
+İki ayrı iş akışı vardır:
+
+| Dosya | Tetikleyici | Ne yapar |
+|---|---|---|
+| **`ci.yml`** | `main`'e her push, her PR, `workflow_dispatch` | **Kalite kapıları**: `cargo fmt --all -- --check` → `cargo check` → `cargo test --lib` → `npm run build`. Biri kırmızı olursa push/PR durur. Ayrıca `cargo audit` + `npm audit --audit-level=high` **rapor** üretir (`continue-on-error`) |
+| **`release.yml`** | `v*` tag push'u, `workflow_dispatch` | Aynı kontroller (fmt dahil) → `tauri-action` ile **Windows NSIS `.exe` + MSI** + updater `.sig`/`latest.json` derlemesi ve **taslak (draft)** GitHub Release |
 
 ```powershell
+# release tetikleme (normalde scripts/bump-version.ps1 yapar)
 git tag v0.1.1
 git push origin v0.1.1
 ```
 
-Akış: Node 20 + Rust stable kurulum → `npm ci` → `cargo test --lib` → `cargo check` →
-`npm run build` → `tauri-action` ile **Windows NSIS `.exe` + MSI** derlemesi ve
-**taslak (draft)** GitHub Release oluşturma. Taslağı yayımlamak elle yapılır.
+**CI adımları (`ci.yml`):** Node 20 + Rust stable (`rustfmt` bileşeni) kurulum →
+`npm ci` → `cargo fmt --all -- --check` → `cargo check` → `cargo test --lib` →
+`npm run build` → `cargo audit` → `npm audit --audit-level=high`.
+`concurrency` grubu sayesinde aynı branch'te eski koşu iptal edilir.
+
+**Bağımlılık güncellemeleri:** `.github/dependabot.yml` haftalık olarak
+**cargo** (`/src-tauri`), **npm** (`/`) ve **github-actions** için PR açar;
+npm'de araç zinciri (`react*`, `vite*`, `tailwindcss*`, `typescript*`) ve
+`@types/*` + `@tauri-apps/*` gruplanır. Her PR `ci.yml`'i tetikler.
+
+**Güvenlik denetimi:** `cargo audit` / `npm audit` bulguları CI'ı kırmaz ama
+Actions log'unda görünür; bağımlılık güncellemesi dependabot PR'ı üzerinden gelir.
 
 ### Sürüm çıkarma (`scripts/bump-version.ps1`)
 

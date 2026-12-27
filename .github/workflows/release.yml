@@ -51,6 +51,10 @@ jobs:
       - name: Bağımlılıkları kur
         run: npm ci
 
+      - name: Rust biçim denetimi
+        working-directory: src-tauri
+        run: cargo fmt --all -- --check
+
       - name: Rust testleri
         working-directory: src-tauri
         run: cargo test --lib

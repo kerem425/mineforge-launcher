@@ -1,0 +1,83 @@
+name: CI
+
+# Sürekli entegrasyon: her push (main) + pull request + manuel tetikleme.
+# Release/paketleme akışı ayrıdır: .github/workflows/release.yml (v* tag).
+#
+# Amaç: bozuk format, derleme hatası, kırık test veya bilinen güvenlik
+# açığı (audit) main'e girmeden yakalansın. Audit adımları rapor üretir
+# (continue-on-error) — bulgu çıkarsa dependabot PR'ı açılır.
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-test:
+    name: Lint + test (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Depoyu al
+        uses: actions/checkout@v4
+
+      - name: Node.js kur
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Rust araç zinciri (stable + rustfmt)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - name: Rust önbelleği
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Bağımlılıkları kur
+        run: npm ci
+
+      # --- Kalite kapıları (kırmızı olursa PR/push durur) -------------------
+      - name: Rust biçim denetimi (cargo fmt --check)
+        working-directory: src-tauri
+        run: cargo fmt --all -- --check
+
+      - name: Rust derleme denetimi (cargo check)
+        working-directory: src-tauri
+        run: cargo check
+
+      - name: Rust testleri (cargo test --lib)
+        working-directory: src-tauri
+        run: cargo test --lib
+
+      - name: Frontend derlemesi (npm run build)
+        run: npm run build
+
+      # --- Güvenlik raporu (bilgi amaçlı; kırmızı olmaz) ---------------------
+      # Bulgular dependabot PR'larına dönüşür: .github/dependabot.yml
+      - name: cargo-audit kur
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+
+      - name: Güvenlik denetimi (cargo audit)
+        working-directory: src-tauri
+        continue-on-error: true
+        run: cargo audit
+
+      - name: Güvenlik denetimi (npm audit)
+        continue-on-error: true
+        run: npm audit --audit-level=high
