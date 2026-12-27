@@ -54,6 +54,31 @@ function Info([string]$message) { Write-Host $message -ForegroundColor Cyan }
 function Ok([string]$message) { Write-Host $message -ForegroundColor Green }
 function Warn([string]$message) { Write-Host $message -ForegroundColor Yellow }
 
+<#
+    Git komutlarini calistirir ve cikis kodunu dondurur.
+
+    Neden sarmalayici? Windows PowerShell 5.1'de git'in stderr'e yazdigi zararsiz
+    uyarilar (orn. "LF will be replaced by CRLF") $ErrorActionPreference = "Stop"
+    ile birlikte betigi kesen bir hata gibi davranir. Burada stderr yakalanip
+    normal cikti olarak basiliyor; hata karari yalnizca cikis koduna gore verilir.
+#>
+function Invoke-Git {
+    param([Parameter(Mandatory = $true)][string[]]$GitArgs)
+
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        & git @GitArgs 2>&1 | ForEach-Object {
+            $line = if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.ToString() } else { [string]$_ }
+            if ($line -and $line.Trim()) { Write-Host "    $line" }
+        }
+    }
+    finally {
+        $ErrorActionPreference = $previous
+    }
+    return $(if ($null -eq $LASTEXITCODE) { 0 } else { $LASTEXITCODE })
+}
+
 # --- 1) Mevcut surum --------------------------------------------------------
 $packageJsonText = Read-Text "package.json"
 if ($packageJsonText -notmatch '"version"\s*:\s*"(\d+\.\d+\.\d+)"') {
@@ -89,11 +114,11 @@ if ([version]$target -le [version]$current) {
 Info "Hedef surum  : $target"
 
 # --- 3) On kontroller -------------------------------------------------------
-if ((git tag -l "v$target")) {
+if ((& git tag -l "v$target" 2>$null)) {
     Fail "'v$target' etiketi zaten var."
 }
 
-$dirty = (git status --porcelain)
+$dirty = (& git status --porcelain 2>$null)
 if ($dirty -and -not $DryRun) {
     Fail "Calisma agaci temiz degil. Once commit/stash edin:`n$dirty"
 }
@@ -171,6 +196,9 @@ $section = @"
 "@
 
 $changelogText = Read-Text "CHANGELOG.md"
+# Dosyanin kendi satir sonunu kullan: CRLF/LF karisikligi git uyarisi uretmesin.
+$nl = if ($changelogText -match "`r`n") { "`r`n" } else { "`n" }
+$section = ($section -replace "`r`n", "`n") -replace "`n", $nl
 $firstHeading = [regex]::Match($changelogText, '(?m)^## \[')
 if (-not $firstHeading.Success) {
     Fail "CHANGELOG.md icinde '## [' baslik bulunamadi."
@@ -188,10 +216,10 @@ if ($repoSlug) {
     $linkLine = "[$target]: https://github.com/$repoSlug/releases/tag/v$target"
     $firstLink = [regex]::Match($newChangelog, '(?m)^\[\d+\.\d+\.\d+\]:')
     if ($firstLink.Success) {
-        $newChangelog = $newChangelog.Substring(0, $firstLink.Index) + $linkLine + "`n" + $newChangelog.Substring($firstLink.Index)
+        $newChangelog = $newChangelog.Substring(0, $firstLink.Index) + $linkLine + $nl + $newChangelog.Substring($firstLink.Index)
     }
     else {
-        $newChangelog = $newChangelog.TrimEnd() + "`n" + $linkLine + "`n"
+        $newChangelog = $newChangelog.TrimEnd() + $nl + $linkLine + $nl
     }
 }
 else {
@@ -274,8 +302,8 @@ $files = @(
     "CHANGELOG.md"
 )
 
-& git add $files | Out-Null
-if ($LASTEXITCODE -ne 0) { Fail "git add basarisiz." }
+$code = Invoke-Git -GitArgs (@("add") + $files)
+if ($code -ne 0) { Fail "git add basarisiz." }
 
 $commitMsg = @"
 chore(release): v$target surum yukseltmesi
@@ -288,15 +316,14 @@ if ($Notes) { $commitMsg += "- $Notes`n" }
 
 $msgFile = Join-Path $env:TEMP "mf-bump-commit-msg.txt"
 [System.IO.File]::WriteAllText($msgFile, $commitMsg, $utf8NoBom)
-& git commit -F $msgFile | Out-Null
-$commitCode = $LASTEXITCODE
+$commitCode = Invoke-Git -GitArgs @("commit", "-F", $msgFile)
 Remove-Item $msgFile -ErrorAction SilentlyContinue
 if ($commitCode -ne 0) { Fail "git commit basarisiz." }
 
 $tagMsg = "v$target - MineForge surum yukseltmesi"
 if ($Notes) { $tagMsg += "`n`n$Notes" }
-& git tag -a "v$target" -m $tagMsg
-if ($LASTEXITCODE -ne 0) { Fail "git tag basarisiz." }
+$code = Invoke-Git -GitArgs @("tag", "-a", "v$target", "-m", $tagMsg)
+if ($code -ne 0) { Fail "git tag basarisiz." }
 Ok "Commit + tag olusturuldu: v$target"
 
 # --- 10) Push --------------------------------------------------------------
@@ -305,11 +332,11 @@ if ($NoPush) {
 }
 else {
     Info "Uzaga gonderiliyor (main + v$target)..."
-    & git push origin main
-    if ($LASTEXITCODE -ne 0) { Fail "git push origin main basarisiz." }
+    $code = Invoke-Git -GitArgs @("push", "origin", "main")
+    if ($code -ne 0) { Fail "git push origin main basarisiz." }
 
-    & git push origin "v$target"
-    if ($LASTEXITCODE -ne 0) { Fail "git push origin v$target basarisiz." }
+    $code = Invoke-Git -GitArgs @("push", "origin", "v$target")
+    if ($code -ne 0) { Fail "git push origin v$target basarisiz." }
 
     Ok "Push tamam: GitHub Actions release akisi tetiklendi."
     if ($repoSlug) {
