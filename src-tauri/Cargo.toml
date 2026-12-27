@@ -3,6 +3,7 @@ name = "mineforge-launcher"
 version = "0.1.1"
 description = "MineForge — Modern, yüksek performanslı, çevrimdışı destekli Minecraft Launcher"
 authors = ["Arda"]
+license = "GPL-3.0-or-later"
 edition = "2021"
 rust-version = "1.88"
 

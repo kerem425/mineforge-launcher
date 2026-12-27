@@ -81,6 +81,7 @@ minecraft launcher/
 ├── .gitignore                   # node_modules, src-tauri/target, instances, runtimes...
 ├── ADIMLAR.md                   # Sıradaki adımlar (yol haritası) — sırayla yapılır
 ├── CHANGELOG.md                 # Sürüm değişiklik kaydı (v0.1.0, v0.1.1)
+├── LICENSE                      # GNU GPL v3.0 (GPL-3.0-or-later)
 ├── index.html                   # Vite giriş noktası
 ├── package.json                 # Frontend bağımlılıkları ve script'ler
 ├── tsconfig.json                # TS yapılandırması (@/* alias)
@@ -440,6 +441,9 @@ Detaylı kurallar: [`.clinerules`](./.clinerules)
 
 ## 📄 Lisans
 
-Bu proje **GPL-3.0** lisansı altında dağıtılacaktır. Minecraft, Mojang Studios'un
-tescilli markasıdır; bu proje Mojang veya Microsoft ile ilişkili değildir.
+Bu proje **GNU General Public License v3.0** (GPL-3.0-or-later) altında
+dağıtılmaktadır — tam metin: [`LICENSE`](./LICENSE).
+
+Minecraft, Mojang Studios'un tescilli markasıdır; bu proje Mojang veya
+Microsoft ile ilişkili değildir.
 

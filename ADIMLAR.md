@@ -58,7 +58,7 @@
 | # | Adım | Öncelik | Durum |
 |---:|---|---|---|
 | 1 | Repo görünürlüğü + updater'ın gerçekten çalışması | **P0** | ⬜ |
-| 2 | `LICENSE` (MIT) + README lisans bölümü | **P0** | ⬜ |
+| 2 | `LICENSE` (GPL-3.0) + README lisans bölümü | **P0** | ✅ |
 | 3 | Yerel git kimlik temizliği + `bump-version` scripti | P1 | ⬜ |
 | 4 | CI sertleştirme: `cargo fmt --check`, `cargo audit` | P1 | ⬜ |
 | 5 | `settings.json` kalıcılığı (global RAM/dil/pencere) | P1 | ⬜ |
@@ -106,18 +106,21 @@ kullanıyor (`src-tauri/tauri.conf.json`).
 
 ---
 
-## ADIM 2 — `LICENSE` (MIT) ve README lisans bölümü  ·  [ ] P0
+## ADIM 2 — `LICENSE` (GPL-3.0) ve README lisans bölümü  ·  [x] P0
 
 **Hedef:** Public repo için yasal netlik. Şu an `LICENSE` dosyası **yok**
-(README'de yalnızca "Lisans" başlığı var).
+(README'de yalnızca "Lisans" başlığı var ve **GPL-3.0** diyor).
 
 **Görevler:**
-- [ ] Kökte `LICENSE` dosyası (MIT, yıl `2026`, telif `Arda (kerem425)`).
-- [ ] `README.md → ## 📄 Lisans` bölümünü MIT metnine/bağlantısına göre yaz.
-- [ ] `package.json` içine `"license": "MIT"` (opsiyonel ama tutarlı).
-- [ ] `src-tauri/Cargo.toml` içine `license = "MIT"` (opsiyonel).
+- [x] Kökte `LICENSE` dosyası — **GNU GPL v3.0** tam metni
+      (`https://www.gnu.org/licenses/gpl-3.0.txt`, 35.149 bayt,
+      SHA-256: `3972DC9744F6499F…`).
+- [x] `README.md → ## 📄 Lisans` bölümü GPL-3.0 + `LICENSE` bağlantısıyla yazıldı.
+- [x] `package.json` içine `"license": "GPL-3.0-or-later"`.
+- [x] `src-tauri/Cargo.toml` içine `license = "GPL-3.0-or-later"`.
+- [x] README klasör ağacına `LICENSE` satırı eklendi.
 
-**Kabul kriteri:** GitHub repo sayfasında lisans "MIT" olarak görünüyor;
+**Kabul kriteri:** GitHub repo sayfasında lisans "GPL-3.0" olarak görünüyor;
 README lisans bölümü `LICENSE` ile çelişmiyor.
 
 ---
@@ -387,6 +390,7 @@ yeşil.
 | Tarih | Adım | Commit | Not |
 |---|---|---|---|
 | 2026-12-26 | `ADIMLAR.md` oluşturuldu | `docs(roadmap): siradaki adimlar dosyasi eklendi` | v0.1.1 sonrası yol haritası |
+| 2026-12-26 | **ADIM 2 — LICENSE (GPL-3.0)** | `docs(license): GPL-3.0 lisans dosyasi ve lisans alanlari eklendi` | LICENSE + README + package.json + Cargo.toml |
 
 ---
 
@@ -421,7 +425,7 @@ yeşil.
 ## ⚠️ Uyulacak Notlar
 
 - **ADIM 1–2 birlikte yapılmalı:** repo public yapılmadan önce `LICENSE`
-  eklenmiş olmalı.
+  eklenmiş olmalı (GPL-3.0 — README'deki beyan).
 - **Yeni bağımlılık kuralı:** `.clinerules` gereği yeni crate/npm paketi
   eklemeden önce **kullanıcıya sorulur** (ör. tray, sanallaştırma).
 - **Sırlar:** `TAURI_SIGNING_PRIVATE_KEY` yalnızca GitHub Secret ve yerel

@@ -2,6 +2,7 @@
   "name": "mineforge-launcher",
   "private": true,
   "version": "0.1.1",
+  "license": "GPL-3.0-or-later",
   "description": "MineForge — Modern, yüksek performanslı, çevrimdışı (offline) destekli Minecraft Launcher",
   "type": "module",
   "scripts": {
