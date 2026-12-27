@@ -5,6 +5,18 @@ Bu proje [Semantic Versioning](https://semver.org/lang/tr/) ve
 Sürümler `vX.Y.Z` biçiminde tag'lenir; GitHub Actions bu tag'de Windows
 NSIS/MSI paketlerini üretir.
 
+## [0.1.2] — 2026-12-27
+
+### Düzeltmeler
+- **Otomatik güncelleme (updater) imza uyumu:** v0.1.0 / v0.1.1 uygulamalarına
+  gömülen `pubkey` (key id `D1B51A2A…`) ile CI'da kullanılan imza anahtarı
+  (`E6061F99…`) farklı anahtar çiftlerine aitti → "The signature was created
+  with a different key than the one provided" hatası. CI imza anahtarı
+  uygulamadaki `pubkey` ile eşleşecek şekilde hizalandı; **v0.1.0 ve v0.1.1
+  kurulumları artık yeni sürümü doğrulayıp güncelleyebiliyor**.
+- **Repo public:** `latest.json` ve kurulum dosyaları anonim erişilebilir
+  (updater endpoint HTTP 200) — `Ayarlar → Güncelleme kontrol et` uçtan uca çalışır.
+
 ## [0.1.1] — 2026-12-22
 
 ### Düzeltmeler
@@ -41,5 +53,6 @@ NSIS/MSI paketlerini üretir.
 - Cilt önizleme (sürükle-döndür), TR/EN i18n (273 anahtar), Tauri updater, GitHub Actions release iş akışı.
 - 104 birim testi + canlı doğrulama testleri; gerçek WebView2 E2E testi.
 
+[0.1.2]: https://github.com/kerem425/mineforge-launcher/releases/tag/v0.1.2
 [0.1.1]: https://github.com/kerem425/mineforge-launcher/releases/tag/v0.1.1
 [0.1.0]: https://github.com/kerem425/mineforge-launcher/releases/tag/v0.1.0
