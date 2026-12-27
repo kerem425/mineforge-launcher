@@ -18,6 +18,10 @@ const MIN_MEMORY_MB = 1024;
 const MAX_MEMORY_MB = 16384;
 const MEMORY_STEP_MB = 512;
 
+/** Paralel indirme sınırları (Rust tarafındaki clamp ile aynı). */
+const MIN_CONCURRENCY = 1;
+const MAX_CONCURRENCY = 16;
+
 /** Sık kullanılan Minecraft sürümlerinin istediği Java ana sürümleri. */
 const SUGGESTED_MAJORS = [
   { major: 8, labelKey: "settings.jre.range8" },
@@ -49,6 +53,9 @@ export default function SettingsPage() {
 
   const memoryMb = useLauncherStore((state) => state.memoryMb);
   const setMemoryMb = useLauncherStore((state) => state.setMemoryMb);
+
+  const downloadConcurrency = useLauncherStore((state) => state.downloadConcurrency);
+  const setDownloadConcurrency = useLauncherStore((state) => state.setDownloadConcurrency);
 
   const language = useLauncherStore((state) => state.language);
   const setLanguage = useLauncherStore((state) => state.setLanguage);
@@ -162,6 +169,42 @@ export default function SettingsPage() {
           <span>{(MIN_MEMORY_MB / 1024).toFixed(0)} GB</span>
           <span>{(MAX_MEMORY_MB / 1024).toFixed(0)} GB</span>
         </div>
+        <p className="mt-3 text-[11px] leading-relaxed text-slate-500">
+          {t("settings.memory.hint")}
+        </p>
+      </section>
+
+      {/* Paralel indirme */}
+      <section className="rounded-2xl border border-white/5 bg-white/[0.03] p-6">
+        <div className="flex items-center gap-3">
+          <div className="grid size-10 place-items-center rounded-xl bg-forge-500/15 text-forge-300">
+            <DownloadCloud className="size-5" />
+          </div>
+          <div>
+            <h2 className="text-base font-semibold">{t("settings.concurrency.title")}</h2>
+            <p className="text-xs text-slate-500">{t("settings.concurrency.desc")}</p>
+          </div>
+          <span className="ml-auto rounded-lg bg-slate-950/60 px-3 py-1.5 font-mono text-sm text-forge-300">
+            {t("settings.concurrency.value", { n: downloadConcurrency })}
+          </span>
+        </div>
+
+        <input
+          type="range"
+          min={MIN_CONCURRENCY}
+          max={MAX_CONCURRENCY}
+          step={1}
+          value={downloadConcurrency}
+          onChange={(event) => setDownloadConcurrency(Number(event.target.value))}
+          className="mt-5 w-full accent-forge-500"
+        />
+        <div className="mt-1 flex justify-between text-[11px] text-slate-600">
+          <span>{MIN_CONCURRENCY}</span>
+          <span>{MAX_CONCURRENCY}</span>
+        </div>
+        <p className="mt-3 text-[11px] leading-relaxed text-slate-500">
+          {t("settings.concurrency.hint")}
+        </p>
       </section>
 
 

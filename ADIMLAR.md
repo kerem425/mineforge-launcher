@@ -224,32 +224,71 @@ tüm adımlar yeşil; format hatası bilerek eklenip CI'ın kırmızıya döndü
 
 ---
 
-## ADIM 5 — `settings.json` kalıcılığı  ·  [ ] P1
+## ADIM 5 — `settings.json` kalıcılığı  ·  [x] P1
 
 **Hedef:** Ayarlar gerçekten kalıcı olsun ve profillere uygulansın.
 
-**Bugün:** `store.memoryMb` yalnızca bellekte; `instances_create` çağrısı
+**Bugün (önce):** `store.memoryMb` yalnızca bellekte; `instances_create` çağrısı
 `memoryMb` göndermiyor (`{ name, mcVersion }`) → yeni profiller her zaman 4096 MB
 ile açılıyor, uygulama yeniden başlayınca RAM seçimi sıfırlanıyor.
 
 **Görevler:**
-- [ ] `models/settings.rs`: `LauncherSettings { memory_mb, language,
-      download_concurrency, last_page }` (`camelCase`).
-- [ ] `commands/settings.rs`: `settings_get` / `settings_update` komutları;
-      dosya: `app_data_dir/settings.json` (atomik yazım: `.tmp` + rename).
-      Eksik/bozuk dosya → varsayılanlar (4096 MB, `tr`, 8 eşzamanlı).
-- [ ] `lib.rs`'e iki komutu kaydet.
-- [ ] `store` bootstrap: ayarları yükle; `setMemoryMb` → `settings_update` +
-      iyimser güncelleme.
-- [ ] `createInstance`: `args: { name, mcVersion, memoryMb, minMemoryMb }`
-      (mevcut Rust `CreateInstanceArgs` alanları zaten var).
-- [ ] `HomePage` "RAM" kartı global ayarı, profil kartları kendi `memoryMb`'sini
-      göstermeye devam etsin.
-- [ ] Testler: dosya gidiş-dönüş, bozuk JSON → varsayılan, `memory_mb` clamp.
+- [x] `models/settings.rs`: `LauncherSettings { memory_mb, language,
+      download_concurrency, last_page }` (`camelCase`, `#[serde(default)]`,
+      `normalized()` clamp'leri + `SettingsPatch` yaması).
+- [x] `commands/settings.rs`: `settings_get` / `settings_update` komutları;
+      dosya: `app_data_dir/settings.json` (atomik yazım: `<uuid>.tmp` + rename).
+      Eksik/bozuk dosya → varsayılanlar (4096 MB, `tr`, 8 eşzamanlı); bozuk
+      içerik `settings.json.bak` olarak saklanır.
+- [x] `lib.rs`'e iki komutu kaydet.
+- [x] `store` bootstrap: ayarları yükle (`loadSettings`); `setMemoryMb` →
+      `settings_update` + iyimser güncelleme; `setLanguage`,
+      `setDownloadConcurrency`, `setActivePage` de kalıcı yazılıyor.
+- [x] `createInstance`: `args: { name, mcVersion, memoryMb, minMemoryMb }`
+      (`CreateInstanceArgs`'a `min_memory_mb` eklendi; `memoryMb` verilmezse
+      Rust tarafı ayar dosyasından okur).
+- [x] `HomePage` "RAM" kartı global ayarı, profil kartları kendi `memoryMb`'sini
+      göstermeye devam ediyor.
+- [x] Testler: dosya gidiş-dönüş, bozuk JSON → varsayılan, `memory_mb` clamp,
+      eşzamanlı güncelleme (alan kaybı yok) — 6 model + 6 dosya testi.
 
 **Kabul kriteri:** Ayarlar'dan 6144 MB seçip uygulamayı yeniden başlatınca
 değer korunuyor; bu ayardan sonra oluşturulan yeni profilin `memoryMb` değeri
 6144 oluyor.
+
+**Ek: `downloadConcurrency` gerçekten kullanılıyor.** `installer.rs` içindeki
+`MAX_CONCURRENT_DOWNLOADS` sabiti artık varsayılan; `run_queue` ve
+`run_mrpack_queue` eşzamanlılık sayısını `settings.json`'dan (`download_concurrency`)
+okuyor (dosya okunamazsa 8). Ayarlar sayfasına **Paralel indirme** slider'ı
+(1-16) eklendi; bellek kartına "Yeni oluşturulan profiller bu değerle başlar." notu.
+
+**E2E'de yakalanan 2 GERÇEK hata (düzeltildi):**
+
+1. **Bozuk `settings.json` üretiliyordu.** Üç `settings_update` çağrısı art arda
+   (page + memory + concurrency) aynı anda çalışınca hepsi aynı `.tmp` dosyasına
+   yazıp `rename` ediyordu → dosya sonunda `}s"` gibi çöp baytlar kaldı.
+   Fix: geçici dosya adı benzersiz (`settings.json.<uuid>.tmp`).
+2. **Alan kaybı (lost update).** Oku-değiştir-yaz adımı kilitli değildi: son
+   yazan diğer alanların değişikliğini eziyordu (memoryMb 6144 yazıldı ama
+   `downloadConcurrency: 4` / `lastPage: "mods"` kayboldu).
+   Fix: `static SETTINGS_LOCK: tokio::sync::Mutex<()>` + `update_settings_file()`;
+   ayrıca frontend'de `queueSettingsPatch` (300 ms debounce + yama birleştirme)
+   ile slider sürüklemede onlarca dosya yazımı engellendi.
+
+**Canlı doğrulama (`npm run tauri:dev` + CDP, gerçek uygulama):**
+
+| Senaryo | Sonuç |
+|---|---|
+| Temiz başlangıç (dosya yok) | `memoryMb 4096, tr, 8, home` yüklendi, **dosya oluşturulmadı** |
+| Bozuk dosyayla açılış | `settings.json.bak` yazıldı, varsayılanlar yüklendi, uygulama açıldı |
+| 7 eşzamanlı `settings_update` | Dosya geçerli JSON, **4 alanın tamamı korundu**, `.tmp` artığı yok |
+| Store: `setMemoryMb(8192)` + `setDownloadConcurrency(6)` + `setActivePage("settings")` | Tek yazımda birleşti (`memoryMb 8192, concurrency 6, lastPage settings, language en` korundu) |
+| Uygulamayı yeniden başlatma | `memoryMb 8192, language en, concurrency 6, activePage settings` ✔ **kabul kriteri** |
+| Yeni profil (`ayar-testi`, 1.21.4) | `memoryMb 8192`, `minMemoryMb 4096` (maks'ın yarısı) ✔ |
+| Ayarlar UI | "Paralel indirme" kartı + "8 eşzamanlı" + bellek notu render edildi |
+
+Test sonrası: geçici profil silindi, ayarlar varsayılana (`4096 / tr / 8 / home`)
+döndürüldü.
 
 ---
 

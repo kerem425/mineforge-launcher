@@ -125,6 +125,13 @@ const tr: Dict = {
   "settings.language.en": "English",
   "settings.memory.title": "Bellek (RAM)",
   "settings.memory.desc": "Oyun JVM'ine ayrılacak maksimum bellek",
+  "settings.memory.hint": "Yeni oluşturulan profiller bu değerle başlar.",
+  "settings.concurrency.title": "Paralel indirme",
+  "settings.concurrency.desc":
+    "Aynı anda indirilecek dosya sayısı — kurulum ve mod paketi indirmelerinde kullanılır",
+  "settings.concurrency.value": "{n} eşzamanlı",
+  "settings.concurrency.hint":
+    "Yüksek değer daha hızlı indirir; bağlantınız yavaşsa düşürün (1-16).",
   "settings.jre.title": "Otomatik JRE (Adoptium Temurin)",
   "settings.jre.desc":
     "Eksik Java sürümlerini tek tıkla indir (runtimes/java-<sürüm> altına kurulur)",
@@ -448,6 +455,13 @@ const en: Dict = {
   "settings.language.en": "English",
   "settings.memory.title": "Memory (RAM)",
   "settings.memory.desc": "Maximum memory allocated to the game JVM",
+  "settings.memory.hint": "Newly created profiles start with this value.",
+  "settings.concurrency.title": "Parallel downloads",
+  "settings.concurrency.desc":
+    "Number of files downloaded at the same time — used for version and modpack installs",
+  "settings.concurrency.value": "{n} concurrent",
+  "settings.concurrency.hint":
+    "Higher values download faster; lower it if your connection is slow (1-16).",
   "settings.jre.title": "Automatic JRE (Adoptium Temurin)",
   "settings.jre.desc":
     "Download missing Java versions with one click (installed under runtimes/java-<version>)",

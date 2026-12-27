@@ -289,6 +289,18 @@ async fn download_with_retry(
         .unwrap_or_else(|| AppError::Other(format!("Dosya indirilemedi: {}", task.label))))
 }
 
+/// Kullanıcının ayarladığı paralel indirme sayısı (`settings.json`).
+///
+/// Ayar dosyası okunamazsa `MAX_CONCURRENT_DOWNLOADS` (8) kullanılır; değer
+/// `1..=16` aralığına kırpılır.
+async fn download_concurrency(app: &AppHandle) -> usize {
+    crate::commands::settings::load_settings(app)
+        .await
+        .map(|settings| settings.download_concurrency as usize)
+        .unwrap_or(MAX_CONCURRENT_DOWNLOADS)
+        .clamp(1, 16)
+}
+
 /// Kuyruğu kontrollü eşzamanlılıkla işler; iptal edilirse hata döner.
 async fn run_queue(
     app: &AppHandle,
@@ -296,13 +308,14 @@ async fn run_queue(
     tasks: Vec<DownloadTask>,
     reporter: &Arc<ProgressReporter>,
     cancel: &Arc<AtomicBool>,
+    concurrency: usize,
 ) -> AppResult<()> {
     let mut in_flight: FuturesUnordered<_> = FuturesUnordered::new();
     let mut pending = tasks.into_iter();
 
     loop {
         // Eşzamanlılık sınırına kadar yeni görev başlat.
-        while in_flight.len() < MAX_CONCURRENT_DOWNLOADS {
+        while in_flight.len() < concurrency {
             if cancel.load(Ordering::Relaxed) {
                 return Err(AppError::Other("Kurulum iptal edildi.".to_string()));
             }
@@ -865,11 +878,12 @@ async fn install_inner(
         );
     }
 
-    /* 4) Kütüphaneler → client → asset'ler (tek kuyruk, 8 eşzamanlı). */
+    /* 4) Kütüphaneler → client → asset'ler (tek kuyruk, ayarlardaki eşzamanlılık). */
     reporter.set_stage(InstallStage::Libraries);
     reporter.emit("", true);
 
-    let result = run_queue(app, http, all_tasks, &reporter, cancel).await;
+    let concurrency = download_concurrency(app).await;
+    let result = run_queue(app, http, all_tasks, &reporter, cancel, concurrency).await;
 
     let mut result = match result {
         Ok(()) => InstallResult {
@@ -1166,13 +1180,14 @@ async fn run_mrpack_queue(
     http: &reqwest::Client,
     tasks: Vec<DownloadTask>,
     reporter: &mut MrpackReporter<'_>,
+    concurrency: usize,
 ) -> AppResult<()> {
     let cancel = Arc::new(AtomicBool::new(false));
     let mut in_flight: FuturesUnordered<_> = FuturesUnordered::new();
     let mut pending = tasks.into_iter();
 
     loop {
-        while in_flight.len() < MAX_CONCURRENT_DOWNLOADS {
+        while in_flight.len() < concurrency {
             let Some(task) = pending.next() else {
                 break;
             };
@@ -1323,12 +1338,13 @@ pub async fn installer_import_mrpack(
         });
     }
 
-    // 3) Paralel indirme (SHA1 doğrulamalı, 8 eşzamanlı).
+    // 3) Paralel indirme (SHA1 doğrulamalı, ayarlardaki eşzamanlılık).
     reporter.set_stage("downloading");
     reporter.emit("", false, "Mod dosyaları indiriliyor...", true);
 
     let files_installed = tasks.len() as u64;
-    run_mrpack_queue(&app, &state.http, tasks, &mut reporter).await?;
+    let concurrency = download_concurrency(&app).await;
+    run_mrpack_queue(&app, &state.http, tasks, &mut reporter, concurrency).await?;
 
     // 4) overrides kopyala.
     reporter.set_stage("overrides");

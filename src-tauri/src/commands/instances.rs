@@ -96,27 +96,70 @@ pub async fn instances_list(app: AppHandle) -> AppResult<Vec<Instance>> {
 pub struct CreateInstanceArgs {
     pub name: String,
     pub mc_version: String,
+    /// Verilmezse `settings.json → memoryMb` (yoksa 4096) kullanılır.
     #[serde(default)]
     pub memory_mb: Option<u32>,
+    /// Başlangıç belleği (`-Xms`); verilmezse profil varsayılanında kalır.
+    #[serde(default)]
+    pub min_memory_mb: Option<u32>,
     #[serde(default)]
     pub java_path: Option<String>,
 }
 
 /// Yeni profil oluşturur ve izole klasör yapısını hazırlar.
 ///
-/// Frontend: `invoke("instances_create", { args: { name, mcVersion, memoryMb } })`
+/// Frontend: `invoke("instances_create", { args: { name, mcVersion, memoryMb, minMemoryMb } })`
+///
+/// `memoryMb` gönderilmezse global ayar (`settings.json`) kullanılır; böylece
+/// Ayarlar sayfasındaki RAM tercihi yeni profillere de uygulanır.
 #[tauri::command]
 pub async fn instances_create(app: AppHandle, args: CreateInstanceArgs) -> AppResult<Instance> {
-    create_instance_internal(
+    let memory_mb = match args.memory_mb {
+        Some(value) => value,
+        None => crate::commands::settings::default_memory_mb(&app).await,
+    };
+
+    let instance = create_instance_internal(
         &app,
         &args.name,
         &args.mc_version,
         LoaderKind::Vanilla,
         None,
-        args.memory_mb.unwrap_or(4096),
+        memory_mb,
         args.java_path.as_deref(),
     )
-    .await
+    .await?;
+
+    match args.min_memory_mb {
+        Some(min_memory) => set_min_memory(&app, &instance.id, min_memory).await,
+        None => Ok(instance),
+    }
+}
+
+/// Profilin başlangıç belleğini (`-Xms`) günceller.
+///
+/// Değer `256..=memoryMb` aralığına kırpılır: başlangıç belleği ayrılan
+/// maksimumu asla aşmamalıdır.
+async fn set_min_memory(
+    app: &AppHandle,
+    instance_id: &str,
+    min_memory: u32,
+) -> AppResult<Instance> {
+    let mut store = load_instances(app).await?;
+
+    let instance = store
+        .instances
+        .iter_mut()
+        .find(|instance| instance.id == instance_id)
+        .ok_or_else(|| AppError::NotFound(format!("Profil bulunamadı: {instance_id}")))?;
+
+    let max = instance.memory_mb;
+    instance.min_memory_mb = Some(min_memory.clamp(256, max));
+
+    let updated = instance.clone();
+    save_instances(app, &store).await?;
+
+    Ok(updated)
 }
 
 /// Profil kaydını oluşturur (komut dışından da kullanılır: `.mrpack` içe aktarma).

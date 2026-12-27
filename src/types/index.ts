@@ -13,6 +13,21 @@ export type LauncherPage = "home" | "mods" | "settings";
 /** Arayüz dilleri (i18n). Varsayılan: `tr`. */
 export type Language = "tr" | "en";
 
+/** Uygulama geneli kalıcı ayarlar (`app_data_dir/settings.json`). */
+export interface LauncherSettings {
+  /** Yeni profiller için varsayılan maksimum bellek (MB). */
+  memoryMb: number;
+  /** Arayüz dili. */
+  language: Language;
+  /** Aynı anda yapılacak indirme sayısı (1-16). */
+  downloadConcurrency: number;
+  /** Uygulama açılışında gösterilecek sayfa. */
+  lastPage: LauncherPage;
+}
+
+/** `settings_update` için kısmi güncelleme isteği. */
+export type SettingsPatch = Partial<LauncherSettings>;
+
 /* -------------------------------- Hesap ---------------------------------- */
 
 export type AccountType = "offline" | "microsoft";

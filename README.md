@@ -181,7 +181,7 @@ Rust parametreleri `snake_case`, JS tarafı `camelCase` gönderir (Tauri otomati
 | `installer_install_version` | `versionId`, `instanceId?` | `InstallResult` |
 | `installer_cancel_install` | `taskId` | `()` |
 | `instances_list` | — | `Instance[]` |
-| `instances_create` | `args: { name, mcVersion, memoryMb?, javaPath? }` | `Instance` |
+| `instances_create` | `args: { name, mcVersion, memoryMb?, minMemoryMb?, javaPath? }` | `Instance` |
 | `instances_delete` | `instanceId` | `()` |
 | `instances_update_settings` | `instanceId`, `memoryMb?`, `minMemoryMb?`, `javaPath?` | `Instance` |
 | `instances_open_folder` | `instanceId`, `subDir?` | `string` |
@@ -196,6 +196,8 @@ Rust parametreleri `snake_case`, JS tarafı `camelCase` gönderir (Tauri otomati
 | `launcher_launch_instance` | `instanceId` | `LaunchResult` |
 | `updater_check` | — | `UpdaterStatus` |
 | `updater_install` | — | `UpdaterStatus` |
+| `settings_get` | — | `LauncherSettings` |
+| `settings_update` | `patch: { memoryMb?, language?, downloadConcurrency?, lastPage? }` | `LauncherSettings` |
 
 ### Event'ler
 
@@ -253,6 +255,39 @@ Hafif, bağımlılıksız i18n yapısı `src/i18n/index.ts` içindedir:
 
 Yeni metin eklerken `tr` ve `en` sözlüklerine **aynı anahtarı** ekleyin; anahtar bulunamazsa
 TR sözlüğüne, o da yoksa anahtarın kendisine düşülür.
+
+### Kalıcı ayarlar (`settings.json`)
+
+`app_data_dir/settings.json` — uygulama geneli varsayılanlar (`models/settings.rs`,
+`commands/settings.rs`):
+
+```json
+{
+  "memoryMb": 4096,
+  "language": "tr",
+  "downloadConcurrency": 8,
+  "lastPage": "home"
+}
+```
+
+| Alan | Anlamı | Aralık / varsayılan |
+| --- | --- | --- |
+| `memoryMb` | Yeni profil için varsayılan maksimum bellek | `1024..=32768`, varsayılan `4096` |
+| `language` | Arayüz dili | `tr` / `en`, varsayılan `tr` |
+| `downloadConcurrency` | Paralel indirme sayısı (kurulum + `.mrpack`) | `1..=16`, varsayılan `8` |
+| `lastPage` | Açılışta dönülecek sayfa | `home` / `mods` / `settings` |
+
+Davranış kuralları:
+
+- **Bozuk/eksik dosya uygulamayı kilitlemez:** bozuk içerik `settings.json.bak` olarak
+  saklanır, varsayılanlarla devam edilir; eksik alanlar `#[serde(default)]` ile tamamlanır
+- **Atomik yazım:** `<uuid>.tmp` dosyasına yazılır → `rename`. Geçici ad benzersizdir,
+  yarışan yazımlar birbirinin dosyasını ezmez
+- **Eşzamanlı çağrılar güvenli:** `settings_update` oku-değiştir-yaz adımı `SETTINGS_LOCK`
+  (`tokio::sync::Mutex`) altındadır → alan kaybı (lost update) olmaz
+- **Frontend debounce:** store tarafında 300 ms'lik birikim + yama birleştirme
+  (`queueSettingsPatch`) → slider sürüklemede onlarca dosya yazımı olmaz
+- `instances_create` çağrısında `memoryMb` gönderilmezse değer bu dosyadan okunur
 
 ### Otomatik güncelleme (Tauri updater)
 

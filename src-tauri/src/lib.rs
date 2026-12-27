@@ -14,7 +14,8 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 use commands::{
-    auth, downloader, installer, instances, java, launcher, loader, modrinth, updater, versions,
+    auth, downloader, installer, instances, java, launcher, loader, modrinth, settings, updater,
+    versions,
 };
 
 /// Uygulama durumu: paylaşılan HTTP istemcisi + aktif kurulum iptal bayrakları.
@@ -93,6 +94,9 @@ pub fn run() {
             // updater (Faz 5)
             updater::updater_check,
             updater::updater_install,
+            // ayarlar (app_data_dir/settings.json)
+            settings::settings_get,
+            settings::settings_update,
         ])
         .run(tauri::generate_context!())
         .expect("MineForge başlatılırken hata oluştu");

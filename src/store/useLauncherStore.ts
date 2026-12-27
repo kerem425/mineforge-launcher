@@ -12,6 +12,8 @@ import type {
   JavaInstallResult,
   Language,
   LauncherPage,
+  LauncherSettings,
+  SettingsPatch,
   LoaderInstallProgress,
   LoaderInstallResult,
   LoaderKind,
@@ -68,6 +70,34 @@ const storeLanguage = (language: Language): void => {
   } catch {
     /* depolama kapalıysa sessizce yut — dil yalnızca oturumluk olur */
   }
+};
+
+/**
+ * `settings_update` çağrılarını biriktirip geciktirir.
+ *
+ * Neden: slider sürükleme onlarca `change` olayı üretir; her biri ayrı dosya
+ * yazımı olsun istemiyoruz. Ayrıca farklı alanların yamaları **birleştirilir**
+ * (`{ memoryMb }` + `{ lastPage }` → tek istek) — böylece hiçbir değişiklik
+ * atlanmaz (Rust tarafındaki `SETTINGS_LOCK` ile birlikte çalışır).
+ */
+const SETTINGS_WRITE_DEBOUNCE_MS = 300;
+let pendingSettingsPatch: SettingsPatch = {};
+let settingsWriteTimer: ReturnType<typeof setTimeout> | null = null;
+
+const queueSettingsPatch = (patch: SettingsPatch, onError: (err: unknown) => void): void => {
+  if (!isTauriRuntime()) return;
+
+  pendingSettingsPatch = { ...pendingSettingsPatch, ...patch };
+
+  if (settingsWriteTimer) clearTimeout(settingsWriteTimer);
+
+  settingsWriteTimer = setTimeout(() => {
+    const toSend = pendingSettingsPatch;
+    pendingSettingsPatch = {};
+    settingsWriteTimer = null;
+
+    void invoke<LauncherSettings>("settings_update", { patch: toSend }).catch(onError);
+  }, SETTINGS_WRITE_DEBOUNCE_MS);
 };
 
 interface LauncherState {
@@ -206,11 +236,16 @@ interface LauncherState {
   attachListeners: () => Promise<void>;
   detachListeners: () => void;
 
-  /* Ayarlar */
+  /* Ayarlar — `app_data_dir/settings.json` içinde kalıcı */
   memoryMb: number;
   setMemoryMb: (memoryMb: number) => void;
+  downloadConcurrency: number;
+  setDownloadConcurrency: (downloadConcurrency: number) => void;
+  /** Ayarlar dosyası en az bir kez okundu mu (bootstrap göstergesi). */
+  settingsLoaded: boolean;
+  loadSettings: () => Promise<void>;
 
-  /* Dil (i18n) — localStorage ile kalıcı */
+  /* Dil (i18n) — localStorage önbellek + settings.json kalıcı */
   language: Language;
   setLanguage: (language: Language) => void;
 
@@ -329,7 +364,13 @@ const pollMsDeviceCode = async (deviceCode: string) => {
 export const useLauncherStore = create<LauncherState>((set, get) => ({
   /* ------------------------------ Navigasyon ----------------------------- */
   activePage: "home",
-  setActivePage: (page) => set({ activePage: page }),
+  setActivePage: (page) => {
+    set({ activePage: page });
+    // Son açık sayfa kalıcıdır (açılışta oraya dönülür).
+    queueSettingsPatch({ lastPage: page }, () => {
+      /* sayfa geçişini engellemeye değmez — sessizce yut */
+    });
+  },
 
   /* -------------------------------- Hesap -------------------------------- */
   account: null,
@@ -817,13 +858,57 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
 
   /* ------------------------------- Ayarlar ------------------------------- */
   memoryMb: 4096,
-  setMemoryMb: (memoryMb) => set({ memoryMb }),
+  downloadConcurrency: 8,
+  settingsLoaded: false,
+
+  /** Ayarları `settings.json`'dan yükler (bootstrap). */
+  loadSettings: async () => {
+    if (!isTauriRuntime()) {
+      set({ settingsLoaded: true });
+      return;
+    }
+
+    try {
+      const settings = await invoke<LauncherSettings>("settings_get");
+      storeLanguage(settings.language);
+      set((state) => ({
+        memoryMb: settings.memoryMb,
+        language: settings.language,
+        downloadConcurrency: settings.downloadConcurrency,
+        settingsLoaded: true,
+        // Kayıtlı sayfa geçerliyse açılışta ona dön.
+        activePage: settings.lastPage ?? state.activePage,
+      }));
+    } catch {
+      // Ayar dosyası okunamazsa varsayılanlarla devam — uygulama kilitlenmez.
+      set({ settingsLoaded: true });
+    }
+  },
+
+  /**
+   * Belleği günceller: iyimser olarak UI'a yazar, ardından `settings_update`
+   * ile `settings.json`'a işler. Yazma başarısızsa hata banner'ı gösterilir.
+   */
+  setMemoryMb: (memoryMb) => {
+    set({ memoryMb });
+    queueSettingsPatch({ memoryMb }, (err) => set({ error: toErrorMessage(err) }));
+  },
+
+  /** Paralel indirme sayısını günceller ve kalıcı yazar. */
+  setDownloadConcurrency: (downloadConcurrency) => {
+    set({ downloadConcurrency });
+    queueSettingsPatch({ downloadConcurrency }, (err) => set({ error: toErrorMessage(err) }));
+  },
 
   /* Dil (i18n) */
   language: readStoredLanguage(),
   setLanguage: (language) => {
     storeLanguage(language);
     set({ language });
+
+    // Dil de settings.json'da saklanır (asıl kaynak); localStorage hızlı
+    // ilk boyama için önbellektir.
+    queueSettingsPatch({ language }, (err) => set({ error: toErrorMessage(err) }));
   },
 
   /* --------------------------- Güncelleme (updater) ---------------------- */
@@ -888,8 +973,15 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
     }
 
     try {
+      const memoryMb = get().memoryMb;
       const instance = await invoke<Instance>("instances_create", {
-        args: { name, mcVersion },
+        args: {
+          name,
+          mcVersion,
+          memoryMb,
+          // Başlangıç belleği: maksimumun yarısı (Rust tarafında 256..=memoryMb kırpılır).
+          minMemoryMb: Math.max(256, Math.round(memoryMb / 2)),
+        },
       });
       await get().refreshInstances();
       return instance;
@@ -1275,6 +1367,8 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
 
   /* İlk açılışta kayıtlı hesabı geri yükle, event dinleyicilerini kur */
   bootstrap: async () => {
+    // Ayarlar ilk sırada: dil, bellek ve açılış sayfası diğer her şeyi etkiler.
+    await get().loadSettings();
     await get().attachListeners();
     await get().restoreAccount();
     await get().refreshInstances();
