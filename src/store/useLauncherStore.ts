@@ -299,6 +299,62 @@ let loaderProgressUnlisten: UnlistenFn | null = null;
 /** Konsolda tutulacak en fazla satır sayısı (bellek dostu). */
 const MAX_CONSOLE_LINES = 300;
 
+/**
+ * `launch://output` satırları doğrudan state'e yazılmaz; bu tamponda birikir ve
+ * kısa aralıklarla **tek** `setState` ile arayüze aktarılır.
+ *
+ * Neden: mod paketiyle (375+ mod) açılan oyun saniyede binlerce log satırı
+ * üretir. Satır başına dizi kopyası + `setState` (1 IPC + 1 React render)
+ * webview'i kilitliyordu — Homestead oturumunda launcher penceresi yanıt
+ * vermez hâle geldi (`latest.log` 455 KB, ~3.8k satır).
+ */
+const CONSOLE_FLUSH_INTERVAL_MS = 200;
+let pendingConsoleLines: LaunchOutputLine[] = [];
+let consoleFlushHandle: ReturnType<typeof setTimeout> | null = null;
+
+/** Tampondaki satırları tek seferde `consoleLines`'a yazar. */
+const flushConsoleBuffer = (): void => {
+  consoleFlushHandle = null;
+
+  if (pendingConsoleLines.length === 0) return;
+
+  const incoming = pendingConsoleLines;
+  pendingConsoleLines = [];
+
+  const merged = useLauncherStore.getState().consoleLines.concat(incoming);
+
+  useLauncherStore.setState({
+    consoleLines:
+      merged.length > MAX_CONSOLE_LINES
+        ? merged.slice(merged.length - MAX_CONSOLE_LINES)
+        : merged,
+  });
+};
+
+/** Gelen satırı tampona ekler; ilk satırda boşaltma zamanlayıcısını kurar. */
+const queueConsoleLine = (entry: LaunchOutputLine): void => {
+  pendingConsoleLines.push(entry);
+
+  // Aşırı log selinde tampon da sınırsız büyümesin (son satırlar korunur).
+  if (pendingConsoleLines.length > MAX_CONSOLE_LINES * 4) {
+    pendingConsoleLines.splice(0, pendingConsoleLines.length - MAX_CONSOLE_LINES * 2);
+  }
+
+  if (consoleFlushHandle === null) {
+    consoleFlushHandle = setTimeout(flushConsoleBuffer, CONSOLE_FLUSH_INTERVAL_MS);
+  }
+};
+
+/** Tamponu ve zamanlayıcıyı sıfırlar (yeni oturum / konsolu temizle). */
+const resetConsoleBuffer = (): void => {
+  pendingConsoleLines = [];
+
+  if (consoleFlushHandle !== null) {
+    clearTimeout(consoleFlushHandle);
+    consoleFlushHandle = null;
+  }
+};
+
 /** Microsoft cihaz kodu yoklama zamanlayıcısı (tek sefer). */
 let msPollTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -1191,6 +1247,9 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       loaderProgress: null,
     });
 
+    // Önceki oturumdan kalan tampon satırları yeni konsola sızmasın.
+    resetConsoleBuffer();
+
     try {
       const result = await invoke<LaunchResult>("launcher_launch_instance", {
         instanceId,
@@ -1208,7 +1267,10 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
     }
   },
 
-  clearConsole: () => set({ consoleLines: [], lastLaunchExit: null }),
+  clearConsole: () => {
+    resetConsoleBuffer();
+    set({ consoleLines: [], lastLaunchExit: null });
+  },
 
   /* ------------------------ Profil ayarları / klasör --------------------- */
   openInstanceFolder: async (instanceId, subDir = null) => {
@@ -1269,7 +1331,8 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       useLauncherStore.setState({ javaProgress: progress });
     });
 
-    // Canlı oyun çıktısı: son 300 satır tamponlanır.
+    // Canlı oyun çıktısı: satırlar tamponlanır, 200 ms'de bir tek `setState`
+    // ile `consoleLines`'a (son 300 satır) yazılır — bkz. `queueConsoleLine`.
     launchOutputUnlisten = await listen<LaunchOutputLine>("launch://output", (event) => {
       const entry = event.payload;
       const state = useLauncherStore.getState();
@@ -1277,13 +1340,7 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       // Yalnızca etkin çalışan profilin çıktısını göster.
       if (state.runningInstanceId && entry.instanceId !== state.runningInstanceId) return;
 
-      const next = [...state.consoleLines, entry];
-
-      if (next.length > MAX_CONSOLE_LINES) {
-        next.splice(0, next.length - MAX_CONSOLE_LINES);
-      }
-
-      useLauncherStore.setState({ consoleLines: next });
+      queueConsoleLine(entry);
     });
 
     // Süreç sonlandı: çökme analizi + durum güncellemesi.
@@ -1292,6 +1349,9 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       const state = useLauncherStore.getState();
 
       if (state.runningInstanceId && exit.instanceId !== state.runningInstanceId) return;
+
+      // Son satırlar kaybolmasın: bekleyen tamponu hemen boşalt, sonra çıkışı yaz.
+      flushConsoleBuffer();
 
       useLauncherStore.setState({
         runningInstanceId: null,
@@ -1338,6 +1398,9 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
   detachListeners: () => {
     installUnlisten?.();
     installUnlisten = null;
+
+    // Dinleyiciler gidince bekleyen konsol tamponu da temizlenir.
+    resetConsoleBuffer();
 
     javaUnlisten?.();
     javaUnlisten = null;

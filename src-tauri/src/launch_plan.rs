@@ -197,11 +197,22 @@ fn resolve_argument_entries(
     for entry in entries {
         match entry {
             ArgumentEntry::Plain(value) => {
-                let expanded = value
-                    .split_whitespace()
-                    .map(|part| substitute(part, vars, warnings))
-                    .collect::<Vec<String>>();
-                resolved.extend(expanded);
+                // Düz metin girişi **tek** argümandır; boşluktan BÖLÜNMEZ.
+                //
+                // Fabric/Quilt profilleri `arguments.jvm` içinde
+                // `"-DFabricMcEmu= net.minecraft.client.main.Main "` gibi tek
+                // giriş içinde boşluk barındıran argümanlar taşır. Bölündüğünde
+                // ikinci parça (`net.minecraft.client.main.Main`) `-cp`'den önce
+                // çıplak argüman olarak JVM'e gider, Java onu **ana sınıf** sanar ve
+                // `ClassNotFoundException: net.minecraft.client.main.Main` ile çöker
+                // (Homestead mod paketi kurulumunda canlı yakalandı).
+                //
+                // 1.12 ve öncesi `minecraftArguments` (tek şablon metni) bu yolu
+                // kullanmaz; orada boşluktan bölme zaten gereklidir (bkz. aşağısı).
+                let expanded = substitute(value, vars, warnings);
+                if !expanded.is_empty() {
+                    resolved.push(expanded);
+                }
             }
             ArgumentEntry::Conditional(conditional) => {
                 if !evaluate_rules(&conditional.rules, ctx) {
@@ -1216,6 +1227,50 @@ mod chain_tests {
             .last()
             .map(|path| path.ends_with("1.21.4.jar"))
             .unwrap_or(false));
+    }
+
+    /// Regresyon: Fabric profilinin `-DFabricMcEmu= …` JVM argümanı **tek**
+    /// argüman olarak kalmalı.
+    ///
+    /// Bölünürse (`-DFabricMcEmu=` + `net.minecraft.client.main.Main`) ikinci
+    /// parça `-cp`'den önce çıplak argümana dönüşür, Java onu ana sınıf sanar ve
+    /// oyun `ClassNotFoundException: net.minecraft.client.main.Main` ile çöker.
+    /// Homestead mod paketi (fabric 1.20.1, loader 0.20.1) kurulumunda canlı
+    /// yakalandı.
+    #[test]
+    fn fabric_jvm_argumani_boslukta_bolunmez() {
+        let details = vec![fabric_profile(), base_version()];
+        let plan = build_launch_plan_with_inheritance(
+            &details,
+            "fabric-loader-0.16.9-1.21.4",
+            &RuleContext::new("windows", "x86_64"),
+            &test_paths(),
+            &LaunchIdentity::default(),
+        )
+        .expect("plan üretilemedi");
+
+        let emu = plan
+            .jvm_args
+            .iter()
+            .find(|arg| arg.starts_with("-DFabricMcEmu="))
+            .expect("FabricMcEmu argümanı yok");
+
+        // Değer tek parça olarak korunur (boşluklar dahil).
+        assert!(
+            emu.contains("net.minecraft.client.main.Main"),
+            "FabricMcEmu değeri bölünmüş: {emu}"
+        );
+        assert!(!emu.trim().ends_with("=FabricMcEmu="), "bos deger: {emu}");
+
+        // Aynı metin çıplak argüman olarak ikinci kez geçmemeli.
+        assert!(
+            !plan
+                .jvm_args
+                .iter()
+                .any(|arg| arg.trim() == "net.minecraft.client.main.Main"),
+            "çıplak `net.minecraft.client.main.Main` argümanı oluşmuş: {:?}",
+            plan.jvm_args
+        );
     }
 
     #[test]
