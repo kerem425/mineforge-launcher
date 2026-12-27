@@ -1,6 +1,6 @@
 name: CI
 
-# Sürekli entegrasyon: her push (main) + pull request + manuel tetikleme.
+# Sürekli entegrasyon: her branch push'u + her pull request + manuel tetikleme.
 # Release/paketleme akışı ayrıdır: .github/workflows/release.yml (v* tag).
 #
 # Amaç: bozuk format, derleme hatası, kırık test veya bilinen güvenlik
@@ -10,7 +10,7 @@ name: CI
 on:
   push:
     branches:
-      - main
+      - "**"
   pull_request:
   workflow_dispatch:
 

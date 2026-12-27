@@ -304,7 +304,7 @@ Gerçek yayın için kalan adımlar:
 
 | Dosya | Tetikleyici | Ne yapar |
 |---|---|---|
-| **`ci.yml`** | `main`'e her push, her PR, `workflow_dispatch` | **Kalite kapıları**: `cargo fmt --all -- --check` → `cargo check` → `cargo test --lib` → `npm run build`. Biri kırmızı olursa push/PR durur. Ayrıca `cargo audit` + `npm audit --audit-level=high` **rapor** üretir (`continue-on-error`) |
+| **`ci.yml`** | her branch push'u, her PR, `workflow_dispatch` | **Kalite kapıları**: `cargo fmt --all -- --check` → `cargo check` → `cargo test --lib` → `npm run build`. Biri kırmızı olursa push/PR durur. Ayrıca `cargo audit` + `npm audit --audit-level=high` **rapor** üretir (`continue-on-error`) |
 | **`release.yml`** | `v*` tag push'u, `workflow_dispatch` | Aynı kontroller (fmt dahil) → `tauri-action` ile **Windows NSIS `.exe` + MSI** + updater `.sig`/`latest.json` derlemesi ve **taslak (draft)** GitHub Release |
 
 ```powershell
