@@ -1,0 +1,327 @@
+﻿#Requires -Version 5.1
+<#
+.SYNOPSIS
+    MineForge Launcher surum yukseltme (bump) betigi.
+
+.DESCRIPTION
+    Surum numarasini 5 dosyada hizalayip (package.json, package-lock.json,
+    src-tauri/Cargo.toml, src-tauri/Cargo.lock, src-tauri/tauri.conf.json)
+    CHANGELOG.md taslagi ekler, dogrulama komutlarini (npm run build,
+    cargo check, cargo test --lib) calistirir, Conventional Commit + annotated
+    tag atar ve (istenirse) push'lar. Tag push'u GitHub Actions release akisini
+    tetikler; olusan taslak surum elle yayimlanir.
+
+.EXAMPLE
+    .\scripts\bump-version.ps1 -DryRun
+    .\scripts\bump-version.ps1 0.1.3
+    .\scripts\bump-version.ps1 patch -Notes "kucuk duzeltmeler"
+    .\scripts\bump-version.ps1 minor -SkipVerify -NoPush
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Position = 0)]
+    [string]$Version = "",
+
+    [switch]$DryRun,
+    [switch]$SkipVerify,
+    [switch]$NoPush,
+    [string]$Notes = ""
+)
+
+$ErrorActionPreference = "Stop"
+
+# --- Betik kok dizini -------------------------------------------------------
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location $root
+
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+
+function Read-Text([string]$relativePath) {
+    return [System.IO.File]::ReadAllText((Join-Path $root $relativePath), [System.Text.Encoding]::UTF8)
+}
+
+function Write-Text([string]$relativePath, [string]$text) {
+    [System.IO.File]::WriteAllText((Join-Path $root $relativePath), $text, $utf8NoBom)
+}
+
+function Fail([string]$message) {
+    Write-Host ""
+    Write-Host "HATA: $message" -ForegroundColor Red
+    exit 1
+}
+
+function Info([string]$message) { Write-Host $message -ForegroundColor Cyan }
+function Ok([string]$message) { Write-Host $message -ForegroundColor Green }
+function Warn([string]$message) { Write-Host $message -ForegroundColor Yellow }
+
+# --- 1) Mevcut surum --------------------------------------------------------
+$packageJsonText = Read-Text "package.json"
+if ($packageJsonText -notmatch '"version"\s*:\s*"(\d+\.\d+\.\d+)"') {
+    Fail "package.json icinde surum alani bulunamadi."
+}
+$current = $Matches[1]
+Info "Mevcut surum : $current"
+
+# --- 2) Hedef surumu hesapla ------------------------------------------------
+$parts = $current.Split('.')
+$curMajor = [int]$parts[0]
+$curMinor = [int]$parts[1]
+$curPatch = [int]$parts[2]
+
+$target = ""
+$requested = $Version.Trim()
+if (-not $requested -and $DryRun) { $requested = "patch" }
+
+switch -Regex ($requested) {
+    '^v?(\d+\.\d+\.\d+)$' { $target = $Matches[1]; break }
+    '(?i)^patch$' { $target = "$curMajor.$curMinor.$($curPatch + 1)"; break }
+    '(?i)^minor$' { $target = "$curMajor.$($curMinor + 1).0"; break }
+    '(?i)^major$' { $target = "$($curMajor + 1).0.0"; break }
+    default {
+        Fail "Kullanim: .\scripts\bump-version.ps1 <x.y.z|patch|minor|major> [-DryRun] [-SkipVerify] [-NoPush] [-Notes ""...""]"
+    }
+}
+
+if ([version]$target -le [version]$current) {
+    Fail "Hedef surum ($target) mevcut surumden ($current) buyuk olmalidir."
+}
+
+Info "Hedef surum  : $target"
+
+# --- 3) On kontroller -------------------------------------------------------
+if ((git tag -l "v$target")) {
+    Fail "'v$target' etiketi zaten var."
+}
+
+$dirty = (git status --porcelain)
+if ($dirty -and -not $DryRun) {
+    Fail "Calisma agaci temiz degil. Once commit/stash edin:`n$dirty"
+}
+
+# --- 4) Dosya degisiklik plani ---------------------------------------------
+# Yalnizca hedeflenen konumlar degistirilir:
+#   - package.json / tauri.conf.json : ilk "version": "<current>"
+#   - package-lock.json              : ilk 2 "version": "<current>" (kok + "")
+#   - Cargo.toml                     : ilk version = "<current>" ([package])
+#   - Cargo.lock                     : yalnizca mineforge-launcher paket girdisi
+
+function Replace-First([string]$text, [string]$needle, [string]$replacement, [int]$count) {
+    $result = $text
+    $searchFrom = 0
+    $changed = 0
+    for ($i = 0; $i -lt $count; $i++) {
+        $pos = $result.IndexOf($needle, $searchFrom, [System.StringComparison]::Ordinal)
+        if ($pos -lt 0) { break }
+        $result = $result.Substring(0, $pos) + $replacement + $result.Substring($pos + $needle.Length)
+        $searchFrom = $pos + $replacement.Length
+        $changed++
+    }
+    return @{ Text = $result; Changed = $changed }
+}
+
+$plans = @()
+
+# package.json
+$pkg = Replace-First $packageJsonText ('"version": "' + $current + '"') ('"version": "' + $target + '"') 1
+$plans += @{ File = "package.json"; Text = $pkg.Text; Changed = $pkg.Changed; Expected = 1 }
+
+# package-lock.json (kok + packages[""])
+$lockText = Read-Text "package-lock.json"
+$lock = Replace-First $lockText ('"version": "' + $current + '"') ('"version": "' + $target + '"') 2
+$plans += @{ File = "package-lock.json"; Text = $lock.Text; Changed = $lock.Changed; Expected = 2 }
+
+# tauri.conf.json
+$confText = Read-Text "src-tauri/tauri.conf.json"
+$conf = Replace-First $confText ('"version": "' + $current + '"') ('"version": "' + $target + '"') 1
+$plans += @{ File = "src-tauri/tauri.conf.json"; Text = $conf.Text; Changed = $conf.Changed; Expected = 1 }
+
+# Cargo.toml ([package] version)
+$cargoText = Read-Text "src-tauri/Cargo.toml"
+$cargo = Replace-First $cargoText ('version = "' + $current + '"') ('version = "' + $target + '"') 1
+$plans += @{ File = "src-tauri/Cargo.toml"; Text = $cargo.Text; Changed = $cargo.Changed; Expected = 1 }
+
+# Cargo.lock (yalnizca mineforge-launcher girdisi)
+$cargoLockText = Read-Text "src-tauri/Cargo.lock"
+$pattern = '(name = "mineforge-launcher"\r?\nversion = ")[^"]+(")'
+$cargoLockNew = [regex]::Replace($cargoLockText, $pattern, ('${1}' + $target + '${2}'), 1)
+$lockChanged = 0
+if ($cargoLockNew -ne $cargoLockText) { $lockChanged = 1 }
+$plans += @{ File = "src-tauri/Cargo.lock"; Text = $cargoLockNew; Changed = $lockChanged; Expected = 1 }
+
+foreach ($plan in $plans) {
+    if ($plan.Changed -ne $plan.Expected) {
+        Fail ("{0}: beklenen {1} degisiklik, bulunan {2}. Surum alanlari beklenen bicimde degil." -f $plan.File, $plan.Expected, $plan.Changed)
+    }
+}
+
+# --- 5) CHANGELOG taslagi ---------------------------------------------------
+$today = Get-Date -Format "yyyy-MM-dd"
+$section = @"
+## [$target] — $today
+
+### Eklenenler
+- 
+
+### Düzeltmeler
+- 
+
+### Değişenler
+- 
+
+"@
+
+$changelogText = Read-Text "CHANGELOG.md"
+$firstHeading = [regex]::Match($changelogText, '(?m)^## \[')
+if (-not $firstHeading.Success) {
+    Fail "CHANGELOG.md icinde '## [' baslik bulunamadi."
+}
+$newChangelog = $changelogText.Substring(0, $firstHeading.Index) + $section + $changelogText.Substring($firstHeading.Index)
+
+# Link referansi (alt kisim): [x.y.z]: https://github.com/<owner>/<repo>/releases/tag/vX.Y.Z
+$remoteUrl = ""
+try { $remoteUrl = (& git remote get-url origin 2>$null) } catch { $remoteUrl = "" }
+$repoSlug = ""
+if ($remoteUrl -match 'github\.com[:/](?<owner>[^/]+)/(?<repo>[^/.]+)') {
+    $repoSlug = "$($Matches['owner'])/$($Matches['repo'])"
+}
+if ($repoSlug) {
+    $linkLine = "[$target]: https://github.com/$repoSlug/releases/tag/v$target"
+    $firstLink = [regex]::Match($newChangelog, '(?m)^\[\d+\.\d+\.\d+\]:')
+    if ($firstLink.Success) {
+        $newChangelog = $newChangelog.Substring(0, $firstLink.Index) + $linkLine + "`n" + $newChangelog.Substring($firstLink.Index)
+    }
+    else {
+        $newChangelog = $newChangelog.TrimEnd() + "`n" + $linkLine + "`n"
+    }
+}
+else {
+    Warn "git remote 'github.com' bicimi degil; CHANGELOG link referansi eklenmedi."
+}
+
+$plans += @{ File = "CHANGELOG.md"; Text = $newChangelog; Changed = 1; Expected = 1 }
+
+# --- 6) DryRun: yalnizca plani yazdir --------------------------------------
+if ($DryRun) {
+    Info ""
+    Info "DRY RUN - hicbir dosya degistirilmedi."
+    foreach ($plan in $plans) {
+        Write-Host ("  degisecek: {0} ({1} degisiklik)" -f $plan.File, $plan.Changed)
+    }
+    Info ""
+    Info "CHANGELOG taslagi:"
+    Write-Host $section
+    Info "Calistirilacak komutlar:"
+    Write-Host "  npm run build"
+    Write-Host "  cargo check"
+    Write-Host "  cargo test --lib"
+    Write-Host "  git add ... / git commit (chore(release): v$target surum yukseltmesi)"
+    Write-Host "  git tag -a v$target"
+    Write-Host "  git push origin main"
+    Write-Host "  git push origin v$target"
+    exit 0
+}
+
+# --- 7) Dosyalari yaz ------------------------------------------------------
+foreach ($plan in $plans) {
+    Write-Text $plan.File $plan.Text
+}
+Ok "5 surum dosyasi + CHANGELOG.md guncellendi."
+
+# --- 8) Dogrulama ----------------------------------------------------------
+function Revert-Changes {
+    & git checkout -- package.json package-lock.json src-tauri/Cargo.toml src-tauri/Cargo.lock src-tauri/tauri.conf.json CHANGELOG.md 2>$null | Out-Null
+}
+
+function Invoke-Verify([string]$label, [string]$cmdArgs) {
+    Info "Dogrulama: $label"
+    $outLog = Join-Path $env:TEMP "mf-bump-verify.out.log"
+    $errLog = Join-Path $env:TEMP "mf-bump-verify.err.log"
+    $proc = Start-Process -FilePath "cmd.exe" -ArgumentList $cmdArgs -NoNewWindow -PassThru -Wait `
+        -RedirectStandardOutput $outLog -RedirectStandardError $errLog
+
+    if ($proc.ExitCode -ne 0) {
+        Write-Host ("--- cikti ---")
+        Write-Host ((Get-Content $outLog -Tail 10 -ErrorAction SilentlyContinue) -join "`n")
+        Write-Host ((Get-Content $errLog -Tail 10 -ErrorAction SilentlyContinue) -join "`n")
+        Remove-Item $outLog, $errLog -ErrorAction SilentlyContinue
+        Revert-Changes
+        Fail "$label basarisiz (cikis kodu $($proc.ExitCode)). Degisiklikler geri alindi."
+    }
+
+    Ok "  $label tamam"
+    Remove-Item $outLog, $errLog -ErrorAction SilentlyContinue
+}
+
+if (-not $SkipVerify) {
+    $cargoBin = Join-Path $env:USERPROFILE ".cargo\bin"
+    if (Test-Path $cargoBin) { $env:Path = "$cargoBin;$env:Path" }
+
+    Invoke-Verify "npm run build" "/c npm run build"
+    Invoke-Verify "cargo check" "/c cargo check"
+    Invoke-Verify "cargo test --lib" "/c cargo test --lib"
+}
+else {
+    Warn "-SkipVerify: dogrulama komutlari atlandi."
+}
+
+# --- 9) Commit + annotated tag ---------------------------------------------
+$files = @(
+    "package.json",
+    "package-lock.json",
+    "src-tauri/Cargo.toml",
+    "src-tauri/Cargo.lock",
+    "src-tauri/tauri.conf.json",
+    "CHANGELOG.md"
+)
+
+& git add $files | Out-Null
+if ($LASTEXITCODE -ne 0) { Fail "git add basarisiz." }
+
+$commitMsg = @"
+chore(release): v$target surum yukseltmesi
+
+- Surum $current -> $target (package.json, package-lock.json, Cargo.toml,
+  Cargo.lock, tauri.conf.json)
+- CHANGELOG: v$target taslagi eklendi
+"@
+if ($Notes) { $commitMsg += "- $Notes`n" }
+
+$msgFile = Join-Path $env:TEMP "mf-bump-commit-msg.txt"
+[System.IO.File]::WriteAllText($msgFile, $commitMsg, $utf8NoBom)
+& git commit -F $msgFile | Out-Null
+$commitCode = $LASTEXITCODE
+Remove-Item $msgFile -ErrorAction SilentlyContinue
+if ($commitCode -ne 0) { Fail "git commit basarisiz." }
+
+$tagMsg = "v$target - MineForge surum yukseltmesi"
+if ($Notes) { $tagMsg += "`n`n$Notes" }
+& git tag -a "v$target" -m $tagMsg
+if ($LASTEXITCODE -ne 0) { Fail "git tag basarisiz." }
+Ok "Commit + tag olusturuldu: v$target"
+
+# --- 10) Push --------------------------------------------------------------
+if ($NoPush) {
+    Warn "-NoPush: uzaga gonderilmedi. Elle: git push origin main ; git push origin v$target"
+}
+else {
+    Info "Uzaga gonderiliyor (main + v$target)..."
+    & git push origin main
+    if ($LASTEXITCODE -ne 0) { Fail "git push origin main basarisiz." }
+
+    & git push origin "v$target"
+    if ($LASTEXITCODE -ne 0) { Fail "git push origin v$target basarisiz." }
+
+    Ok "Push tamam: GitHub Actions release akisi tetiklendi."
+    if ($repoSlug) {
+        Write-Host ""
+        Info "Sonraki adim: Actions tamamlaninca taslak surumu yayimlayin:"
+        Write-Host "  https://github.com/$repoSlug/releases"
+    }
+}
+
+# --- 11) Ozet --------------------------------------------------------------
+Write-Host ""
+Ok "===== Surum yukseltme tamamlandi ====="
+Write-Host "  Surum : $current -> $target"
+Write-Host "  Tag   : v$target"
+

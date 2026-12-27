@@ -311,6 +311,38 @@ Akış: Node 20 + Rust stable kurulum → `npm ci` → `cargo test --lib` → `c
 `npm run build` → `tauri-action` ile **Windows NSIS `.exe` + MSI** derlemesi ve
 **taslak (draft)** GitHub Release oluşturma. Taslağı yayımlamak elle yapılır.
 
+### Sürüm çıkarma (`scripts/bump-version.ps1`)
+
+Sürüm numarasını tek komutla yükseltir, test eder, commit'ler, tag'ler ve push'lar
+(tag push'u release workflow'unu tetikler):
+
+```powershell
+# once ne degisecegini gor (hicbir dosya yazilmaz)
+powershell -ExecutionPolicy Bypass -File scripts\bump-version.ps1 -DryRun 0.1.3
+
+# gercek calistirma: 0.1.3 yazar, test eder, commit + tag + push
+powershell -ExecutionPolicy Bypass -File scripts\bump-version.ps1 0.1.3
+
+# veya semantik artis: patch | minor | major
+powershell -ExecutionPolicy Bypass -File scripts\bump-version.ps1 patch
+```
+
+Script'in güncellediği dosyalar: `package.json`, `package-lock.json` (2 yer),
+`src-tauri/Cargo.toml`, `src-tauri/Cargo.lock` (`mineforge-launcher` girdisi),
+`src-tauri/tauri.conf.json` ve `CHANGELOG.md` (başına taslak bölüm).
+
+Sırayla `npm run build`, `cargo check`, `cargo test --lib` çalıştırır; herhangi biri
+hata verirse **hiçbir dosya değiştirilmez** ve script durur. Ardından:
+
+```
+git commit -m "chore(release): vX.Y.Z surum yukseltmesi"
+git tag -a vX.Y.Z -m "..."
+git push origin main
+git push origin vX.Y.Z
+```
+
+> `-NoPush` bayrağı eklenerek commit + tag yerelde bırakılabilir.
+
 ---
 
 ### Mod yükleyicileri (Fabric / Quilt / Forge / NeoForge)
