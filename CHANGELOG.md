@@ -5,6 +5,64 @@ Bu proje [Semantic Versioning](https://semver.org/lang/tr/) ve
 Sürümler `vX.Y.Z` biçiminde tag'lenir; GitHub Actions bu tag'de Windows
 NSIS/MSI paketlerini üretir.
 
+## [0.1.4] — 2026-12-27
+
+### Eklenenler
+- 
+
+### Düzeltmeler
+- 
+
+### Değişenler
+- 
+## [0.1.4] — 2026-12-27
+
+### Eklenenler
+- **Microsoft hesabı (orijinal giriş) artık Ayarlar'dan yapılandırılıyor.**
+  Azure uygulama (client) kimliği `settings.json → microsoftClientId` alanında
+  saklanır ve Ayarlar sayfasındaki yeni **"Microsoft hesabı"** kartından
+  girilir (girdi + **Kaydet** + *Yapılandırıldı / Yapılandırılmadı* rozeti +
+  Azure kurulum ipuçları). Çözümleme sırası: `MINEFORGE_MS_CLIENT_ID` ortam
+  değişkeni → `settings.json` → Türkçe yönlendirici hata.
+- **OAuth hataları Türkçeleştirildi:** `invalid_client` / `unauthorized_client`
+  → *"Azure uygulama kimliği geçersiz ya da cihaz kodu akışına izin verilmemiş
+  (Azure'da 'genel istemci akışları' etkin olmalı)"*, `invalid_scope` →
+  *"XboxLive.signin iznini ekleyin"*; Microsoft'un teknik kodu (ör.
+  `AADSTS700016`) 180 karaktere kısaltılıp mesaja eklenir. Önceden yalnızca
+  "HTTP 400 Bad Request" görünüyordu.
+- **3 yeni birim testi** (toplam 119): `istemci_kimligi_cozuluyor` (öncelik
+  sırası / kırpma / yer tutucu reddi), `oauth_hatasi_turkce_mesaja_cevrilir`,
+  `microsoft_client_id_kirpilir_ve_yamayla_guncellenir`.
+- **Regresyon testi:** `fabric_jvm_argumani_boslukta_bolunmez`.
+
+### Düzeltmeler
+- **Mod paketi (Fabric/Quilt) başlatma hatası — "Could not find or load main
+  class net.minecraft.client.main.Main".** `launch_plan.rs` içindeki
+  `resolve_argument_entries`, düz metin (`ArgumentEntry::Plain`) JVM/oyun
+  argümanlarını `split_whitespace()` ile boşluktan bölüyordu. Fabric
+  profillerinin `arguments.jvm` listesindeki
+  `"-DFabricMcEmu= net.minecraft.client.main.Main "` tek argüman olması
+  gerekirken ikiye bölünüyor, ikinci parça `-cp`'den önce **çıplak argüman**
+  olarak JVM'e gidiyor ve Java onu ana sınıf sanıyordu. Artık düz metin girişi
+  **tek argüman** (boşsa atılır); 1.12 `minecraftArguments` şablonu bölünmeye
+  devam eder. *(Homestead 2.0.2 mod paketi — 1.20.1 + fabric-loader 0.20.1,
+  375 mod — canlı yakalandı; düzeltmeyle oyun sorunsuz açıldı.)*
+- **375+ modlu oyunda launcher arayüzünün donması.** `launch://output` her log
+  satırı için diziyi kopyalayıp ayrı `setState` (1 IPC + 1 React render)
+  tetikliyordu; mod paketi yüklenirken `latest.log` 455 KB'ı aşınca pencere
+  yanıt vermez hâle geliyordu. Satırlar artık **200 ms'lik tamponda** birikip
+  **tek** `setState` ile yazılıyor (`queueConsoleLine` / `flushConsoleBuffer`);
+  tampon üst sınırı `MAX_CONSOLE_LINES * 4`, çıkış olayında anında boşaltılır,
+  yeni oturum / "Konsolu temizle" / dinleyici ayırma tamponu sıfırlar.
+  *(Ölçüm: oyun açıkken UI yanıt süresi 0.4–1.1 sn.)*
+
+### Değişenler
+- **README / ADIMLAR.md:** Microsoft girişi için uçtan uca kurulum adımları
+  (Azure App registration → kişisel hesaplar → *Allow public client flows* →
+  kimliği Ayarlar'a yapıştır) ve **ADIM 5.5** başlığı eklendi.
+- `client_id` gizli bilgi sayılmaz (yalnızca giriş ekranını gösterir) — düz ayar
+  dosyasında tutulur; erişim/yenileme token'ları yine yalnızca **OS keyring**'de.
+
 ## [0.1.3] — 2026-12-27
 
 ### Eklenenler
@@ -120,6 +178,7 @@ NSIS/MSI paketlerini üretir.
 - Cilt önizleme (sürükle-döndür), TR/EN i18n (273 anahtar), Tauri updater, GitHub Actions release iş akışı.
 - 104 birim testi + canlı doğrulama testleri; gerçek WebView2 E2E testi.
 
+[0.1.4]: https://github.com/kerem425/mineforge-launcher/releases/tag/v0.1.4
 [0.1.3]: https://github.com/kerem425/mineforge-launcher/releases/tag/v0.1.3
 [0.1.2]: https://github.com/kerem425/mineforge-launcher/releases/tag/v0.1.2
 [0.1.1]: https://github.com/kerem425/mineforge-launcher/releases/tag/v0.1.1
