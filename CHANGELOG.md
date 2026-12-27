@@ -5,6 +5,73 @@ Bu proje [Semantic Versioning](https://semver.org/lang/tr/) ve
 Sürümler `vX.Y.Z` biçiminde tag'lenir; GitHub Actions bu tag'de Windows
 NSIS/MSI paketlerini üretir.
 
+## [0.1.3] — 2026-12-27
+
+### Eklenenler
+- **Kalıcı ayarlar (`settings.json`)** — `app_data_dir/settings.json` artık
+  uygulama geneli varsayılanları saklıyor: `memoryMb` (yeni profiller için
+  bellek), `language` (tr/en), `downloadConcurrency` (paralel indirme) ve
+  `lastPage` (açılışta dönülecek sayfa). Yeni komutlar: **`settings_get`** ve
+  **`settings_update`**.
+  - Atomik yazım (benzersiz `<uuid>.tmp` → `rename`), bozuk dosyada içerik
+    `settings.json.bak` olarak saklanır ve varsayılanlarla devam edilir
+  - `SETTINGS_LOCK` (`tokio::sync::Mutex`) sayesinde eşzamanlı güncellemeler
+    birbirinin alanlarını ezmez; frontend'de 300 ms debounce + yama birleştirme
+  - Değerler güvenli aralığa kırpılır (`memoryMb 1024-32768`,
+    `downloadConcurrency 1-16`)
+- **Ayarlar sayfasında "Paralel indirme" kartı (1-16).** Kurulum ve `.mrpack`
+  indirme kuyrukları sabit 8 yerine bu ayarı kullanır.
+- **Yeni profiller global ayarı miras alır:** `instances_create` artık
+  `minMemoryMb` kabul eder; `memoryMb` gönderilmezse `settings.json`
+  değeri kullanılır, başlangıç belleği maksimumun yarısı olur.
+- **CI akışı (`.github/workflows/ci.yml`)** — her branch push'u, her PR ve
+  `workflow_dispatch`: `cargo fmt --all -- --check` → `cargo check` →
+  `cargo test --lib` → `npm run build` kalite kapıları + rapor amaçlı
+  `cargo audit` / `npm audit --audit-level=high`. `release.yml`'e de biçim
+  denetimi eklendi.
+- **Dependabot (`.github/dependabot.yml`)** — haftalık cargo (`/src-tauri`),
+  npm (`/`) ve github-actions PR'ları; npm'de araç zinciri ve
+  `@types/*`/`@tauri-apps/*` grupları.
+- **`scripts/bump-version.ps1`** — tek komutla sürüm çıkarma: 5 dosyada sürüm
+  hizalama, `CHANGELOG.md` taslağı, `npm run build` + `cargo check` +
+  `cargo test --lib` doğrulaması, Conventional Commit + annotated tag + push.
+  `-DryRun`, `-SkipVerify`, `-NoPush`, `-Notes` bayrakları; doğrulama hatasında
+  değişiklikler otomatik geri alınır.
+- **`ADIMLAR.md`** — 14 adımlık yol haritası dosyası (öncelik, kabul kriteri,
+  kanıtlar).
+- **`LICENSE`** — GNU GPL v3.0 tam metni; `package.json` ve `Cargo.toml`
+  içinde `GPL-3.0-or-later`.
+- **12 yeni birim testi** (toplam 116): ayar JSON gidiş-dönüşü, eksik alanların
+  varsayılanla tamamlanması, değer kırpma, bozuk dosya davranışı ve eşzamanlı
+  güncellemede alan kaybı olmadığının doğrulanması.
+
+### Düzeltmeler
+- **Bozuk `settings.json` üretimi (E2E'de yakalandı):** art arda gelen
+  `settings_update` çağrıları aynı `.tmp` dosyasına yazıp `rename` edince dosya
+  sonunda çöp baytlar kalıyordu → geçici dosya adı artık benzersiz (uuid).
+- **Ayar kaybı (lost update):** oku-değiştir-yaz adımı kilitli değildi; son
+  yazan diğer alanların değişikliğini eziyordu → `SETTINGS_LOCK` + tek
+  `update_settings_file()` yolu.
+- **`bump-version` doğrulama komutları yanlış dizinde:** `cargo check` ve
+  `cargo test --lib` repo kökünde koşup "could not find Cargo.toml" ile
+  başarısız oluyordu → `src-tauri` içinde çalışıyor.
+- **`bump-version` git uyarısıyla kesiliyordu:** Windows PowerShell'de git'in
+  stderr'e yazdığı "LF will be replaced by CRLF" uyarısı betiği sonlandırıyordu
+  → git çağrıları `Invoke-Git` sarmalayıcısında (hata kararı yalnız çıkış kodu).
+- **`CHANGELOG.md` satır sonu karışıklığı:** yeni bölüm ve link referansı artık
+  dosyanın kendi satır sonunu kullanıyor (CRLF).
+- **Dependabot commit başlıkları:** `chore(deps)(deps): …` çift kapsamı
+  `chore(deps): …` biçimine çevrildi.
+
+### Değişenler
+- **Repo public** (updater `latest.json` ve kurulum dosyaları anonim erişilebilir);
+  yerel git kimlikleri yalnızca `kerem425` hesabını içeriyor.
+- **README:** "CI / Release", "Sürüm çıkarma" (bayrak tablosu) ve
+  "Kalıcı ayarlar (`settings.json`)" bölümleri eklendi; Tauri komut sözleşmesi
+  `settings_get` / `settings_update` ve `instances_create.minMemoryMb` ile güncellendi.
+- **Ayarlar sayfası:** bellek kartına "Yeni oluşturulan profiller bu değerle
+  başlar." notu; 6 yeni i18n anahtarı (tr + en).
+
 ## [0.1.2] — 2026-12-27
 
 ### Düzeltmeler
@@ -53,6 +120,7 @@ NSIS/MSI paketlerini üretir.
 - Cilt önizleme (sürükle-döndür), TR/EN i18n (273 anahtar), Tauri updater, GitHub Actions release iş akışı.
 - 104 birim testi + canlı doğrulama testleri; gerçek WebView2 E2E testi.
 
+[0.1.3]: https://github.com/kerem425/mineforge-launcher/releases/tag/v0.1.3
 [0.1.2]: https://github.com/kerem425/mineforge-launcher/releases/tag/v0.1.2
 [0.1.1]: https://github.com/kerem425/mineforge-launcher/releases/tag/v0.1.1
 [0.1.0]: https://github.com/kerem425/mineforge-launcher/releases/tag/v0.1.0
