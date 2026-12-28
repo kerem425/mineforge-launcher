@@ -9,10 +9,11 @@
 //!
 //! Tüm HTTP ve disk işlemleri async (`reqwest`, `tokio::fs`); UI bloke olmaz.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use futures_util::StreamExt;
 use serde::de::DeserializeOwned;
 use tauri::{AppHandle, Emitter, State};
 
@@ -20,8 +21,9 @@ use crate::commands::downloader;
 use crate::error::{AppError, AppResult};
 use crate::models::modrinth::RawSearchResponse;
 use crate::models::{
-    InstalledModFile, ModInstallProgress, ModInstallResult, ModrinthDependency, ModrinthFile,
-    ModrinthProjectDetail, ModrinthSearchResponse, ModrinthVersion, MODS_PROGRESS_EVENT,
+    InstalledModFile, ModInstallProgress, ModInstallResult, ModUpdateInfo, ModUpdateReport,
+    ModrinthDependency, ModrinthFile, ModrinthProjectDetail, ModrinthSearchResponse,
+    ModrinthVersion, MODS_PROGRESS_EVENT,
 };
 use crate::AppState;
 
@@ -33,6 +35,13 @@ const MAX_LIMIT: u32 = 100;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// İlerleme event'i aralığı.
 const EMIT_INTERVAL: Duration = Duration::from_millis(120);
+
+/// `POST /v2/version_files` isteğinde tek seferde gönderilecek SHA1 sayısı.
+const VERSION_FILES_CHUNK: usize = 50;
+/// Kurulu jar'ların SHA1'i hesaplanırken eşzamanlı dosya sayısı.
+const HASH_CONCURRENCY: usize = 8;
+/// Proje başına sürüm listesi sorgusunda eşzamanlı istek sayısı.
+const UPDATE_LOOKUP_CONCURRENCY: usize = 8;
 
 /* ------------------------------- Yardımcılar ----------------------------- */
 
@@ -764,6 +773,313 @@ pub async fn modrinth_install_mod(
     })
 }
 
+/* -------------------------- Güncelleme kontrolü --------------------------- */
+
+/// `POST /v2/version_files` istek gövdesi (çoklu SHA1 → sürüm sorgusu).
+#[derive(serde::Serialize)]
+struct VersionFilesRequest<'a> {
+    hashes: &'a [String],
+    algorithm: &'a str,
+}
+
+/// Birden çok SHA1 özetini Modrinth'e sorar: `sha1 → sürüm`.
+///
+/// İstekler `VERSION_FILES_CHUNK` (50) parçalara bölünür. Modrinth'te
+/// bulunmayan özetler yanıt haritasında yer almaz.
+async fn fetch_version_files(
+    http: &reqwest::Client,
+    hashes: &[String],
+) -> AppResult<HashMap<String, ModrinthVersion>> {
+    let mut result: HashMap<String, ModrinthVersion> = HashMap::new();
+
+    for chunk in hashes.chunks(VERSION_FILES_CHUNK) {
+        let response = http
+            .post(format!("{MODRINTH_API}/version_files"))
+            .json(&VersionFilesRequest {
+                hashes: chunk,
+                algorithm: "sha1",
+            })
+            .timeout(REQUEST_TIMEOUT)
+            .send()
+            .await
+            .map_err(|err| {
+                AppError::Other(format!(
+                    "Modrinth'e ulaşılamadı: {err}. İnternet bağlantınızı kontrol edin."
+                ))
+            })?;
+
+        if !response.status().is_success() {
+            return Err(AppError::Other(format!(
+                "Modrinth sürüm sorgusu başarısız (HTTP {}).",
+                response.status()
+            )));
+        }
+
+        let map: HashMap<String, ModrinthVersion> = response.json().await?;
+        result.extend(map);
+    }
+
+    Ok(result)
+}
+
+/// Sürüm listesini getirir; Modrinth **429** (hız sınırı) dönerse kısa bir
+/// bekleyişten sonra bir kez daha dener.
+///
+/// 375+ modlu paketlerde (Homestead gibi) proje başına bir istek gerekir ve
+/// Modrinth'in dakikalık 300 istek sınırına yaklaşılabilir.
+async fn fetch_versions_with_retry(
+    http: &reqwest::Client,
+    project_id: &str,
+) -> AppResult<Vec<ModrinthVersion>> {
+    match fetch_versions(http, project_id).await {
+        Ok(versions) => Ok(versions),
+        Err(err) if err.to_string().contains("429") => {
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            fetch_versions(http, project_id).await
+        }
+        Err(err) => Err(err),
+    }
+}
+
+/// Profil için uyumlu **en yeni** sürümü seçer (yayın tarihine göre).
+pub(crate) fn latest_compatible_version<'a>(
+    versions: &'a [ModrinthVersion],
+    compat: &Compatibility,
+) -> Option<&'a ModrinthVersion> {
+    versions
+        .iter()
+        .filter(|version| !compat.is_filtered() || compat.matches(version))
+        .max_by(|a, b| a.date_published.cmp(&b.date_published))
+}
+
+/// `mods/` altındaki mod dosyalarının SHA1 özetlerini hesaplar: `(ad, sha1)`.
+///
+/// `.jar.disabled` dosyalar da taranır (içerik aynıdır) — devre dışı bir mod
+/// için de güncelleme yoklanabilir. Okunamayan dosyalar sessizce atlanır.
+async fn collect_mod_hashes(mods_dir: &Path) -> Vec<(String, String)> {
+    use crate::models::mods::is_mod_file;
+
+    let mut entries = match tokio::fs::read_dir(mods_dir).await {
+        Ok(entries) => entries,
+        Err(_) => return Vec::new(),
+    };
+
+    let mut files: Vec<(String, PathBuf)> = Vec::new();
+
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let file_name = entry.file_name().to_string_lossy().to_string();
+
+        if !is_mod_file(&file_name) {
+            continue;
+        }
+
+        files.push((file_name, entry.path()));
+    }
+
+    let hashed =
+        futures_util::stream::iter(files.into_iter().map(|(file_name, path)| async move {
+            match downloader::hash_file_sha1(&path).await {
+                Ok(sha1) => Some((file_name, sha1.to_ascii_lowercase())),
+                Err(_) => None,
+            }
+        }))
+        .buffer_unordered(HASH_CONCURRENCY)
+        .collect::<Vec<Option<(String, String)>>>()
+        .await;
+
+    hashed.into_iter().flatten().collect()
+}
+
+/// Kurulu modlar için güncelleme kontrolü yapar.
+///
+/// Akış: `mods/` altındaki `.jar` / `.jar.disabled` dosyalarının SHA1'i →
+/// `POST /v2/version_files` → proje başına uyumlu en yeni sürüm
+/// (`GET /v2/project/{id}/version` + MC sürümü/yükleyici filtresi) → karşılaştırma.
+///
+/// Modrinth'te bulunmayan (özel/yerel) dosyalar **sessizce** atlanır ve
+/// `unknown` sayacına eklenir.
+///
+/// Frontend: `invoke("mods_check_updates", { instanceId })`
+#[tauri::command]
+pub async fn mods_check_updates(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    instance_id: String,
+) -> AppResult<ModUpdateReport> {
+    use crate::commands::installer::{instance_dir, is_safe_id};
+    use crate::commands::instances::load_instances;
+    use crate::models::mods::{base_mod_name, display_mod_name};
+
+    if !is_safe_id(&instance_id) {
+        return Err(AppError::Config(format!(
+            "Geçersiz profil kimliği: {instance_id}"
+        )));
+    }
+
+    let store = load_instances(&app).await?;
+    let instance = store
+        .instances
+        .into_iter()
+        .find(|instance| instance.id == instance_id)
+        .ok_or_else(|| AppError::NotFound(format!("Profil bulunamadı: {instance_id}")))?;
+
+    let mods_dir = instance_dir(&app, &instance_id)?.join("mods");
+    let hashed = collect_mod_hashes(&mods_dir).await;
+
+    if hashed.is_empty() {
+        return Ok(ModUpdateReport {
+            checked: 0,
+            unknown: 0,
+            updates: Vec::new(),
+            warnings: Vec::new(),
+        });
+    }
+
+    let sha1s: Vec<String> = hashed.iter().map(|(_, sha1)| sha1.clone()).collect();
+    let matched = fetch_version_files(&state.http, &sha1s).await?;
+
+    let compat = Compatibility::new(
+        Some(instance.mc_version.as_str()),
+        instance.loader.modrinth_loader(),
+    );
+
+    // Aynı projeden kurulu tek dosya (proje başına birden fazla olabilir).
+    struct Candidate {
+        file_name: String,
+        mod_name: String,
+        current: ModrinthVersion,
+    }
+
+    let mut by_project: HashMap<String, Vec<Candidate>> = HashMap::new();
+    let mut unknown: u32 = 0;
+
+    for (file_name, sha1) in &hashed {
+        match matched.get(sha1) {
+            Some(version) => {
+                by_project
+                    .entry(version.project_id.clone())
+                    .or_default()
+                    .push(Candidate {
+                        file_name: file_name.clone(),
+                        mod_name: display_mod_name(base_mod_name(file_name)),
+                        current: version.clone(),
+                    });
+            }
+            // Modrinth'te yok (özel/yerel mod) → sessizce atla.
+            None => unknown += 1,
+        }
+    }
+
+    let checked = hashed.len() as u32 - unknown;
+
+    // Her proje için uyumlu en yeni sürüm (eşzamanlı, sınırlı sayıda istek).
+    let project_ids: Vec<String> = by_project.keys().cloned().collect();
+
+    let latest_versions: Vec<(String, Result<Option<ModrinthVersion>, String>)> =
+        futures_util::stream::iter(project_ids.into_iter().map(|project_id| {
+            let http = state.http.clone();
+            let compat = compat.clone();
+
+            async move {
+                let latest = match fetch_versions_with_retry(&http, &project_id).await {
+                    Ok(versions) => Ok(latest_compatible_version(&versions, &compat).cloned()),
+                    Err(err) => Err(err.to_string()),
+                };
+
+                (project_id, latest)
+            }
+        }))
+        .buffer_unordered(UPDATE_LOOKUP_CONCURRENCY)
+        .collect()
+        .await;
+
+    let latest_map: HashMap<String, Result<Option<ModrinthVersion>, String>> =
+        latest_versions.into_iter().collect();
+
+    let mut warnings: Vec<String> = Vec::new();
+    let mut updates: Vec<ModUpdateInfo> = Vec::new();
+
+    for (project_id, candidates) in by_project {
+        let latest = match latest_map.get(&project_id) {
+            Some(Ok(Some(latest))) => latest.clone(),
+            Some(Ok(None)) => {
+                warnings.push(format!(
+                    "Uyumlu sürüm bulunamadı (proje: {project_id}); güncelleme önerilmedi."
+                ));
+                continue;
+            }
+            Some(Err(err)) => {
+                warnings.push(format!("Sürüm listesi alınamadı ({project_id}): {err}"));
+                continue;
+            }
+            None => continue,
+        };
+
+        let latest_file_name = pick_primary_file(&latest).map(|file| file.filename.clone());
+
+        for candidate in candidates {
+            // Kurulu sürüm zaten en yeni uyumlu sürüm → güncelleme yok.
+            if latest.id == candidate.current.id {
+                continue;
+            }
+
+            updates.push(ModUpdateInfo {
+                file_name: candidate.file_name,
+                mod_name: candidate.mod_name,
+                project_id: project_id.clone(),
+                project_title: None,
+                current_version: Some(candidate.current.version_number),
+                current_version_id: Some(candidate.current.id),
+                latest_version: Some(latest.version_number.clone()),
+                latest_version_id: Some(latest.id.clone()),
+                latest_file_name: latest_file_name.clone(),
+                has_update: true,
+            });
+        }
+    }
+
+    // Güncelleme önerilen projelerin başlıklarını getir (yalnız birkaç istek).
+    if !updates.is_empty() {
+        let unique_projects: HashSet<String> =
+            updates.iter().map(|item| item.project_id.clone()).collect();
+
+        let titles: HashMap<String, String> =
+            futures_util::stream::iter(unique_projects.into_iter().map(|project_id| {
+                let http = state.http.clone();
+
+                async move {
+                    let title = match fetch_project(&http, &project_id).await {
+                        Ok(project) => project.title,
+                        Err(_) => String::new(),
+                    };
+
+                    (project_id, title)
+                }
+            }))
+            .buffer_unordered(UPDATE_LOOKUP_CONCURRENCY)
+            .collect()
+            .await;
+
+        for update in &mut updates {
+            if let Some(title) = titles.get(&update.project_id) {
+                if !title.trim().is_empty() {
+                    update.project_title = Some(title.clone());
+                }
+            }
+        }
+    }
+
+    // İstikrarlı sıra: listede mod adına göre alfabetik.
+    updates.sort_by(|a, b| a.mod_name.to_lowercase().cmp(&b.mod_name.to_lowercase()));
+
+    Ok(ModUpdateReport {
+        checked,
+        unknown,
+        updates,
+        warnings,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -992,5 +1308,73 @@ mod tests {
         ids.sort_unstable();
         ids.dedup();
         assert_eq!(ids.len(), total, "planda tekrarlı proje var");
+    }
+
+    /* ------------------------- Güncelleme kontrolü ----------------------- */
+
+    /// `/v2/version_files` yanıtı `sha1 → sürüm` haritasına ayrıştırılır.
+    #[test]
+    fn version_files_yaniti_hash_haritasina_cevrilir() {
+        let json = format!(
+            r#"{{
+                "db5d21e783f2cf8d8beaaca2e4e41acf39368463": {}
+            }}"#,
+            sample_version_json()
+        );
+
+        let map: HashMap<String, ModrinthVersion> =
+            serde_json::from_str(&json).expect("version_files yanıtı ayrıştırılamadı");
+
+        let version = map
+            .get("db5d21e783f2cf8d8beaaca2e4e41acf39368463")
+            .expect("hash haritada yok");
+
+        assert_eq!(version.project_id, "AANobbMI");
+        assert_eq!(version.id, "Q5eO2uNw");
+        assert_eq!(version.version_number, "mc1.21.4-0.9.4-fabric");
+
+        // Modrinth'te bulunmayan (özel/yerel) dosya haritada yer almaz →
+        // `unknown` sayacına eklenip sessizce atlanır.
+        assert!(map
+            .get("0000000000000000000000000000000000000000")
+            .is_none());
+    }
+
+    /// Uyumlu sürümler arasından **en yeni** olan seçilir; uyumsuzlar elenir.
+    #[test]
+    fn uyumlu_en_yeni_surum_seciliyor() {
+        let older = version_from_json(
+            r#"{ "id": "OLD", "project_id": "AANobbMI", "version_number": "0.9.3",
+                 "date_published": "2024-12-01T00:00:00Z",
+                 "game_versions": ["1.21.4"], "loaders": ["fabric"] }"#,
+        );
+        let newer = version_from_json(
+            r#"{ "id": "NEW", "project_id": "AANobbMI", "version_number": "0.9.5",
+                 "date_published": "2025-02-01T00:00:00Z",
+                 "game_versions": ["1.21.4"], "loaders": ["fabric"] }"#,
+        );
+        // Farklı MC sürümü → uyumsuz, seçilmemeli.
+        let incompatible = version_from_json(
+            r#"{ "id": "INCOMPAT", "project_id": "AANobbMI", "version_number": "0.9.9",
+                 "date_published": "2025-03-01T00:00:00Z",
+                 "game_versions": ["1.20.1"], "loaders": ["fabric"] }"#,
+        );
+
+        let versions = vec![older, newer.clone(), incompatible];
+
+        let compat = Compatibility::new(Some("1.21.4"), Some("fabric"));
+        let latest = latest_compatible_version(&versions, &compat).expect("aday yok");
+        assert_eq!(latest.id, "NEW");
+
+        // Filtre yoksa (vanilla profil) en yeni sürüm seçilir.
+        let unfiltered =
+            latest_compatible_version(&versions, &Compatibility::default()).expect("aday yok");
+        assert_eq!(unfiltered.id, "INCOMPAT");
+
+        // Kurulu sürüm zaten en yeni uyumlu sürümse aynı id döner →
+        // `mods_check_updates` bu durumda güncelleme önermez.
+        let only_current = vec![newer.clone()];
+        let same = latest_compatible_version(&only_current, &compat).expect("aday yok");
+        assert_eq!(same.id, newer.id);
     }
 }

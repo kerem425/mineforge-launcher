@@ -24,6 +24,8 @@ import type {
   LaunchResult,
   ModInstallProgress,
   ModInstallResult,
+  ModUpdateInfo,
+  ModUpdateReport,
   ModrinthProjectDetail,
   ModrinthSearchResponse,
   ModrinthVersion,
@@ -160,6 +162,15 @@ interface LauncherState {
   loadInstanceMods: (instanceId: string) => Promise<void>;
   toggleMod: (instanceId: string, fileName: string, enabled: boolean) => Promise<void>;
   deleteMod: (instanceId: string, fileName: string) => Promise<void>;
+
+  /* Mod güncelleme kontrolü (Modrinth SHA1 → proje → uyumlu en yeni sürüm) */
+  modUpdateReport: ModUpdateReport | null;
+  isCheckingModUpdates: boolean;
+  /** Şu anda güncellenmekte olan dosya adı (satır bazlı spinner için). */
+  updatingModFile: string | null;
+  checkModUpdates: (instanceId: string) => Promise<void>;
+  updateMod: (instanceId: string, update: ModUpdateInfo) => Promise<void>;
+  updateAllMods: (instanceId: string) => Promise<void>;
 
   /* `.mrpack` mod paketi içe aktarma */
   mrpackPath: string | null;
@@ -742,6 +753,11 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
   loadInstanceMods: async (instanceId) => {
     if (!isTauriRuntime()) return;
 
+    // Başka profile geçildiyse önceki güncelleme raporu geçersizdir.
+    if (get().modsInstanceId !== instanceId) {
+      set({ modUpdateReport: null });
+    }
+
     set({ isLoadingMods: true, modsInstanceId: instanceId });
 
     try {
@@ -783,6 +799,104 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       await get().loadInstanceMods(instanceId);
     } catch (err) {
       set({ error: toErrorMessage(err) });
+    }
+  },
+
+  /* --------------------- Mod güncelleme kontrolü ------------------------- */
+  modUpdateReport: null,
+  isCheckingModUpdates: false,
+  updatingModFile: null,
+
+  /**
+   * Kurulu modlar için Modrinth'te güncelleme arar.
+   *
+   * Rust tarafı `mods/` altındaki jar'ların SHA1'ini `POST /v2/version_files`
+   * ile sorgular, her proje için profil uyumlu (MC sürümü + yükleyici) en yeni
+   * sürümü bulur. Modrinth'te olmayan (özel) dosyalar `unknown` sayılır.
+   */
+  checkModUpdates: async (instanceId) => {
+    if (!isTauriRuntime()) {
+      set({ error: DEFAULT_ERROR });
+      return;
+    }
+
+    set({ isCheckingModUpdates: true, modUpdateReport: null, error: null });
+
+    try {
+      const report = await invoke<ModUpdateReport>("mods_check_updates", { instanceId });
+
+      // Profil bu arada değiştiyse eski yanıtı yazma.
+      if (get().modsInstanceId !== instanceId) {
+        set({ isCheckingModUpdates: false });
+        return;
+      }
+
+      set({ modUpdateReport: report, isCheckingModUpdates: false });
+    } catch (err) {
+      set({ error: toErrorMessage(err), isCheckingModUpdates: false });
+    }
+  },
+
+  /**
+   * Tek bir modu günceller: yeni sürümü kurar, eski jar'ı kaldırır.
+   *
+   * Silme, yeni dosya farklı adla geldiyse yapılır (`installed` listesi yeni
+   * dosyayı içeriyorsa eski ad hâlâ duruyor demektir → kaldırılır).
+   */
+  updateMod: async (instanceId, update) => {
+    if (!isTauriRuntime()) {
+      set({ error: DEFAULT_ERROR });
+      return;
+    }
+
+    set({ updatingModFile: update.fileName, error: null });
+
+    try {
+      const result = await invoke<ModInstallResult>("modrinth_install_mod", {
+        instanceId,
+        projectId: update.projectId,
+        versionId: update.latestVersionId,
+      });
+
+      const installedNames = new Set(result.installed.map((file) => file.fileName));
+
+      // Yeni sürüm eski adıyla gelmediyse eski dosyayı kaldır.
+      if (!installedNames.has(update.fileName)) {
+        try {
+          await invoke("mods_delete_mod", { instanceId, fileName: update.fileName });
+        } catch {
+          // Dosya zaten yoksa sorun değil — kurulum başarılı sayılır.
+        }
+      }
+
+      await get().loadInstanceMods(instanceId);
+
+      // Güncellenen mod artık listede değil.
+      set((state) => ({
+        modUpdateReport: state.modUpdateReport
+          ? {
+              ...state.modUpdateReport,
+              updates: state.modUpdateReport.updates.filter(
+                (item) => item.fileName !== update.fileName,
+              ),
+            }
+          : null,
+        updatingModFile: null,
+      }));
+    } catch (err) {
+      set({ error: toErrorMessage(err), updatingModFile: null });
+    }
+  },
+
+  /** Listelenen tüm güncellemeleri sırayla uygular. */
+  updateAllMods: async (instanceId) => {
+    const report = get().modUpdateReport;
+
+    if (!report || report.updates.length === 0) return;
+
+    // Kopya üzerinden ilerle: `updateMod` listeyi günceller.
+    for (const update of [...report.updates]) {
+      await get().updateMod(instanceId, update);
     }
   },
 

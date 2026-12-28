@@ -1,8 +1,17 @@
-import { useEffect } from "react";
-import { FolderOpen, LoaderCircle, Package, Power, RefreshCw, Trash2 } from "lucide-react";
+import { useEffect, useMemo } from "react";
+import {
+  CircleArrowUp,
+  CloudDownload,
+  FolderOpen,
+  LoaderCircle,
+  Package,
+  Power,
+  RefreshCw,
+  Trash2,
+} from "lucide-react";
 import { useT } from "@/i18n";
 import { useLauncherStore } from "@/store/useLauncherStore";
-import type { Instance, Language } from "@/types";
+import type { Instance, Language, ModUpdateInfo } from "@/types";
 
 const formatBytes = (bytes: number): string => {
   if (!bytes) return "0 B";
@@ -39,6 +48,24 @@ export default function InstalledModsPanel({ profile }: InstalledModsPanelProps)
   const toggleMod = useLauncherStore((state) => state.toggleMod);
   const deleteMod = useLauncherStore((state) => state.deleteMod);
   const openInstanceFolder = useLauncherStore((state) => state.openInstanceFolder);
+
+  const modUpdateReport = useLauncherStore((state) => state.modUpdateReport);
+  const isCheckingModUpdates = useLauncherStore((state) => state.isCheckingModUpdates);
+  const updatingModFile = useLauncherStore((state) => state.updatingModFile);
+  const checkModUpdates = useLauncherStore((state) => state.checkModUpdates);
+  const updateMod = useLauncherStore((state) => state.updateMod);
+  const updateAllMods = useLauncherStore((state) => state.updateAllMods);
+
+  // Dosya adı → güncelleme bilgisi (satır bazlı rozet/buton için).
+  const updatesByFile = useMemo(() => {
+    const map = new Map<string, ModUpdateInfo>();
+
+    for (const update of modUpdateReport?.updates ?? []) {
+      map.set(update.fileName, update);
+    }
+
+    return map;
+  }, [modUpdateReport]);
 
   const profileId = profile?.id ?? null;
 
@@ -85,6 +112,18 @@ export default function InstalledModsPanel({ profile }: InstalledModsPanelProps)
 
           <button
             type="button"
+            onClick={() => void checkModUpdates(profile.id)}
+            disabled={isCheckingModUpdates || instanceMods.length === 0}
+            className="flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-[11px] font-medium text-slate-300 transition-colors hover:border-forge-500/40 hover:text-forge-300 disabled:opacity-50"
+          >
+            <CloudDownload
+              className={isCheckingModUpdates ? "size-3.5 animate-pulse" : "size-3.5"}
+            />
+            {t("im.checkUpdates")}
+          </button>
+
+          <button
+            type="button"
             onClick={() => void loadInstanceMods(profile.id)}
             disabled={isLoadingMods}
             className="flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-[11px] font-medium text-slate-300 transition-colors hover:border-forge-500/40 hover:text-forge-300 disabled:opacity-50"
@@ -94,6 +133,46 @@ export default function InstalledModsPanel({ profile }: InstalledModsPanelProps)
           </button>
         </div>
       </div>
+
+      {/* Güncelleme kontrolü özeti */}
+      {isCheckingModUpdates ? (
+        <div className="flex items-center gap-2 rounded-xl border border-white/5 bg-white/[0.02] px-4 py-3 text-[11px] text-slate-500">
+          <LoaderCircle className="size-3.5 animate-spin" />
+          {t("im.checkingUpdates")}
+        </div>
+      ) : modUpdateReport ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-white/5 bg-white/[0.02] px-4 py-3 text-[11px]">
+          <span className="text-slate-400">
+            {t("im.checkedSummary", { n: modUpdateReport.checked })}
+          </span>
+          {modUpdateReport.unknown > 0 ? (
+            <span className="text-slate-600">
+              · {t("im.unknownSummary", { n: modUpdateReport.unknown })}
+            </span>
+          ) : null}
+
+          {modUpdateReport.updates.length === 0 ? (
+            <span className="ml-auto font-medium text-emerald-300">{t("im.upToDate")}</span>
+          ) : (
+            <>
+              <span className="font-medium text-amber-300">
+                {t("im.updatesFound", { n: modUpdateReport.updates.length })}
+              </span>
+              {modUpdateReport.updates.length > 1 ? (
+                <button
+                  type="button"
+                  onClick={() => void updateAllMods(profile.id)}
+                  disabled={updatingModFile !== null}
+                  className="ml-auto flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 font-medium text-amber-300 transition-colors hover:bg-amber-500/20 disabled:opacity-50"
+                >
+                  <CircleArrowUp className="size-3.5" />
+                  {t("im.updateAll")}
+                </button>
+              ) : null}
+            </>
+          )}
+        </div>
+      ) : null}
 
       {isLoadingMods && instanceMods.length === 0 ? (
         <div className="flex items-center gap-2 rounded-xl border border-white/5 bg-white/[0.02] px-4 py-10 text-xs text-slate-500">
@@ -110,7 +189,10 @@ export default function InstalledModsPanel({ profile }: InstalledModsPanelProps)
         </div>
       ) : (
         <ul className="space-y-2">
-          {instanceMods.map((mod) => (
+          {instanceMods.map((mod) => {
+            const update = updatesByFile.get(mod.fileName);
+
+            return (
             <li
               key={mod.fileName}
               className="flex items-center gap-3 rounded-xl border border-white/5 bg-white/[0.03] px-4 py-3"
@@ -136,6 +218,15 @@ export default function InstalledModsPanel({ profile }: InstalledModsPanelProps)
                 <p className="truncate font-mono text-[10px] text-slate-600">
                   {mod.fileName} · {formatBytes(mod.size)} · {formatDate(mod.modifiedAt, language)}
                 </p>
+                {update ? (
+                  <p className="mt-1 flex items-center gap-1.5 text-[10px] font-medium text-amber-300">
+                    <CircleArrowUp className="size-3" />
+                    {t("im.updateAvailable")}
+                    <span className="font-mono text-slate-500">
+                      {update.currentVersion ?? "?"} → {update.latestVersion ?? "?"}
+                    </span>
+                  </p>
+                ) : null}
               </div>
 
               <button
@@ -155,6 +246,23 @@ export default function InstalledModsPanel({ profile }: InstalledModsPanelProps)
                 {mod.enabled ? t("im.enabled") : t("im.disabled")}
               </button>
 
+              {update ? (
+                <button
+                  type="button"
+                  onClick={() => void updateMod(profile.id, update)}
+                  disabled={updatingModFile !== null}
+                  title={t("im.update")}
+                  className="flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-medium text-amber-300 transition-colors hover:bg-amber-500/20 disabled:opacity-50"
+                >
+                  {updatingModFile === mod.fileName ? (
+                    <LoaderCircle className="size-3.5 animate-spin" />
+                  ) : (
+                    <CircleArrowUp className="size-3.5" />
+                  )}
+                  {t("im.update")}
+                </button>
+              ) : null}
+
               <button
                 type="button"
                 onClick={() => void deleteMod(profile.id, mod.fileName)}
@@ -164,7 +272,8 @@ export default function InstalledModsPanel({ profile }: InstalledModsPanelProps)
                 <Trash2 className="size-3.5" />
               </button>
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
     </section>

@@ -225,3 +225,44 @@ pub struct ModInstallResult {
     pub cached_files: u64,
     pub total_bytes: u64,
 }
+
+/* --------------------------- Güncelleme kontrolü -------------------------- */
+
+/// Kurulu bir mod için güncelleme bilgisi (`mods_check_updates`).
+///
+/// Eşleşme **SHA1** üzerinden yapılır: `mods/` altındaki jar'ın özeti
+/// Modrinth'e sorulur, dönen sürümün projesi için profil uyumlu (MC sürümü +
+/// yükleyici) **en yeni** sürüm aranır.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModUpdateInfo {
+    /// Diskteki dosya adı (`.jar` / `.jar.disabled`).
+    pub file_name: String,
+    /// Kullanıcıya gösterilen mod adı (dosya adından türetilir).
+    pub mod_name: String,
+    pub project_id: String,
+    /// Modrinth proje başlığı (alınamazsa `None`).
+    pub project_title: Option<String>,
+    /// Kurulu sürüm numarası (`version_number`).
+    pub current_version: Option<String>,
+    pub current_version_id: Option<String>,
+    /// Profil için uyumlu en yeni sürüm.
+    pub latest_version: Option<String>,
+    pub latest_version_id: Option<String>,
+    pub latest_file_name: Option<String>,
+    /// Kurulu sürümden daha yeni bir uyumlu sürüm var mı?
+    pub has_update: bool,
+}
+
+/// `mods_check_updates` yanıtı.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModUpdateReport {
+    /// Modrinth'te eşleşen (SHA1 → sürüm) dosya sayısı.
+    pub checked: u32,
+    /// Modrinth'te bulunamayan dosya sayısı (özel/yerel modlar) — sessizce atlanır.
+    pub unknown: u32,
+    /// Yalnızca **güncellemesi olan** modlar.
+    pub updates: Vec<ModUpdateInfo>,
+    pub warnings: Vec<String>,
+}

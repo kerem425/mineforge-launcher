@@ -293,6 +293,41 @@ export interface ModInstallResult {
   totalBytes: number;
 }
 
+/* --------------------------- Mod güncelleme kontrolü --------------------- */
+
+/**
+ * Kurulu bir mod için güncelleme bilgisi (`mods_check_updates`).
+ *
+ * Eşleşme **SHA1** üzerinden yapılır: `mods/` altındaki jar'ın özeti
+ * Modrinth'e sorulur, proje için profil uyumlu (MC sürümü + yükleyici)
+ * en yeni sürüm aranır.
+ */
+export interface ModUpdateInfo {
+  /** Diskteki dosya adı (`.jar` / `.jar.disabled`). */
+  fileName: string;
+  /** Kullanıcıya gösterilen mod adı (dosya adından türetilir). */
+  modName: string;
+  projectId: string;
+  projectTitle: string | null;
+  currentVersion: string | null;
+  currentVersionId: string | null;
+  latestVersion: string | null;
+  latestVersionId: string | null;
+  latestFileName: string | null;
+  hasUpdate: boolean;
+}
+
+/** `mods_check_updates` yanıtı. */
+export interface ModUpdateReport {
+  /** Modrinth'te eşleşen (SHA1 → sürüm) dosya sayısı. */
+  checked: number;
+  /** Modrinth'te bulunamayan (özel/yerel) dosya sayısı — sessizce atlanır. */
+  unknown: number;
+  /** Yalnızca güncellemesi olan modlar. */
+  updates: ModUpdateInfo[];
+  warnings: string[];
+}
+
 /* --------------------------- Kurulu modlar (mods/) ------------------------ */
 
 /** `mods/` klasöründeki tek bir mod dosyası. */

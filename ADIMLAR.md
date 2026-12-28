@@ -373,34 +373,55 @@ sürümü değişince ekran da değişiyor (kod dokunmadan).
 
 ---
 
-## ADIM 7 — Mod güncelleme kontrolü  ·  [ ] P1
+## ADIM 7 — Mod güncelleme kontrolü  ·  [x] P1
 
 **Hedef:** Kurulu modlar için "güncelleme var" tespiti ve tek tık güncelleme.
 
 **Görevler:**
-- [ ] `commands/modrinth.rs` (veya `instances.rs`):
-      - `mods_check_updates(instance_id)` → `mods/` altındaki jar'ların **SHA1**'i
-        ile `GET /v2/version_file/{sha1}?algorithm=sha1` → proje + sürüm bilgisi
-      - proje için `GET /v2/project/{id}/version` (mcVersion + loader filtreli) →
-        daha yeni sürüm var mı? (`date_published` / `version_number` karşılaştırması)
-      - dönüş: `ModUpdateInfo { fileName, projectId, projectTitle, currentVersion,
-        latestVersion, latestVersionId, latestFileName, hasUpdate }`
-      - dosya hash'i Modrinth'te bulunamazsa `projectId: null` (bilinmiyor) —
-        uyarı değil, sessiz atla
-- [ ] `modrinth_install_mod` zaten var → güncelleme için yeniden kullan
-      (eski jar'ı `mods_delete_mod` ile kaldır, yenisini kur).
-- [ ] Frontend: `InstalledModsPanel` → "Güncellemeleri kontrol et" düğmesi, satır
-      başına "güncelleme var" rozeti + **Güncelle**; üstte **Hepsini güncelle**.
-- [ ] i18n anahtarları (TR/EN): `im.checkUpdates`, `im.updateAvailable`,
-      `im.update`, `im.updateAll`, `im.upToDate`.
-- [ ] Testler: hash→proje eşleme (mock JSON), sürüm karşılaştırma, bulunamayan
-      hash davranışı.
+- [x] `commands/modrinth.rs` → `mods_check_updates(instance_id)`:
+      - `mods/` altındaki `.jar` / `.jar.disabled` dosyalarının **SHA1**'i (8 eşzamanlı,
+        `downloader::hash_file_sha1` — artık `pub(crate)`)
+      - `POST /v2/version_files` (`{ hashes, algorithm: "sha1" }`, 50'lik parçalar) →
+        `sha1 → sürüm` haritası; bulunmayan özetler **sessizce** `unknown` sayılır
+      - proje başına `GET /v2/project/{id}/version` + MC sürümü/yükleyici filtresi
+        (`Compatibility`) → `latest_compatible_version` (yayın tarihine göre en yeni)
+      - dönüş: `ModUpdateReport { checked, unknown, updates: ModUpdateInfo[], warnings }`;
+        `ModUpdateInfo { fileName, modName, projectId, projectTitle, currentVersion,
+        currentVersionId, latestVersion, latestVersionId, latestFileName, hasUpdate }`
+      - **429 hız sınırı:** `fetch_versions_with_retry` 1.5 sn bekleyip bir kez daha
+        dener (375+ modlu paketlerde Modrinth'in 300 istek/dk sınırına yaklaşılıyor)
+      - başlıklar yalnızca güncellemesi olan projeler için çekilir (birkaç istek)
+- [x] Güncelleme `modrinth_install_mod` + `mods_delete_mod` ile yapılır (frontend
+      `updateMod`): yeni sürüm kurulur, `installed` listesinde eski ad yoksa eski
+      dosya silinir, mod listesi yenilenir.
+- [x] Frontend: `InstalledModsPanel` → **"Güncellemeleri kontrol et"** düğmesi,
+      özet satırı (`N mod kontrol edildi` · `N mod Modrinth'te bulunamadı` ·
+      `Tüm modlar güncel` / `N güncelleme bulundu`), satır başına **"Güncelleme var"
+      rozeti + sürüm geçişi** ve **Güncelle** butonu, üstte **Hepsini güncelle**.
+- [x] i18n: 9 yeni anahtar (tr + en) — `im.checkUpdates`, `im.checkingUpdates`,
+      `im.updateAvailable`, `im.update`, `im.updateAll`, `im.upToDate`,
+      `im.updatesFound`, `im.checkedSummary`, `im.unknownSummary`.
+- [x] Testler (2 yeni, toplam **121**): `version_files_yaniti_hash_haritasina_cevrilir`,
+      `uyumlu_en_yeni_surum_seciliyor`.
 
 **Kabul kriteri:** Eski sürüm Sodium kurulu profilde "güncelleme var" görünüyor;
 **Güncelle** → yeni jar iner, eski silinir, liste yenilenir.
 
+**Canlı doğrulama (`tauri:dev` + CDP, gerçek uygulama):**
+
+| Adım | Sonuç |
+|---|---|
+| `1.20.1` + fabric 0.20.1 profili (`sodium-test`) | kuruldu, `instances` içinde `fabric:0.20.1` |
+| Eski Sodium `mc1.20.1-0.5.0` (`hiO9bwqc`) kur | `sodium-fabric-mc1.20.1-0.5.0.jar` |
+| `checkModUpdates` | `checked: 1, unknown: 0`; update: `0.5.0 → mc1.20.1-0.5.13-fabric`, `projectTitle: "Sodium"` |
+| UI: Modlar → profil seç → **Kurulu Modlar** → **Güncellemeleri kontrol et** | "1 mod kontrol edildi", **"Güncelleme var" rozeti**, `mc1.20.1-0.5.0 → mc1.20.1-0.5.13-fabric`, **Güncelle** butonu (1) |
+| UI'da **Güncelle**'ye tıkla | mod listesi `sodium-fabric-0.5.13+mc1.20.1.jar`, `updates: 0`, rozet kayboldu, **"Tüm modlar güncel"** |
+| Disk (`instances/<id>/mods`) | yalnız yeni jar (949 KB); eski `0.5.0` silinmiş |
+
+Test sonrası: `sodium-test` profili silindi (kalan: `Homestead`).
+
 **Not:** Modrinth API'si hash ile arama için `POST /v2/version_files` (çoklu) da
-destekler — tek istekte 50+ dosya sorgulanabilir.
+destekler — tek istekte 50+ dosya sorgulanabilir (uygulandı).
 
 ---
 

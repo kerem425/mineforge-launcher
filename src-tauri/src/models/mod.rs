@@ -31,9 +31,9 @@ pub use loader::{
     LOADER_PROGRESS_EVENT,
 };
 pub use modrinth::{
-    InstalledModFile, ModInstallProgress, ModInstallResult, ModrinthDependency, ModrinthFile,
-    ModrinthHashes, ModrinthLicense, ModrinthProject, ModrinthProjectDetail,
-    ModrinthSearchResponse, ModrinthVersion, MODS_PROGRESS_EVENT,
+    InstalledModFile, ModInstallProgress, ModInstallResult, ModUpdateInfo, ModUpdateReport,
+    ModrinthDependency, ModrinthFile, ModrinthHashes, ModrinthLicense, ModrinthProject,
+    ModrinthProjectDetail, ModrinthSearchResponse, ModrinthVersion, MODS_PROGRESS_EVENT,
 };
 pub use mods::InstalledMod;
 pub use mrpack::{

@@ -62,7 +62,7 @@ fn build_progress(
 }
 
 /// Dosyanın SHA1 özetini chunk bazlı hesaplar (CPU yoğun → `spawn_blocking`).
-async fn hash_file_sha1(path: &Path) -> AppResult<String> {
+pub(crate) async fn hash_file_sha1(path: &Path) -> AppResult<String> {
     let path = path.to_path_buf();
 
     let hash = tokio::task::spawn_blocking(move || -> std::io::Result<String> {

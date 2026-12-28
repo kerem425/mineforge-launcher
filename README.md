@@ -175,6 +175,7 @@ Rust parametreleri `snake_case`, JS tarafı `camelCase` gönderir (Tauri otomati
 | `modrinth_get_project` | `projectId` | `ModrinthProjectDetail` |
 | `modrinth_list_versions` | `projectId`, `mcVersion?`, `loader?` | `ModrinthVersion[]` |
 | `modrinth_install_mod` | `instanceId`, `projectId`, `versionId?` | `ModInstallResult` |
+| `mods_check_updates` | `instanceId` | `ModUpdateReport` |
 | `versions_fetch_manifest` | `forceRefresh?` | `VersionManifestResponse` |
 | `versions_fetch_detail` | `versionId`, `forceRefresh?` | `VersionDetail` |
 | `versions_build_launch_plan` | `args: { versionId, librariesDir, nativesDir, assetsDir, gameDir, clientJar? }` | `LaunchPlan` |

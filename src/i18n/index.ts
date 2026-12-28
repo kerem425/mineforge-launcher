@@ -280,6 +280,15 @@ const tr: Dict = {
   "im.enabled": "Etkin",
   "im.disabled": "Kapalı",
   "im.deleteTitle": "Modu sil",
+  "im.checkUpdates": "Güncellemeleri kontrol et",
+  "im.checkingUpdates": "Güncellemeler kontrol ediliyor...",
+  "im.updateAvailable": "Güncelleme var",
+  "im.update": "Güncelle",
+  "im.updateAll": "Hepsini güncelle",
+  "im.upToDate": "Tüm modlar güncel",
+  "im.updatesFound": "{n} güncelleme bulundu",
+  "im.checkedSummary": "{n} mod kontrol edildi",
+  "im.unknownSummary": "{n} mod Modrinth'te bulunamadı",
 
   /* ---------------------------- VersionPickerModal ------------------------ */
   "vp.title": "Sürüm ekle",
@@ -623,6 +632,15 @@ const en: Dict = {
   "im.enabled": "Enabled",
   "im.disabled": "Disabled",
   "im.deleteTitle": "Delete mod",
+  "im.checkUpdates": "Check for updates",
+  "im.checkingUpdates": "Checking for updates...",
+  "im.updateAvailable": "Update available",
+  "im.update": "Update",
+  "im.updateAll": "Update all",
+  "im.upToDate": "All mods up to date",
+  "im.updatesFound": "{n} updates available",
+  "im.checkedSummary": "{n} mods checked",
+  "im.unknownSummary": "{n} mods not found on Modrinth",
 
   /* ---------------------------- VersionPickerModal ----------------------- */
   "vp.title": "Add version",

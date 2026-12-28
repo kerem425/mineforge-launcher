@@ -69,6 +69,7 @@ pub fn run() {
             modrinth::modrinth_get_project,
             modrinth::modrinth_list_versions,
             modrinth::modrinth_install_mod,
+            modrinth::mods_check_updates,
             // versions
             versions::versions_fetch_manifest,
             versions::versions_fetch_detail,
