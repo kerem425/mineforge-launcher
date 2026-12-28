@@ -14,8 +14,8 @@
     "noEmit": true,
     "jsx": "react-jsx",
 
-    /* Aliases */
-    "baseUrl": ".",
+    /* Aliases — `paths` tsconfig.json'a göre çözülür; `baseUrl` (TypeScript 7'de
+       kaldırıldı) kullanılmaz. */
     "paths": {
       "@/*": ["./src/*"]
     },
