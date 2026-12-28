@@ -22,6 +22,7 @@ export default function Sidebar() {
   const setActivePage = useLauncherStore((state) => state.setActivePage);
   const account = useLauncherStore((state) => state.account);
   const logout = useLauncherStore((state) => state.logout);
+  const appVersion = useLauncherStore((state) => state.appVersion);
 
   return (
     <aside className="flex w-64 shrink-0 flex-col border-r border-white/5 bg-slate-950/60 backdrop-blur-xl">
@@ -32,7 +33,7 @@ export default function Sidebar() {
         </div>
         <div data-tauri-drag-region>
           <p className="text-sm font-semibold tracking-wide">MineForge</p>
-          <p className="text-[11px] text-slate-500">Launcher v0.1.0</p>
+          <p className="text-[11px] text-slate-500">{t("sidebar.version", { version: appVersion })}</p>
         </div>
       </div>
 

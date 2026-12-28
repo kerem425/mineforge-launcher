@@ -248,6 +248,13 @@ interface LauncherState {
   microsoftClientId: string;
   setMicrosoftClientId: (microsoftClientId: string) => void;
 
+  /**
+   * Uygulama sürümü. Tauri içinde `getVersion()` ile asıl kaynaktan
+   * (`tauri.conf.json`) okunur; tarayıcıda derleme zamanı sabiti kullanılır.
+   */
+  appVersion: string;
+  loadAppVersion: () => Promise<void>;
+
   /* Dil (i18n) — localStorage önbellek + settings.json kalıcı */
   language: Language;
   setLanguage: (language: Language) => void;
@@ -919,6 +926,7 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
   memoryMb: 4096,
   downloadConcurrency: 8,
   microsoftClientId: "",
+  appVersion: __APP_VERSION__,
   settingsLoaded: false,
 
   /** Ayarları `settings.json`'dan yükler (bootstrap). */
@@ -968,6 +976,28 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
     queueSettingsPatch({ microsoftClientId: trimmed }, (err) =>
       set({ error: toErrorMessage(err) }),
     );
+  },
+
+  /**
+   * Uygulama sürümünü okur (bir kez, bootstrap).
+   *
+   * Tauri çalışma zamanında `getVersion()` → `tauri.conf.json` sürümü
+   * (sürüm yükseltmesi kodu değiştirmeden ekrana yansır). Tarayıcı
+   * önizlemesinde `__APP_VERSION__` (derleme zamanı) değeri korunur.
+   */
+  loadAppVersion: async () => {
+    if (!isTauriRuntime()) return;
+
+    try {
+      const { getVersion } = await import("@tauri-apps/api/app");
+      const version = await getVersion();
+
+      if (version && version.trim().length > 0) {
+        set({ appVersion: version.trim() });
+      }
+    } catch {
+      // Sürüm okunamazsa derleme zamanı sabiti kalır — uygulama çalışmaya devam eder.
+    }
   },
 
   /* Dil (i18n) */
@@ -1446,6 +1476,8 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
   bootstrap: async () => {
     // Ayarlar ilk sırada: dil, bellek ve açılış sayfası diğer her şeyi etkiler.
     await get().loadSettings();
+    // Sürüm bilgisi (Sidebar + Hakkında kartı) — hızlı tek IPC.
+    await get().loadAppVersion();
     await get().attachListeners();
     await get().restoreAccount();
     await get().refreshInstances();

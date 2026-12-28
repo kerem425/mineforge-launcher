@@ -416,6 +416,21 @@ Bayraklar:
 > Doğrulama adımlarından biri hata verirse **hiçbir dosya değiştirilmez** —
 > script değişiklikleri `git checkout --` ile geri alıp hata mesajıyla çıkar.
 
+### Sürüm gösterimi (dinamik)
+
+Sidebar'daki `Launcher vX.Y.Z` ve Kütüphane → Yol haritası kartındaki
+`MineForge vX.Y.Z · GPL-3.0` satırı **koda gömülü değildir**:
+
+- Tauri içinde `getVersion()` (`@tauri-apps/api/app`) → asıl kaynak
+  **`src-tauri/tauri.conf.json`** sürümü (store: `appVersion`)
+- Tarayıcı önizlemesi / ilk boyama için Vite `define: { __APP_VERSION__ }`
+  (`package.json` sürümü, `vite.config.ts`)
+- `store.bootstrap()` içinde bir kez `loadAppVersion()` çağrılır; okuma
+  başarısız olursa derleme zamanı sabiti kalır
+
+`scripts/bump-version.ps1` üç dosyayı birlikte güncellediği için sürüm
+yükseltmesinden sonra **kod değişikliği gerekmez** — ekran otomatik güncellenir.
+
 ---
 
 ### Mod yükleyicileri (Fabric / Quilt / Forge / NeoForge)

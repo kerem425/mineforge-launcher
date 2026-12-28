@@ -333,20 +333,43 @@ Token'lar yine OS keyring'de saklanır; `client_id` gizli bilgi değildir
 
 ---
 
-## ADIM 6 — Sidebar sürümünü dinamik yap  ·  [ ] P1
+## ADIM 6 — Sidebar sürümünü dinamik yap  ·  [x] P1
 
 **Hedef:** `Launcher v0.1.0` sabit yazısı sürümle birlikte görünsün.
 
-**Bugün:** `src/components/Sidebar.tsx` → `Launcher v0.1.0` (sürüm 0.1.1'e rağmen).
+**Bugün (önce):** `src/components/Sidebar.tsx` → `Launcher v0.1.0` (sürüm 0.1.4'e rağmen).
 
 **Görevler:**
-- [ ] `@tauri-apps/api/app` → `getVersion()` ile gerçek sürüm (tarayıcıda
-      `import.meta.env`/`package.json` yedeği).
-- [ ] Store'a `appVersion` (bootstrap'ta bir kez) veya Sidebar'da `useEffect`.
-- [ ] `HomePage` yol haritası / hakkında kartında da aynı değeri kullan.
+- [x] `@tauri-apps/api/app` → `getVersion()` ile gerçek sürüm; tarayıcı yedeği
+      için Vite `define: { __APP_VERSION__ }` (`package.json`'dan okunur).
+- [x] Store'a `appVersion` (bootstrap'ta bir kez: `loadAppVersion()`).
+- [x] `HomePage` yol haritası kartında da aynı değer (`home.about.version`).
 
-**Kabul kriteri:** Sidebar `Launcher v0.1.1` gösteriyor; `tauri.conf.json`
+**Kabul kriteri:** Sidebar `Launcher v0.1.x` gösteriyor; `tauri.conf.json`
 sürümü değişince ekran da değişiyor (kod dokunmadan).
+
+**Uygulama detayı:**
+- `vite.config.ts`: `define: { __APP_VERSION__: JSON.stringify(package.json.version) }`
+  → tarayıcı önizlemesi ve ilk boyama için derleme zamanı sabiti
+  (`src/vite-env.d.ts`'te `declare const __APP_VERSION__: string`).
+- `store`: `appVersion: __APP_VERSION__` başlangıç değeri +
+  `loadAppVersion()` → Tauri içinde `getVersion()` (asıl kaynak
+  `tauri.conf.json`) ile güncellenir; hata olursa sabit kalır.
+- `bootstrap()` sırası: `loadSettings()` → **`loadAppVersion()`** → dinleyiciler…
+- i18n: `sidebar.version` (`"Launcher v{version}"`) ve
+  `home.about.version` (`"MineForge v{version} · GPL-3.0 lisansı"` / EN) —
+  toplam 289 anahtar, tr/en dengeli.
+
+**Canlı doğrulama (tauri:dev + CDP):**
+
+| Kontrol | Sonuç |
+|---|---|
+| Tauri içinde `appVersion` | **0.1.4** (`getVersion()`), Sidebar `Launcher v0.1.4` |
+| Eski sabit metin | `Launcher v0.1.0` **yok** |
+| HomePage Hakkında satırı | `MineForge v0.1.4 · GPL-3.0 lisansı` (TR) / `… GPL-3.0 licensed` (EN) |
+| **Kabul kriteri:** yalnızca `tauri.conf.json` sürümü `0.9.9` yapıldı (package.json 0.1.4 kaldı) | Sidebar **`Launcher v0.9.9`**, Hakkında `MineForge v0.9.9` → sürüm gerçekten dinamik; sonra `0.1.4`'e dönüldü |
+| Tarayıcı (Tauri dışı, `__TAURI_INTERNALS__` yok) | Sidebar `Launcher v0.1.4` (`__APP_VERSION__` yedeği), konsol hatası **0** |
+| `npm run build` | ✅ 379.6 kB (`@tauri-apps/api/app` ayrı 0.24 kB chunk) |
 
 ---
 

@@ -50,6 +50,7 @@ export default function HomePage() {
 
   const account = useLauncherStore((state) => state.account);
   const language = useLauncherStore((state) => state.language);
+  const appVersion = useLauncherStore((state) => state.appVersion);
   const instances = useLauncherStore((state) => state.instances);
   const memoryMb = useLauncherStore((state) => state.memoryMb);
   const javaInstallations = useLauncherStore((state) => state.javaInstallations);
@@ -273,6 +274,9 @@ export default function HomePage() {
               <li>• {t("home.roadmap.4")}</li>
               <li>• {t("home.roadmap.5")}</li>
             </ul>
+            <p className="mt-4 border-t border-white/5 pt-3 text-[11px] text-slate-500">
+              {t("home.about.version", { version: appVersion })}
+            </p>
           </section>
         </aside>
       </div>

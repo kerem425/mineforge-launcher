@@ -30,6 +30,7 @@ const tr: Dict = {
   "nav.home": "Kütüphane",
   "nav.mods": "Modlar",
   "nav.settings": "Ayarlar",
+  "sidebar.version": "Launcher v{version}",
   "sidebar.offline": "Çevrimdışı",
   "sidebar.microsoft": "Microsoft",
   "sidebar.logout": "Çıkış yap",
@@ -78,6 +79,7 @@ const tr: Dict = {
   "home.roadmap.3": "Faz 3 — Modrinth entegrasyonu (mod/modpack)",
   "home.roadmap.4": "Faz 4 — Microsoft OAuth + cilt (skin) yönetimi",
   "home.roadmap.5": "Faz 5 — Otomatik güncelleme + paketleme",
+  "home.about.version": "MineForge v{version} · GPL-3.0 lisansı",
 
   /* ------------------------------ InstanceCard --------------------------- */
   "card.neverPlayed": "Hiç oynanmadı",
@@ -372,6 +374,7 @@ const en: Dict = {
   "nav.home": "Library",
   "nav.mods": "Mods",
   "nav.settings": "Settings",
+  "sidebar.version": "Launcher v{version}",
   "sidebar.offline": "Offline",
   "sidebar.microsoft": "Microsoft",
   "sidebar.logout": "Sign out",
@@ -420,6 +423,7 @@ const en: Dict = {
   "home.roadmap.3": "Phase 3 — Modrinth integration (mods/modpacks)",
   "home.roadmap.4": "Phase 4 — Microsoft OAuth + skin management",
   "home.roadmap.5": "Phase 5 — Auto-update + packaging",
+  "home.about.version": "MineForge v{version} · GPL-3.0 licensed",
 
   /* ------------------------------ InstanceCard --------------------------- */
   "card.neverPlayed": "Never played",
