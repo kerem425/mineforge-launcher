@@ -25,7 +25,10 @@ param(
     [switch]$DryRun,
     [switch]$SkipVerify,
     [switch]$NoPush,
-    [string]$Notes = ""
+    [string]$Notes = "",
+
+    # Her dogrulama komutu icin zaman asimi (saniye). Surekli bekleme yok.
+    [int]$VerifyTimeoutSeconds = 900
 )
 
 $ErrorActionPreference = "Stop"
@@ -260,21 +263,62 @@ function Revert-Changes {
     & git checkout -- package.json package-lock.json src-tauri/Cargo.toml src-tauri/Cargo.lock src-tauri/tauri.conf.json CHANGELOG.md 2>$null | Out-Null
 }
 
-function Invoke-Verify([string]$label, [string]$cmdArgs, [string]$workDir) {
+function Invoke-Verify([string]$label, [string]$cmdLine, [string]$workDir) {
     Info "Dogrulama: $label"
-    $outLog = Join-Path $env:TEMP "mf-bump-verify.out.log"
-    $errLog = Join-Path $env:TEMP "mf-bump-verify.err.log"
-    $proc = Start-Process -FilePath "cmd.exe" -ArgumentList $cmdArgs -WorkingDirectory $workDir `
-        -NoNewWindow -PassThru -Wait `
-        -RedirectStandardOutput $outLog -RedirectStandardError $errLog
 
-    if ($proc.ExitCode -ne 0) {
-        Write-Host ("--- cikti ---")
+    # Zaman asimi sinirli bekleme: cargo/rustc uzun surebilir, sonsuz bekleme yok.
+    $token = [guid]::NewGuid().ToString("N")
+    $outLog = Join-Path $env:TEMP "mf-bump-verify-$token.out.log"
+    $errLog = Join-Path $env:TEMP "mf-bump-verify-$token.err.log"
+
+    # cmd.exe KENDI yonlendirmesini kullanir (> out 2> err).
+    #
+    # Neden: `Start-Process -RedirectStandardOutput -Wait` .NET boru (pipe)
+    # tanitaclari olusturur; alt surecler (rustc, node ...) bu tanitaci miras
+    # alip yasamaya devam ederse akis EOF'a ulasmaz ve -Wait HIC DONMEZ.
+    # v0.1.4 cikisinda `cargo check` sonrasi tam bu yuzden askida kaldi.
+    # cmd yonlendirmesi dosya tanitaci kullanir; kimse beklemez.
+    $fullCommand = "cd /d `"$workDir`" && $cmdLine > `"$outLog`" 2> `"$errLog`""
+
+    $proc = Start-Process -FilePath "cmd.exe" -ArgumentList "/c", $fullCommand -NoNewWindow -PassThru
+
+    $timedOut = $false
+    try {
+        Wait-Process -InputObject $proc -Timeout $VerifyTimeoutSeconds -ErrorAction Stop
+    }
+    catch {
+        $timedOut = $true
+    }
+
+    if ($timedOut) {
+        # Alt surecler dahil oldur, degisiklikleri geri al.
+        & taskkill /PID $proc.Id /T /F 2>$null | Out-Null
+
+        Write-Host "--- cikti (son 10 satir) ---"
         Write-Host ((Get-Content $outLog -Tail 10 -ErrorAction SilentlyContinue) -join "`n")
         Write-Host ((Get-Content $errLog -Tail 10 -ErrorAction SilentlyContinue) -join "`n")
         Remove-Item $outLog, $errLog -ErrorAction SilentlyContinue
         Revert-Changes
-        Fail "$label basarisiz (cikis kodu $($proc.ExitCode)). Degisiklikler geri alindi."
+        Fail "$label zaman asimina ugradi ($VerifyTimeoutSeconds sn). Degisiklikler geri alindi."
+    }
+
+    $exitCode = 0
+    try {
+        $proc.Refresh()
+        if ($null -ne $proc.ExitCode) { $exitCode = [int]$proc.ExitCode }
+    }
+    catch {
+        # Cikis kodu okunamazsa guvenli tarafta kal.
+        $exitCode = 1
+    }
+
+    if ($exitCode -ne 0) {
+        Write-Host "--- cikti (son 10 satir) ---"
+        Write-Host ((Get-Content $outLog -Tail 10 -ErrorAction SilentlyContinue) -join "`n")
+        Write-Host ((Get-Content $errLog -Tail 10 -ErrorAction SilentlyContinue) -join "`n")
+        Remove-Item $outLog, $errLog -ErrorAction SilentlyContinue
+        Revert-Changes
+        Fail "$label basarisiz (cikis kodu $exitCode). Degisiklikler geri alindi."
     }
 
     Ok "  $label tamam"
@@ -285,9 +329,9 @@ if (-not $SkipVerify) {
     $cargoBin = Join-Path $env:USERPROFILE ".cargo\bin"
     if (Test-Path $cargoBin) { $env:Path = "$cargoBin;$env:Path" }
 
-    Invoke-Verify "npm run build" "/c npm run build" $root
-    Invoke-Verify "cargo check" "/c cargo check" (Join-Path $root "src-tauri")
-    Invoke-Verify "cargo test --lib" "/c cargo test --lib" (Join-Path $root "src-tauri")
+    Invoke-Verify "npm run build" "npm run build" $root
+    Invoke-Verify "cargo check" "cargo check" (Join-Path $root "src-tauri")
+    Invoke-Verify "cargo test --lib" "cargo test --lib" (Join-Path $root "src-tauri")
 }
 else {
     Warn "-SkipVerify: dogrulama komutlari atlandi."
