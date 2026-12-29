@@ -5,6 +5,50 @@ Bu proje [Semantic Versioning](https://semver.org/lang/tr/) ve
 Sürümler `vX.Y.Z` biçiminde tag'lenir; GitHub Actions bu tag'de Windows
 NSIS/MSI paketlerini üretir.
 
+## [0.1.6] — 2026-12-30
+
+### Eklenenler
+- **Modpack arama ve `.mrpack` dışa aktarma (ADIM 10):**
+  - `modrinth_search_mods` artık `project_type` parametresi alıyor
+    (`mod` | `modpack` | `resourcepack` | `shader` | `datapack`) → Modrinth
+    facet'i bu türe göre kurulur; bilinmeyen tür Türkçe hata döner
+  - **`installer_install_modpack_version(projectId, versionId?)`** — Modrinth'teki
+    bir modpack sürümünü (verilmezse en yeni) `app_cache_dir/modpacks/` altına
+    SHA1 doğrulamalı indirip mevcut `.mrpack` içe aktarma akışını çalıştırır
+  - **`installer_export_mrpack(instanceId, outPath)`** — profili `.mrpack` olarak
+    dışa aktarır: `mods/` jar'ları Modrinth SHA1 aramasıyla eşleştirilir
+    (`modrinth.index.json` → `path`, `hashes.sha1/sha512`, `env`, `downloads`,
+    `fileSize`), tanınmayan jar'lar `overrides/mods/` altına, `config/`,
+    `resourcepacks/`, `shaderpacks/`, `options.txt` → `overrides/`; `dependencies`
+    (minecraft + yükleyici sürümü) yazılır; zip `spawn_blocking` içinde üretilir
+  - Modlar sayfasında **Modlar / Mod paketleri** alt sekmesi, modpack detayında
+    **"Profili oluştur ve kur"** + `mrpack://progress` yüzdesi + sonuç satırı;
+    Kurulu Modlar panelinde **".mrpack olarak dışa aktar"** (kaydetme diyaloğu)
+- **Gerçek pencere E2E testleri (ADIM 9):** `scripts/e2e/cdp.mjs` (CDP istemcisi:
+  `info`/`eval`/`shot`/`mouse`), `smoke.ps1` (çıkış kodlu) ve
+  `scenarios/*.js` (ana sayfa, dil TR↔EN + localStorage, sürüm ekle modalı +
+  manifest, cilt sürükleme, güncelleme kontrolü). CI: `.github/workflows/smoke.yml`
+  (`workflow_dispatch`)
+- **Uyarı metinleri de çevrilebilir (i18n borcu kapandı):** `Notice { key, params,
+  message }` modeli; `ModInstallResult`, `ModUpdateReport`, `MrpackImportResult`
+  uyarıları i18n anahtarlı (9 anahtar, tr + en) — `src/i18n/notice.ts`
+- 14 yeni i18n anahtarı (modpack arama/kurulum/dışa aktarma) → **341 / 341 dengeli**
+- 4 yeni birim testi (toplam **125**): `Notice` serde, `.mrpack` arşiv yazımı
+  (index + overrides) ve yazılan arşivin içe aktarma ayrıştırıcısıyla geri okunması
+
+### Düzeltmeler
+- Modrinth'te bulunamayan/uyumsuz bağımlılık uyarıları artık anahtarlı `Notice`
+  olarak dönüyor; İngilizce arayüzde Türkçe uyarı kalmıyor
+- `.mrpack` dışa aktarımında `zip` hataları `AppError`'ya çevriliyor (ham hata
+  yerine Türkçe "Arşiv yazılamadı: …")
+
+### Değişenler
+- **Bağımlılıklar (Dependabot):** `zip` 2.6.1 → **9.9.0**, `dirs` 6.0.0 → **7.0.0**
+- `README`: "E2E test (gerçek pencere)" bölümü, Tauri komut sözleşmesine
+  `installer_install_modpack_version`, `installer_export_mrpack` ve
+  `modrinth_search_mods.projectType` eklendi
+- `ADIMLAR.md`: ADIM 9 ve ADIM 10 tamamlandı olarak işaretlendi (kanıtlarla)
+
 ## [0.1.5] — 2026-12-29
 
 ### Eklenenler
@@ -221,6 +265,7 @@ NSIS/MSI paketlerini üretir.
 - Cilt önizleme (sürükle-döndür), TR/EN i18n (273 anahtar), Tauri updater, GitHub Actions release iş akışı.
 - 104 birim testi + canlı doğrulama testleri; gerçek WebView2 E2E testi.
 
+[0.1.6]: https://github.com/kerem425/mineforge-launcher/releases/tag/v0.1.6
 [0.1.5]: https://github.com/kerem425/mineforge-launcher/releases/tag/v0.1.5
 [0.1.4]: https://github.com/kerem425/mineforge-launcher/releases/tag/v0.1.4
 [0.1.3]: https://github.com/kerem425/mineforge-launcher/releases/tag/v0.1.3

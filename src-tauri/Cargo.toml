@@ -1,6 +1,6 @@
 [package]
 name = "mineforge-launcher"
-version = "0.1.5"
+version = "0.1.6"
 description = "MineForge — Modern, yüksek performanslı, çevrimdışı destekli Minecraft Launcher"
 authors = ["Arda"]
 license = "GPL-3.0-or-later"
