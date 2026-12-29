@@ -16,7 +16,8 @@ import {
 import { useLauncherStore } from "@/store/useLauncherStore";
 import InstalledModsPanel from "@/components/InstalledModsPanel";
 import { useT } from "@/i18n";
-import { modProgressText } from "@/i18n/progress";
+import { modProgressText, mrpackProgressText } from "@/i18n/progress";
+import { noticeText } from "@/i18n/notice";
 import type { Instance, Language, ModrinthVersion } from "@/types";
 
 /** Vanilla profil için Modrinth yükleyici filtresi uygulanmaz. */
@@ -68,6 +69,7 @@ export default function ModsPage() {
   const [query, setQuery] = useState("sodium");
   const [profileId, setProfileId] = useState("");
   const [tab, setTab] = useState<"discover" | "installed">("discover");
+  const [projectType, setProjectType] = useState<"mod" | "modpack">("mod");
 
   const searchMods = useLauncherStore((state) => state.searchMods);
   const results = useLauncherStore((state) => state.modrinthResults);
@@ -87,6 +89,11 @@ export default function ModsPage() {
   const selectModVersion = useLauncherStore((state) => state.selectModVersion);
   const installMod = useLauncherStore((state) => state.installMod);
   const clearModProject = useLauncherStore((state) => state.clearModProject);
+
+  const isInstallingModpack = useLauncherStore((state) => state.isInstallingModpack);
+  const installModpackVersion = useLauncherStore((state) => state.installModpackVersion);
+  const mrpackProgress = useLauncherStore((state) => state.mrpackProgress);
+  const lastMrpackImport = useLauncherStore((state) => state.lastMrpackImport);
 
   // Varsayılan hedef profil: listedeki ilk profil.
   useEffect(() => {
@@ -124,7 +131,7 @@ export default function ModsPage() {
   const handleSearch = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!query.trim()) return;
-    await searchMods(query.trim());
+    await searchMods(query.trim(), projectType);
   };
 
   const handleOpenProject = async (projectId: string) => {
@@ -146,7 +153,15 @@ export default function ModsPage() {
   };
 
   const handleInstall = async () => {
-    if (!selectedProfile || !modProject) return;
+    if (!modProject) return;
+
+    // Mod paketi: yeni profil oluşturulur (mevcut profil gerekmez).
+    if (projectType === "modpack") {
+      await installModpackVersion(modProject.id, selectedModVersionId);
+      return;
+    }
+
+    if (!selectedProfile) return;
     await installMod(selectedProfile.id, modProject.id, selectedModVersionId);
   };
 
@@ -224,6 +239,29 @@ export default function ModsPage() {
         <InstalledModsPanel profile={selectedProfile} />
       ) : (
         <>
+      {/* Alt sekme: mod mu mod paketi mi aranıyor */}
+      <div className="flex gap-1.5">
+        {(["mod", "modpack"] as const).map((type) => (
+          <button
+            key={type}
+            type="button"
+            onClick={() => {
+              setProjectType(type);
+              clearModProject();
+            }}
+            aria-pressed={projectType === type}
+            className={[
+              "rounded-lg border px-3 py-1.5 text-[11px] font-medium transition-colors",
+              projectType === type
+                ? "border-forge-500/50 bg-forge-500/10 text-forge-200"
+                : "border-white/10 text-slate-400 hover:border-white/20 hover:text-slate-200",
+            ].join(" ")}
+          >
+            {t(type === "mod" ? "mods.kind.mod" : "mods.kind.modpack")}
+          </button>
+        ))}
+      </div>
+
       <form onSubmit={handleSearch} className="flex gap-2">
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-500" />
@@ -536,25 +574,47 @@ export default function ModsPage() {
                   <button
                     type="button"
                     onClick={() => void handleInstall()}
-                    disabled={!selectedProfile || !selectedVersion || isInstallingMod}
+                    disabled={
+                      isInstallingMod ||
+                      isInstallingModpack ||
+                      !selectedVersion ||
+                      (projectType === "mod" && !selectedProfile)
+                    }
                     className="flex w-full items-center justify-center gap-2 rounded-lg bg-forge-500 px-4 py-2.5 text-xs font-semibold text-slate-950 transition-colors hover:bg-forge-400 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
                   >
-                    {isInstallingMod ? (
+                    {isInstallingMod || isInstallingModpack ? (
                       <>
                         <LoaderCircle className="size-4 animate-spin" />
-                        {t("mods.installing")}
+                        {t(projectType === "modpack" ? "mods.creatingProfile" : "mods.installing")}
                       </>
                     ) : (
                       <>
                         <DownloadCloud className="size-4" />
-                        {t("mods.install")}
+                        {t(projectType === "modpack" ? "mods.installModpack" : "mods.install")}
                       </>
                     )}
                   </button>
                 </div>
 
-                {!selectedProfile ? (
+                {projectType === "mod" && !selectedProfile ? (
                   <p className="mt-2 text-[11px] text-amber-300/90">{t("mods.noProfileHint")}</p>
+                ) : null}
+
+                {projectType === "modpack" && mrpackProgress ? (
+                  <p className="mt-2 text-[11px] text-slate-400">
+                    {mrpackProgressText(t, mrpackProgress)}
+                    {" · "}
+                    <span className="font-mono">{mrpackProgress.percent.toFixed(0)}%</span>
+                  </p>
+                ) : null}
+
+                {projectType === "modpack" && lastMrpackImport ? (
+                  <p className="mt-2 rounded-lg border border-forge-500/30 bg-forge-500/10 px-3 py-2 text-[11px] text-forge-200">
+                    {t("mods.modpackImported", {
+                      name: lastMrpackImport.instance.name,
+                      files: lastMrpackImport.filesInstalled,
+                    })}
+                  </p>
                 ) : null}
 
                 {modInstallProgress ? (
@@ -631,11 +691,11 @@ export default function ModsPage() {
                   <div className="mt-2 space-y-1 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3">
                     {lastModInstall.warnings.map((warning) => (
                       <p
-                        key={warning}
+                        key={`${warning.key}:${warning.message}`}
                         className="flex items-start gap-1.5 text-[10px] leading-relaxed text-amber-200/90"
                       >
                         <AlertTriangle className="mt-0.5 size-3 shrink-0" />
-                        {warning}
+                        {noticeText(t, warning)}
                       </p>
                     ))}
                   </div>

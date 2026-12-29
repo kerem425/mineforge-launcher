@@ -171,7 +171,7 @@ Rust parametreleri `snake_case`, JS tarafı `camelCase` gönderir (Tauri otomati
 | `java_install_runtime` | `majorVersion` | `JavaInstallResult` |
 | `java_get_runtime` | `majorVersion` | `JavaInstallation \| null` |
 | `launcher_build_command` | `request: LaunchRequest` | `LaunchResult` |
-| `modrinth_search_mods` | `query`, `limit?`, `offset?`, `loaders?` | `ModrinthSearchResponse` |
+| `modrinth_search_mods` | `query`, `limit?`, `offset?`, `loaders?`, `projectType?` | `ModrinthSearchResponse` |
 | `modrinth_get_project` | `projectId` | `ModrinthProjectDetail` |
 | `modrinth_list_versions` | `projectId`, `mcVersion?`, `loader?` | `ModrinthVersion[]` |
 | `modrinth_install_mod` | `instanceId`, `projectId`, `versionId?` | `ModInstallResult` |
@@ -192,6 +192,8 @@ Rust parametreleri `snake_case`, JS tarafı `camelCase` gönderir (Tauri otomati
 | `mods_delete_mod` | `instanceId`, `fileName` | `()` |
 | `installer_inspect_mrpack` | `mrpackPath` | `MrpackInfo` |
 | `installer_import_mrpack` | `mrpackPath`, `instanceName?` | `MrpackImportResult` |
+| `installer_install_modpack_version` | `projectId`, `versionId?` | `MrpackImportResult` |
+| `installer_export_mrpack` | `instanceId`, `outPath` | `MrpackExportResult` |
 | `installer_list_loader_versions` | `mcVersion`, `loader` | `LoaderVersionSummary[]` |
 | `installer_install_loader` | `versionId`, `loader`, `loaderVersion`, `instanceId?` | `LoaderInstallResult` |
 | `launcher_launch_instance` | `instanceId` | `LaunchResult` |
@@ -398,6 +400,35 @@ npm'de araç zinciri (`react*`, `vite*`, `tailwindcss*`, `typescript*`) ve
 
 **Güvenlik denetimi:** `cargo audit` / `npm audit` bulguları CI'ı kırmaz ama
 Actions log'unda görünür; bağımlılık güncellemesi dependabot PR'ı üzerinden gelir.
+
+### E2E test (gerçek pencere)
+
+`scripts/e2e/` — WebView2'nin `--remote-debugging-port` özelliğiyle uygulamayı
+gerçekten sürer (CDP üzerinden):
+
+| Dosya | Görev |
+| --- | --- |
+| `cdp.mjs` | Minimal CDP istemcisi: `info` · `eval <dosya.js>` · `shot <png>` · `mouse x1,y1,x2,y2` |
+| `scenarios/*.js` | Sayfada çalışan senaryo ifadeleri (her biri `{"ok":true,...}` döner) |
+| `smoke.ps1` | Uygulamayı açar, senaryoları koşar, **çıkış kodu** üretir |
+
+```powershell
+# 1) Derle (release: arayüz exe'ye gömülür — dev sunucusu gerekmez)
+npm run build ; cd src-tauri ; cargo build --release ; cd ..
+
+# 2) Smoke
+powershell -ExecutionPolicy Bypass -File scripts\e2e\smoke.ps1 `
+  -ExePath src-tauri\target\release\mineforge-launcher.exe
+
+# (geliştirme sırasında: `npm run dev` açıkken debug exe ile de koşabilirsiniz)
+```
+
+Senaryolar: ① ana sayfa render ② dil TR↔EN + `localStorage` ③ "Sürüm ekle"
+modalı + manifest listesi ④ `SkinPreview` sürükleme (açı değişir) ⑤ güncelleme
+kontrolü uygulamayı çökertmiyor. Hepsi geçerse `smoke.ps1` **0** döner.
+
+CI: `.github/workflows/smoke.yml` (`workflow_dispatch` — elle tetiklenir; release
+derlemesi + gerçek pencere gerektirir).
 
 ### Sürüm çıkarma (`scripts/bump-version.ps1`)
 

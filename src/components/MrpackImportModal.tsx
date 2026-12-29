@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { useT } from "@/i18n";
 import { mrpackProgressText } from "@/i18n/progress";
+import { noticeText } from "@/i18n/notice";
 import { useLauncherStore } from "@/store/useLauncherStore";
 
 /** `npm run dev` (tarayıcı) modunda Rust/dialog yoktur. */
@@ -291,11 +292,11 @@ export default function MrpackImportModal({ open: isOpen, onClose }: MrpackImpor
                 <ul className="space-y-1">
                   {lastImport.warnings.map((warning) => (
                     <li
-                      key={warning}
+                      key={`${warning.key}:${warning.message}`}
                       className="flex items-start gap-1.5 text-[10px] leading-relaxed text-amber-200/90"
                     >
                       <AlertTriangle className="mt-0.5 size-3 shrink-0" />
-                      {warning}
+                      {noticeText(t, warning)}
                     </li>
                   ))}
                 </ul>

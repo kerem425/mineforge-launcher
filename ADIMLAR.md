@@ -495,51 +495,89 @@ karakterli/kelimeli satır yok (kullanıcı adları/Minecraft logları hariç).
 
 ---
 
-## ADIM 9 — E2E betiklerini repoya al + CI smoke  ·  [ ] P2
+## ADIM 9 — E2E betiklerini repoya al + CI smoke  ·  [x] P2
 
 **Hedef:** Bu oturumda kullanılan gerçek pencere testleri kalıcı olsun.
 
 **Görevler:**
-- [ ] `scripts/e2e/cdp.mjs` (WebView2 `--remote-debugging-port` ile CDP istemcisi:
-      `eval`, `shot`, `mouse`, `info`) — repoya ekle.
-- [ ] `scripts/e2e/smoke.ps1`: uygulamayı debug/release exe ile açar,
-      `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222`
-      verir, şu senaryoları koşar ve **çıkış koduna** yazar:
-      1. Ana sayfa render (`body.innerText.length > 200`)
-      2. Dil TR↔EN geçişi + `localStorage` kalıcılığı
-      3. Sürüm ekle modalı açılır, manifest listesi gelir
-      4. `SkinPreview` sürükleme açısı değişir
-      5. Güncelleme kontrolü hata verse de uygulama çökmez
-- [ ] `.github/workflows/smoke.yml`: `workflow_dispatch` + PR'da (opsiyonel)
-      Windows runner'da `npm run build` sonrası build + smoke.
-- [ ] `README.md` → "E2E test" kısa bölümü.
+- [x] `scripts/e2e/cdp.mjs` — minimal CDP istemcisi: `info` · `eval <dosya.js>` ·
+      `shot <png>` · `mouse x1,y1,x2,y2`; port `MINEFORGE_CDP_PORT`
+      (varsayılan 9222).
+- [x] `scripts/e2e/smoke.ps1`: exe'yi `--remote-debugging-port` ile açar,
+      CDP hazır olana kadar bekler, senaryoları koşar, **çıkış kodu** üretir
+      (`-ExePath`, `-Port`, `-StartupTimeoutSeconds`). Sonda uygulamayı
+      `taskkill /T /F` ile kapatır.
+- [x] `scripts/e2e/scenarios/`: `01-home.js` (gövde metni > 200 + sidebar),
+      `02-language.js` (TR↔EN + `localStorage` + `<html lang>`),
+      `03-version-modal.js` (modal + manifest listesi, `ul > li`),
+      `04-skin-login.js` + `04-skin-check.js` (çevrimdışı giriş, `SkinPreview`
+      sürükleme → `rotateY` açısı değişir), `05-updater.js` (güncelleme kontrolü
+      uygulamayı çökertmez).
+- [x] `.github/workflows/smoke.yml` — `workflow_dispatch`; `npm run build` →
+      `cargo build --release` (arayüz gömülü) → `smoke.ps1 -ExePath ...`.
+- [x] `README.md` → "E2E test (gerçek pencere)" bölümü.
 
 **Kabul kriteri:** `smoke.ps1` yerelde yeşil; Actions'ta manuel tetiklemede
 yeşil.
 
+**Canlı doğrulama (yerel, `npm run dev` + debug exe):**
+
+```
+MineForge E2E smoke
+  [PASS] Ana sayfa render
+  [PASS] Dil TR<->EN + localStorage
+  [PASS] Surum ekle modali + manifest
+  [PASS] Cilt surukleme (aci degisti)
+  [PASS] Guncelleme kontrolu (uygulama ayakta)
+Sonuc: 5 gecti, 0 basarisiz
+```
+
 ---
 
-## ADIM 10 — Modpack arama + `.mrpack` dışa aktarma  ·  [ ] P2
+## ADIM 10 — Modpack arama + `.mrpack` dışa aktarma  ·  [x] P2
 
 **Hedef:** Modrinth'in modpack ekosistemine giriş.
 
 **Görevler:**
-- [ ] `modrinth_search_mods` girişine `project_type` parametresi (default `mod`;
-      modpack araması `project_type:modpack` facet'i ile).
-- [ ] `ModsPage`: "Modlar / Mod paketleri" alt sekmesi; modpack sonuçları için
-      detay panelinde **"Profili oluştur ve kur"** (mevcut `installer_import_mrpack`
-      dosya yolu istiyor → yeni `installer_install_modpack_version(projectId, versionId)`
-      yani `.mrpack` dosyasını indirip içe aktarma akışı).
-- [ ] `installer_export_mrpack(instance_id, out_path)`:
-      - `modrinth.index.json` üret: `game`, `versionId`, `name`, `files[]`
-        (mods/ altındaki jar'lar → Modrinth hash lookup ile `path`/`downloads`/`hashes`;
-        tanınmayan jar'lar `overrides/mods/` altına)
-      - `overrides/` (config, options.txt, resourcepacks…) ekle
-      - zip yaz (`zip` crate, deflate)
-- [ ] i18n + testler (index JSON üretimi, bilinmeyen jar → overrides).
+- [x] `modrinth_search_mods` → yeni `project_type` parametresi (varsayılan
+      `mod`; `modpack` / `resourcepack` / `shader` / `datapack` da geçerli).
+      Facet `search_project_type_facet` ile üretilir; bilinmeyen tür → Türkçe hata.
+- [x] **`installer_install_modpack_version(projectId, versionId?)`** — Modrinth
+      sürümünden `.mrpack`'i indirip içe aktarır: sürüm (verilmezse en yeni) →
+      birincil dosya (SHA1) → `<app_cache_dir>/modpacks/` → `installer_import_mrpack`
+      (profil oluştur + dosyalar + overrides).
+- [x] **`installer_export_mrpack(instanceId, outPath)`** →
+      `MrpackExportResult { path, files, overrides, unknownMods, totalBytes }`:
+      - `mods/` jar'larının SHA1'i → `POST /v2/version_files` → tanınanlar
+        `modrinth.index.json` `files[]` içine (`path`, `hashes.sha1/sha512`,
+        `env`, `downloads`, `fileSize`)
+      - tanınmayan jar'lar `overrides/mods/` altına
+      - `config/`, `resourcepacks/`, `shaderpacks/`, `options.txt` → `overrides/`
+      - `dependencies`: `minecraft` + `fabric-loader`/`quilt-loader`/`forge`/`neoforge`
+      - zip `zip` crate (deflate) ile `spawn_blocking` içinde yazılır
+- [x] Frontend: ModsPage'de **Modlar / Mod paketleri** alt sekmesi (arama
+      `projectType` ile), modpack detayında **"Profili oluştur ve kur"** +
+      `mrpack://progress` yüzdesi + sonuç satırı; `InstalledModsPanel`'de
+      **".mrpack olarak dışa aktar"** (kaydetme diyaloğu) + sonuç satırı.
+- [x] i18n: 14 yeni anahtar (tr + en) → **341 / 341 dengeli**
+- [x] Testler: `mrpack_arsivi_index_ve_overrides_ile_yaziliyor`,
+      `arsiv_yeniden_ice_aktarilabilir` (yazılan `.mrpack` içe aktarma
+      ayrıştırıcısıyla geri okunuyor) → toplam **125 test**
 
 **Kabul kriteri:** Bir modpack aramadan profil oluşturulabiliyor; mevcut profil
 `.mrpack` olarak dışa aktarılıp başka yerde içe aktarılabiliyor.
+
+**Canlı doğrulama (`npm run dev` + debug exe + CDP):**
+
+| Kontrol | Sonuç |
+|---|---|
+| `modrinth_search_mods(projectType: "modpack")` | `OptiMized`, `Optimized`, `Fabulously Optimized` |
+| `modrinth_search_mods(projectType: "mod")` | `Sodium`, `Sodium Extra` |
+| `installer_install_modpack_version` (olmayan proje) | `Modrinth projesi bulunamadı: …` (komut kayıtlı, doğrulama çalışıyor) |
+| `installer_export_mrpack` (1 modlu test profili) | `files: 1, overrides: 0, unknownMods: 0` |
+| Arşiv içeriği | `modrinth.index.json` geçerli: `formatVersion 1`, `game minecraft`, `versionId 1.20.1`, `files[0].path = mods/sodium-fabric-0.5.13+mc1.20.1.jar`, Modrinth `downloads` + `sha1`/`sha512` + `fileSize`, `dependencies.minecraft` |
+
+Test profili ve geçici `.mrpack` silindi.
 
 ---
 

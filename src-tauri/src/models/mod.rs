@@ -13,6 +13,7 @@ pub mod loader;
 pub mod modrinth;
 pub mod mods;
 pub mod mrpack;
+pub mod notice;
 pub mod settings;
 pub mod version;
 pub mod version_detail;
@@ -37,9 +38,10 @@ pub use modrinth::{
 };
 pub use mods::InstalledMod;
 pub use mrpack::{
-    MrpackDependencies, MrpackFile, MrpackHashes, MrpackImportResult, MrpackIndex, MrpackInfo,
-    MrpackProgress, MRPACK_PROGRESS_EVENT,
+    MrpackDependencies, MrpackExportResult, MrpackFile, MrpackHashes, MrpackImportResult,
+    MrpackIndex, MrpackInfo, MrpackProgress, MRPACK_PROGRESS_EVENT,
 };
+pub use notice::Notice;
 pub use settings::{LauncherSettings, SettingsPatch};
 pub use version::{
     LatestVersions, ManifestSource, VersionManifestResponse, VersionSummary, VersionType,

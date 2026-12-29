@@ -232,6 +232,19 @@ const tr: Dict = {
   "updater.stage.installing": "Güncelleme doğrulandı, kurulum başlatılıyor...",
   "updater.stage.finished": "Güncelleme v{version} kuruldu.",
 
+  /* ------------------ Rust uyarı notları (Notice, TR) -------------------- */
+  "mods.warn.depInfoFailed": "Bağımlılık bilgisi alınamadı: {0}",
+  "mods.warn.depVersionIncompatible":
+    "{0}: bağımlılığın sabitlenmiş sürümü bu profille uyumlu değil; uyumlu sürüm aranıyor.",
+  "mods.warn.depNoCompatible": "{0} için bu profille uyumlu sürüm bulunamadı.",
+  "mods.warn.depProjectNotFound": "Bağımlılık projesi bulunamadı: {0}",
+  "mods.warn.noDownloadableFile": "{0}: indirilebilir dosya bulunamadı.",
+  "mods.warn.updateNoCompatible":
+    "Uyumlu sürüm bulunamadı (proje: {0}); güncelleme önerilmedi.",
+  "mods.warn.updateListFailed": "Sürüm listesi alınamadı ({0}): {1}",
+  "mrpack.warn.invalidPath": "Geçersiz dosya yolu atlandı: {0}",
+  "mrpack.warn.noDownloadUrl": "İndirme adresi yok, atlandı: {0}",
+
   /* -------------------------- InstanceSettingsModal ----------------------- */
   "is.title": "{name} · Profil Ayarları",
   "is.ram.title": "Bellek (RAM)",
@@ -292,6 +305,11 @@ const tr: Dict = {
   "mods.selectMod": "Bir mod seçin",
   "mods.selectModHint":
     "Soldaki sonuçlardan birine tıkladığınızda detayları, uyumlu sürümler ve kurulum seçenekleri burada görünecek.",
+  "mods.kind.mod": "Modlar",
+  "mods.kind.modpack": "Mod paketleri",
+  "mods.installModpack": "Profili oluştur ve kur",
+  "mods.creatingProfile": "Profil oluşturuluyor...",
+  "mods.modpackImported": "{name} içe aktarıldı · {files} dosya",
 
   /* ------------------------- InstalledModsPanel --------------------------- */
   "im.count": "{total} mod · {enabled} etkin",
@@ -317,6 +335,10 @@ const tr: Dict = {
   "im.updatesFound": "{n} güncelleme bulundu",
   "im.checkedSummary": "{n} mod kontrol edildi",
   "im.unknownSummary": "{n} mod Modrinth'te bulunamadı",
+  "im.exportMrpack": ".mrpack olarak dışa aktar",
+  "im.exportTitle": "Mod paketini kaydet",
+  "im.exportDone":
+    "Dışa aktarıldı: {files} mod (index) · {overrides} overrides dosyası · {unknown} bilinmeyen mod",
 
   /* ---------------------------- VersionPickerModal ------------------------ */
   "vp.title": "Sürüm ekle",
@@ -613,6 +635,19 @@ const en: Dict = {
   "updater.stage.installing": "Update verified, starting installation...",
   "updater.stage.finished": "Update v{version} installed.",
 
+  /* ------------------ Rust warning notices (Notice, EN) ------------------ */
+  "mods.warn.depInfoFailed": "Could not fetch dependency info: {0}",
+  "mods.warn.depVersionIncompatible":
+    "{0}: the pinned dependency version is not compatible with this profile; looking for a compatible version.",
+  "mods.warn.depNoCompatible": "No compatible version found for {0} in this profile.",
+  "mods.warn.depProjectNotFound": "Dependency project not found: {0}",
+  "mods.warn.noDownloadableFile": "{0}: no downloadable file found.",
+  "mods.warn.updateNoCompatible":
+    "No compatible version found (project: {0}); update not suggested.",
+  "mods.warn.updateListFailed": "Could not fetch the version list ({0}): {1}",
+  "mrpack.warn.invalidPath": "Invalid file path skipped: {0}",
+  "mrpack.warn.noDownloadUrl": "No download URL, skipped: {0}",
+
   /* -------------------------- InstanceSettingsModal ---------------------- */
   "is.title": "{name} · Profile Settings",
   "is.ram.title": "Memory (RAM)",
@@ -672,6 +707,11 @@ const en: Dict = {
   "mods.selectMod": "Select a mod",
   "mods.selectModHint":
     "Click a result on the left to see its details, compatible versions and installation options here.",
+  "mods.kind.mod": "Mods",
+  "mods.kind.modpack": "Modpacks",
+  "mods.installModpack": "Create profile and install",
+  "mods.creatingProfile": "Creating profile...",
+  "mods.modpackImported": "{name} imported · {files} files",
 
   /* ------------------------- InstalledModsPanel --------------------------- */
   "im.count": "{total} mods · {enabled} enabled",
@@ -697,6 +737,10 @@ const en: Dict = {
   "im.updatesFound": "{n} updates available",
   "im.checkedSummary": "{n} mods checked",
   "im.unknownSummary": "{n} mods not found on Modrinth",
+  "im.exportMrpack": "Export as .mrpack",
+  "im.exportTitle": "Save modpack",
+  "im.exportDone":
+    "Exported: {files} mods (index) · {overrides} override files · {unknown} unknown mods",
 
   /* ---------------------------- VersionPickerModal ----------------------- */
   "vp.title": "Add version",

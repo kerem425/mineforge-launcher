@@ -285,13 +285,35 @@ export interface InstalledModFile {
   cached: boolean;
 }
 
+/** Rust'tan gelen i18n anahtarlı uyarı (bkz. `src/i18n/notice.ts`). */
+export interface Notice {
+  /** Arayüz çeviri anahtarı (örn. `mods.warn.depNoCompatible`). */
+  key: string;
+  /** Yer tutucu değerleri — anahtarda `{0}`, `{1}` sırayla kullanılır. */
+  params: string[];
+  /** Türkçe yedek metin (anahtar sözlükte yoksa gösterilir). */
+  message: string;
+}
+
+/** `installer_export_mrpack` yanıtı: profil `.mrpack` olarak dışa aktarıldı. */
+export interface MrpackExportResult {
+  path: string;
+  /** `modrinth.index.json` içine yazılan (Modrinth'te tanınan) mod sayısı. */
+  files: number;
+  /** `overrides/` altına kopyalanan dosya sayısı. */
+  overrides: number;
+  /** Modrinth'te bulunamayan (overrides'a taşınan) mod sayısı. */
+  unknownMods: number;
+  totalBytes: number;
+}
+
 /** `modrinth_install_mod` yanıtı. */
 export interface ModInstallResult {
   taskId: string;
   instanceId: string;
   projectId: string;
   installed: InstalledModFile[];
-  warnings: string[];
+  warnings: Notice[];
   downloadedFiles: number;
   cachedFiles: number;
   totalBytes: number;
@@ -329,7 +351,7 @@ export interface ModUpdateReport {
   unknown: number;
   /** Yalnızca güncellemesi olan modlar. */
   updates: ModUpdateInfo[];
-  warnings: string[];
+  warnings: Notice[];
 }
 
 /* --------------------------- Kurulu modlar (mods/) ------------------------ */
@@ -390,7 +412,7 @@ export interface MrpackImportResult {
   downloadedFiles: number;
   cachedFiles: number;
   totalBytes: number;
-  warnings: string[];
+  warnings: Notice[];
 }
 
 

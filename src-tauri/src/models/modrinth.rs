@@ -221,8 +221,8 @@ pub struct ModInstallResult {
     pub instance_id: String,
     pub project_id: String,
     pub installed: Vec<InstalledModFile>,
-    /// Uyumlu sürüm bulunamayan / alınamayan bağımlılıklar vb.
-    pub warnings: Vec<String>,
+    /// Uyumlu sürüm bulunamayan / alınamayan bağımlılıklar vb. (i18n anahtarlı).
+    pub warnings: Vec<super::notice::Notice>,
     pub downloaded_files: u64,
     pub cached_files: u64,
     pub total_bytes: u64,
@@ -266,5 +266,5 @@ pub struct ModUpdateReport {
     pub unknown: u32,
     /// Yalnızca **güncellemesi olan** modlar.
     pub updates: Vec<ModUpdateInfo>,
-    pub warnings: Vec<String>,
+    pub warnings: Vec<super::notice::Notice>,
 }

@@ -22,8 +22,8 @@ use crate::models::install::{InstallProgress, InstallResult, InstallStage};
 use crate::models::mrpack::client_supported;
 use crate::models::version_detail::{ExtractRules, Library, VersionDetail};
 use crate::models::{
-    MrpackImportResult, MrpackIndex, MrpackInfo, MrpackProgress, INSTANCE_SUB_DIRS,
-    MRPACK_PROGRESS_EVENT,
+    MrpackExportResult, MrpackImportResult, MrpackIndex, MrpackInfo, MrpackProgress, Notice,
+    INSTANCE_SUB_DIRS, MRPACK_PROGRESS_EVENT,
 };
 use crate::AppState;
 
@@ -1303,7 +1303,7 @@ pub async fn installer_import_mrpack(
     );
 
     // 2) İndirme görevleri (sunucuya özel `unsupported` dosyalar atlanır).
-    let mut warnings: Vec<String> = Vec::new();
+    let mut warnings: Vec<Notice> = Vec::new();
     let mut tasks: Vec<DownloadTask> = Vec::new();
     let mut files_skipped: u64 = 0;
 
@@ -1314,7 +1314,11 @@ pub async fn installer_import_mrpack(
         }
 
         let Some(parts) = safe_relative_parts(&file.path) else {
-            warnings.push(format!("Geçersiz dosya yolu atlandı: {}", file.path));
+            warnings.push(Notice::new(
+                "mrpack.warn.invalidPath",
+                &[&file.path],
+                format!("Geçersiz dosya yolu atlandı: {}", file.path),
+            ));
             continue;
         };
 
@@ -1324,7 +1328,11 @@ pub async fn installer_import_mrpack(
             .find(|url| url.trim().starts_with("http"))
             .cloned()
         else {
-            warnings.push(format!("İndirme adresi yok, atlandı: {}", file.path));
+            warnings.push(Notice::new(
+                "mrpack.warn.noDownloadUrl",
+                &[&file.path],
+                format!("İndirme adresi yok, atlandı: {}", file.path),
+            ));
             continue;
         };
 
@@ -1382,6 +1390,327 @@ pub async fn installer_import_mrpack(
         cached_files: 0,
         total_bytes,
         warnings,
+    })
+}
+
+/* ------------------ Modrinth modpack sürümünden kurulum ------------------- */
+
+/// Modrinth'teki bir **modpack sürümünü** indirip içe aktarır.
+///
+/// Akış: `version_id` verilmişse onu, değilse projenin en yeni sürümünü al →
+/// birincil `.mrpack` dosyasını `<app_cache_dir>/modpacks/` altına SHA1
+/// doğrulamalı indir → `installer_import_mrpack` (profil oluştur + dosyalar +
+/// overrides) akışını çalıştır.
+///
+/// Frontend: `invoke("installer_install_modpack_version", { projectId, versionId })`
+#[tauri::command]
+pub async fn installer_install_modpack_version(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    project_id: String,
+    version_id: Option<String>,
+) -> AppResult<MrpackImportResult> {
+    use crate::commands::modrinth;
+    use tauri::Manager;
+
+    let project_id = project_id.trim().to_string();
+
+    if !modrinth::is_safe_project_id(&project_id) {
+        return Err(AppError::Config(format!(
+            "Geçersiz Modrinth proje kimliği: {project_id}"
+        )));
+    }
+
+    // 1) Sürüm: verilmişse doğrula, değilse projenin yayınlanma tarihine göre en yenisi.
+    let version = match version_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        Some(id) => modrinth::fetch_version(&state.http, id).await?,
+        None => {
+            let mut versions = modrinth::fetch_versions(&state.http, &project_id).await?;
+
+            versions.sort_by(|a, b| b.date_published.cmp(&a.date_published));
+
+            versions.into_iter().next().ok_or_else(|| {
+                AppError::NotFound(format!("Mod paketi sürümü bulunamadı: {project_id}"))
+            })?
+        }
+    };
+
+    // 2) Birincil dosya (`.mrpack`) + indirme adresi.
+    let file = modrinth::pick_primary_file(&version).ok_or_else(|| {
+        AppError::Config(format!("Mod paketi dosyası bulunamadı: {}", version.name))
+    })?;
+
+    let url = file.url.clone();
+
+    if !url.starts_with("http") {
+        return Err(AppError::Config(format!(
+            "Mod paketi için indirme adresi yok: {}",
+            file.filename
+        )));
+    }
+
+    let file_name = modrinth::safe_file_name(&file.filename)?;
+
+    // 3) Önbelleğe indir (SHA1 doğrulamalı).
+    let cache_dir = app
+        .path()
+        .app_cache_dir()
+        .map_err(|err| AppError::Config(format!("Önbellek dizini bulunamadı: {err}")))?
+        .join("modpacks");
+
+    tokio::fs::create_dir_all(&cache_dir).await?;
+
+    let archive = cache_dir.join(&file_name);
+    let expected_sha1 = (!file.hashes.sha1.trim().is_empty()).then_some(file.hashes.sha1.as_str());
+
+    crate::commands::downloader::download_file_verified_quiet(
+        &app,
+        &state.http,
+        &url,
+        &archive,
+        expected_sha1,
+    )
+    .await?;
+
+    // 4) Mevcut içe aktarma akışı (profil oluşturur, dosyaları indirir, overrides kopyalar).
+    installer_import_mrpack(app, state, archive.to_string_lossy().to_string(), None).await
+}
+
+/* --------------------------- .mrpack dışa aktarma ------------------------- */
+
+/// Dışa aktarımda `overrides/` altına kopyalanan profil klasörleri.
+const EXPORT_OVERRIDE_DIRS: &[&str] = &["config", "resourcepacks", "shaderpacks"];
+/// Dışa aktarımda `overrides/` altına kopyalanan tek dosyalar.
+const EXPORT_OVERRIDE_FILES: &[&str] = &["options.txt"];
+
+/// Bir dosyayı arşive yazarken kullanılan kayıt: `(arşiv içi yol, disk yolu)`.
+type OverrideEntry = (String, PathBuf);
+
+/// `dir` altındaki tüm dosyaları `prefix` altına toplar (özyinelemeli).
+fn collect_override_dir(dir: &Path, prefix: &str, out: &mut Vec<OverrideEntry>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        let archive_path = format!("{prefix}/{name}");
+
+        if path.is_dir() {
+            collect_override_dir(&path, &archive_path, out);
+        } else if path.is_file() {
+            out.push((archive_path, path));
+        }
+    }
+}
+
+/// `.mrpack` arşivini yazar (bloke eden iş → `spawn_blocking` içinde çağrılır).
+fn write_mrpack_archive(
+    out_path: &Path,
+    index_json: &str,
+    entries: &[OverrideEntry],
+) -> AppResult<u64> {
+    use std::io::Write;
+
+    if let Some(parent) = out_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+
+    let file = std::fs::File::create(out_path)?;
+    let mut writer = zip::ZipWriter::new(file);
+    let options: zip::write::SimpleFileOptions = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+
+    let zip_err = |err: zip::result::ZipError| AppError::Other(format!("Arşiv yazılamadı: {err}"));
+
+    let mut total_bytes: u64 = 0;
+
+    writer
+        .start_file("modrinth.index.json", options)
+        .map_err(zip_err)?;
+    writer.write_all(index_json.as_bytes())?;
+    total_bytes += index_json.len() as u64;
+
+    for (archive_path, source) in entries {
+        let bytes = std::fs::read(source)?;
+
+        writer
+            .start_file(archive_path.as_str(), options)
+            .map_err(zip_err)?;
+        writer.write_all(&bytes)?;
+        total_bytes += bytes.len() as u64;
+    }
+
+    writer.finish().map_err(zip_err)?;
+
+    Ok(total_bytes)
+}
+
+/// Profili `.mrpack` mod paketi olarak dışa aktarır.
+///
+/// * `modrinth.index.json` → `mods/` altındaki jar'lar Modrinth SHA1 aramasıyla
+///   eşleştirilir (`path`, `hashes`, `downloads`, `fileSize`).
+/// * Modrinth'te bulunmayan (özel/elle eklenmiş) jar'lar `overrides/mods/`
+///   altına konur — içe aktaran launcher doğrudan kopyalar.
+/// * `config/`, `resourcepacks/`, `shaderpacks/` klasörleri ve `options.txt`
+///   `overrides/` altına eklenir.
+///
+/// Frontend: `invoke("installer_export_mrpack", { instanceId, outPath })`
+#[tauri::command]
+pub async fn installer_export_mrpack(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    instance_id: String,
+    out_path: String,
+) -> AppResult<MrpackExportResult> {
+    use crate::commands::instances::load_instances;
+    use crate::models::mods::is_mod_file;
+    use crate::models::LoaderKind;
+
+    if !is_safe_id(&instance_id) {
+        return Err(AppError::Config(format!(
+            "Geçersiz profil kimliği: {instance_id}"
+        )));
+    }
+
+    let out_path = PathBuf::from(out_path.trim());
+
+    if out_path.as_os_str().is_empty() {
+        return Err(AppError::Config("Çıktı yolu boş olamaz.".to_string()));
+    }
+
+    let store = load_instances(&app).await?;
+    let instance = store
+        .instances
+        .into_iter()
+        .find(|instance| instance.id == instance_id)
+        .ok_or_else(|| AppError::NotFound(format!("Profil bulunamadı: {instance_id}")))?;
+
+    let root = instance_dir(&app, &instance_id)?;
+    let mods_dir = root.join("mods");
+
+    // 1) mods/ altındaki jar'ların SHA1'i.
+    let mut jars: Vec<(String, PathBuf, String)> = Vec::new();
+
+    if let Ok(mut entries) = tokio::fs::read_dir(&mods_dir).await {
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            let file_name = entry.file_name().to_string_lossy().to_string();
+
+            if !is_mod_file(&file_name) {
+                continue;
+            }
+
+            let path = entry.path();
+
+            if let Ok(sha1) = crate::commands::downloader::hash_file_sha1(&path).await {
+                jars.push((file_name, path, sha1.to_ascii_lowercase()));
+            }
+        }
+    }
+
+    // 2) Modrinth hash araması → tanınan modlar `files[]` içine girer.
+    let sha1s: Vec<String> = jars.iter().map(|(_, _, sha1)| sha1.clone()).collect();
+    let matched = if sha1s.is_empty() {
+        std::collections::HashMap::new()
+    } else {
+        crate::commands::modrinth::fetch_version_files(&state.http, &sha1s).await?
+    };
+
+    let mut files: Vec<serde_json::Value> = Vec::new();
+    let mut overrides: Vec<OverrideEntry> = Vec::new();
+    let mut unknown_mods: u32 = 0;
+
+    for (file_name, path, sha1) in &jars {
+        let known = matched.get(sha1).and_then(|version| {
+            version
+                .files
+                .iter()
+                .find(|file| file.hashes.sha1.eq_ignore_ascii_case(sha1))
+                .filter(|file| file.url.starts_with("http"))
+        });
+
+        match known {
+            Some(file) => files.push(serde_json::json!({
+                "path": format!("mods/{file_name}"),
+                "hashes": { "sha1": sha1, "sha512": file.hashes.sha512 },
+                "env": { "client": "required", "server": "required" },
+                "downloads": [file.url],
+                "fileSize": file.size,
+            })),
+            None => {
+                unknown_mods += 1;
+                overrides.push((format!("overrides/mods/{file_name}"), path.clone()));
+            }
+        }
+    }
+
+    // 3) overrides/ — yapılandırma ve kaynak paketleri.
+    for dir in EXPORT_OVERRIDE_DIRS {
+        collect_override_dir(&root.join(dir), &format!("overrides/{dir}"), &mut overrides);
+    }
+
+    for file in EXPORT_OVERRIDE_FILES {
+        let path = root.join(file);
+
+        if path.is_file() {
+            overrides.push((format!("overrides/{file}"), path));
+        }
+    }
+
+    // 4) modrinth.index.json
+    let mut dependencies = serde_json::Map::new();
+    dependencies.insert(
+        "minecraft".to_string(),
+        serde_json::Value::String(instance.mc_version.clone()),
+    );
+
+    if let Some(loader_version) = instance.loader_version.clone() {
+        let key = match instance.loader {
+            LoaderKind::Fabric => Some("fabric-loader"),
+            LoaderKind::Quilt => Some("quilt-loader"),
+            LoaderKind::Forge => Some("forge"),
+            LoaderKind::Neoforge => Some("neoforge"),
+            LoaderKind::Vanilla => None,
+        };
+
+        if let Some(key) = key {
+            dependencies.insert(key.to_string(), serde_json::Value::String(loader_version));
+        }
+    }
+
+    let index_json = serde_json::to_string_pretty(&serde_json::json!({
+        "formatVersion": 1,
+        "game": "minecraft",
+        "versionId": instance.mc_version,
+        "name": instance.name,
+        "files": files,
+        "dependencies": dependencies,
+    }))?;
+
+    let files_count = files.len() as u32;
+    let overrides_count = overrides.len() as u32;
+
+    // 5) Zip yaz (bloke etmeyen görev).
+    let out_for_task = out_path.clone();
+    let entries_for_task = overrides.clone();
+
+    let total_bytes = tokio::task::spawn_blocking(move || {
+        write_mrpack_archive(&out_for_task, &index_json, &entries_for_task)
+    })
+    .await
+    .map_err(|err| AppError::Other(format!("Dışa aktarma görevi iptal edildi: {err}")))??;
+
+    Ok(MrpackExportResult {
+        path: out_path.to_string_lossy().to_string(),
+        files: files_count,
+        overrides: overrides_count,
+        unknown_mods,
+        total_bytes,
     })
 }
 
@@ -1715,6 +2044,105 @@ mod tests {
         // LWJGL 2'nin 64-bit ikilisi (`lwjgl64.dll`) da kabul edilir.
         std::fs::write(other.join("lwjgl64.dll"), b"x").expect("dosya");
         assert!(natives_ready(&other).await);
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /* ---------------------- .mrpack dışa aktarma ------------------------- */
+
+    #[test]
+    fn mrpack_arsivi_index_ve_overrides_ile_yaziliyor() {
+        let base =
+            std::env::temp_dir().join(format!("mineforge-export-test-{}", uuid::Uuid::new_v4()));
+        let archive = base.join("pack.mrpack");
+
+        // overrides kaynağı: config/options.txt
+        let config_dir = base.join("src").join("config");
+        std::fs::create_dir_all(&config_dir).expect("dizin");
+        std::fs::write(config_dir.join("options.txt"), b"fov:0.5\n").expect("dosya");
+
+        let mut entries: Vec<OverrideEntry> = Vec::new();
+        collect_override_dir(
+            &base.join("src").join("config"),
+            "overrides/config",
+            &mut entries,
+        );
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].0, "overrides/config/options.txt");
+
+        let index = serde_json::json!({
+            "formatVersion": 1,
+            "game": "minecraft",
+            "versionId": "1.20.1",
+            "name": "Test Pack",
+            "files": [{
+                "path": "mods/sodium.jar",
+                "hashes": { "sha1": "abc", "sha512": "def" },
+                "env": { "client": "required", "server": "required" },
+                "downloads": ["https://cdn.modrinth.com/x.jar"],
+                "fileSize": 1234,
+            }],
+            "dependencies": { "minecraft": "1.20.1", "fabric-loader": "0.20.1" },
+        })
+        .to_string();
+
+        let written = write_mrpack_archive(&archive, &index, &entries).expect("yazma");
+        assert!(written > 0);
+
+        // Arşivi geri oku.
+        let file = std::fs::File::open(&archive).expect("açma");
+        let mut zip = zip::ZipArchive::new(file).expect("zip");
+
+        let mut index_json = String::new();
+        std::io::Read::read_to_string(
+            &mut zip.by_name("modrinth.index.json").expect("index yok"),
+            &mut index_json,
+        )
+        .expect("okuma");
+
+        let parsed: MrpackIndex = serde_json::from_str(&index_json).expect("index ayrıştırma");
+        assert_eq!(parsed.files.len(), 1);
+        assert_eq!(parsed.files[0].path, "mods/sodium.jar");
+        assert_eq!(parsed.dependencies.fabric_loader.as_deref(), Some("0.20.1"));
+        assert_eq!(parsed.game, "minecraft");
+
+        let mut options = String::new();
+        std::io::Read::read_to_string(
+            &mut zip
+                .by_name("overrides/config/options.txt")
+                .expect("override yok"),
+            &mut options,
+        )
+        .expect("okuma");
+        assert!(options.starts_with("fov:"));
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn arsiv_yeniden_ice_aktarilabilir() {
+        // Dışa aktarılan bir `.mrpack`, içe aktarma ayrıştırıcısıyla okunabilmeli.
+        let base = std::env::temp_dir().join(format!(
+            "mineforge-export-roundtrip-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let archive = base.join("roundtrip.mrpack");
+
+        let index = serde_json::json!({
+            "formatVersion": 1,
+            "game": "minecraft",
+            "versionId": "1.20.1",
+            "name": "Roundtrip",
+            "files": [],
+            "dependencies": { "minecraft": "1.20.1" },
+        })
+        .to_string();
+
+        write_mrpack_archive(&archive, &index, &[]).expect("yazma");
+
+        let read = read_mrpack_index(&archive).expect("okuma");
+        assert_eq!(read.name, "Roundtrip");
+        assert_eq!(read.dependencies.minecraft, "1.20.1");
 
         let _ = std::fs::remove_dir_all(&base);
     }

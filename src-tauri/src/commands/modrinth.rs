@@ -23,7 +23,7 @@ use crate::models::modrinth::RawSearchResponse;
 use crate::models::{
     InstalledModFile, ModInstallProgress, ModInstallResult, ModUpdateInfo, ModUpdateReport,
     ModrinthDependency, ModrinthFile, ModrinthProjectDetail, ModrinthSearchResponse,
-    ModrinthVersion, MODS_PROGRESS_EVENT,
+    ModrinthVersion, Notice, MODS_PROGRESS_EVENT,
 };
 use crate::AppState;
 
@@ -42,6 +42,29 @@ const VERSION_FILES_CHUNK: usize = 50;
 const HASH_CONCURRENCY: usize = 8;
 /// Proje başına sürüm listesi sorgusunda eşzamanlı istek sayısı.
 const UPDATE_LOOKUP_CONCURRENCY: usize = 8;
+
+/// Arama facet'inde kullanılabilecek proje türleri.
+const SEARCH_PROJECT_TYPES: &[&str] = &["mod", "modpack", "resourcepack", "shader", "datapack"];
+
+/// `project_type` parametresini Modrinth facet'ine çevirir.
+///
+/// Boş/verilmemiş → `mod`. Bilinmeyen tür → Türkçe hata.
+fn search_project_type_facet(project_type: Option<&str>) -> AppResult<String> {
+    let value = project_type
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_else(|| "mod".to_string());
+
+    if !SEARCH_PROJECT_TYPES.contains(&value.as_str()) {
+        return Err(AppError::Config(format!(
+            "Geçersiz proje türü: {value} (desteklenen: {})",
+            SEARCH_PROJECT_TYPES.join(", ")
+        )));
+    }
+
+    Ok(format!(r#"["project_type:{value}"]"#))
+}
 
 /* ------------------------------- Yardımcılar ----------------------------- */
 
@@ -139,7 +162,7 @@ async fn fetch_project(
     .await
 }
 
-async fn fetch_versions(
+pub(crate) async fn fetch_versions(
     http: &reqwest::Client,
     project_id: &str,
 ) -> AppResult<Vec<ModrinthVersion>> {
@@ -151,7 +174,10 @@ async fn fetch_versions(
     .await
 }
 
-async fn fetch_version(http: &reqwest::Client, version_id: &str) -> AppResult<ModrinthVersion> {
+pub(crate) async fn fetch_version(
+    http: &reqwest::Client,
+    version_id: &str,
+) -> AppResult<ModrinthVersion> {
     get_json(
         http,
         &format!("{MODRINTH_API}/version/{version_id}"),
@@ -163,7 +189,10 @@ async fn fetch_version(http: &reqwest::Client, version_id: &str) -> AppResult<Mo
 /// Modrinth üzerinde mod arar.
 ///
 /// - `loaders`: ["fabric", "forge"] gibi yükleyici filtresi (opsiyonel).
+/// - `project_type`: `mod` (varsayılan) | `modpack` | `resourcepack` | `shader` | `datapack`.
 /// - Sonuçlar ilgi sırasına göre (Modrinth relevance) döner.
+///
+/// Frontend: `invoke("modrinth_search_mods", { query, limit, offset, loaders, projectType })`
 #[tauri::command]
 pub async fn modrinth_search_mods(
     state: State<'_, AppState>,
@@ -171,12 +200,13 @@ pub async fn modrinth_search_mods(
     limit: Option<u32>,
     offset: Option<u32>,
     loaders: Option<Vec<String>>,
+    project_type: Option<String>,
 ) -> AppResult<ModrinthSearchResponse> {
     let limit = limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
     let offset = offset.unwrap_or(0);
 
     // facets = [["project_type:mod"], ["categories:fabric","categories:forge"]]
-    let mut facets: Vec<String> = vec![r#"["project_type:mod"]"#.to_string()];
+    let mut facets: Vec<String> = vec![search_project_type_facet(project_type.as_deref())?];
 
     if let Some(loaders) = loaders.as_ref() {
         let normalized: Vec<String> = loaders
@@ -394,8 +424,8 @@ pub(crate) async fn resolve_mod_plan(
     project_id: &str,
     version_id: Option<&str>,
     compat: &Compatibility,
-) -> AppResult<(Vec<PlannedMod>, Vec<String>)> {
-    let mut warnings: Vec<String> = Vec::new();
+) -> AppResult<(Vec<PlannedMod>, Vec<Notice>)> {
+    let mut warnings: Vec<Notice> = Vec::new();
 
     // 1) Kök sürüm: açıkça seçildiyse onu, değilse uyumlu en yeniyi kullan.
     let root_version = match version_id {
@@ -433,7 +463,11 @@ pub(crate) async fn resolve_mod_plan(
                     Some(id) => match fetch_version(http, id).await {
                         Ok(version) => version.project_id,
                         Err(_) => {
-                            warnings.push(format!("Bağımlılık bilgisi alınamadı: {id}"));
+                            warnings.push(Notice::new(
+                                "mods.warn.depInfoFailed",
+                                &[id],
+                                format!("Bağımlılık bilgisi alınamadı: {id}"),
+                            ));
                             continue;
                         }
                     },
@@ -477,7 +511,7 @@ async fn resolve_dependency_version(
     compat: &Compatibility,
     dependency: &ModrinthDependency,
     dep_project: &str,
-    warnings: &mut Vec<String>,
+    warnings: &mut Vec<Notice>,
 ) -> Option<ModrinthVersion> {
     let label = dependency
         .file_name
@@ -491,9 +525,13 @@ async fn resolve_dependency_version(
                 return Some(version);
             }
 
-            warnings.push(format!(
-                "{label}: bağımlılığın sabitlenmiş sürümü bu profille uyumlu değil; \
-                 uyumlu sürüm aranıyor."
+            warnings.push(Notice::new(
+                "mods.warn.depVersionIncompatible",
+                &[&label],
+                format!(
+                    "{label}: bağımlılığın sabitlenmiş sürümü bu profille uyumlu değil; \
+                     uyumlu sürüm aranıyor."
+                ),
             ));
         }
     }
@@ -507,13 +545,21 @@ async fn resolve_dependency_version(
             match versions.into_iter().next() {
                 Some(version) => Some(version),
                 None => {
-                    warnings.push(format!("{label} için bu profille uyumlu sürüm bulunamadı."));
+                    warnings.push(Notice::new(
+                        "mods.warn.depNoCompatible",
+                        &[&label],
+                        format!("{label} için bu profille uyumlu sürüm bulunamadı."),
+                    ));
                     None
                 }
             }
         }
         Err(_) => {
-            warnings.push(format!("Bağımlılık projesi bulunamadı: {dep_project}"));
+            warnings.push(Notice::new(
+                "mods.warn.depProjectNotFound",
+                &[dep_project],
+                format!("Bağımlılık projesi bulunamadı: {dep_project}"),
+            ));
             None
         }
     }
@@ -651,9 +697,10 @@ pub async fn modrinth_install_mod(
 
     for planned in plan {
         let Some(file) = pick_primary_file(&planned.version) else {
-            warnings.push(format!(
-                "{}: indirilebilir dosya bulunamadı.",
-                planned.version.name
+            warnings.push(Notice::new(
+                "mods.warn.noDownloadableFile",
+                &[&planned.version.name],
+                format!("{}: indirilebilir dosya bulunamadı.", planned.version.name),
             ));
             continue;
         };
@@ -810,7 +857,7 @@ struct VersionFilesRequest<'a> {
 ///
 /// İstekler `VERSION_FILES_CHUNK` (50) parçalara bölünür. Modrinth'te
 /// bulunmayan özetler yanıt haritasında yer almaz.
-async fn fetch_version_files(
+pub(crate) async fn fetch_version_files(
     http: &reqwest::Client,
     hashes: &[String],
 ) -> AppResult<HashMap<String, ModrinthVersion>> {
@@ -1020,20 +1067,28 @@ pub async fn mods_check_updates(
     let latest_map: HashMap<String, Result<Option<ModrinthVersion>, String>> =
         latest_versions.into_iter().collect();
 
-    let mut warnings: Vec<String> = Vec::new();
+    let mut warnings: Vec<Notice> = Vec::new();
     let mut updates: Vec<ModUpdateInfo> = Vec::new();
 
     for (project_id, candidates) in by_project {
         let latest = match latest_map.get(&project_id) {
             Some(Ok(Some(latest))) => latest.clone(),
             Some(Ok(None)) => {
-                warnings.push(format!(
-                    "Uyumlu sürüm bulunamadı (proje: {project_id}); güncelleme önerilmedi."
+                warnings.push(Notice::new(
+                    "mods.warn.updateNoCompatible",
+                    &[&project_id],
+                    format!(
+                        "Uyumlu sürüm bulunamadı (proje: {project_id}); güncelleme önerilmedi."
+                    ),
                 ));
                 continue;
             }
             Some(Err(err)) => {
-                warnings.push(format!("Sürüm listesi alınamadı ({project_id}): {err}"));
+                warnings.push(Notice::new(
+                    "mods.warn.updateListFailed",
+                    &[&project_id, &err],
+                    format!("Sürüm listesi alınamadı ({project_id}): {err}"),
+                ));
                 continue;
             }
             None => continue,

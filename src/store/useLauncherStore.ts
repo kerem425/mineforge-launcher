@@ -33,6 +33,7 @@ import type {
   MsLoginStatus,
   MsPollStatus,
   MrpackImportResult,
+  MrpackExportResult,
   MrpackInfo,
   MrpackProgress,
   UpdaterProgress,
@@ -134,7 +135,7 @@ interface LauncherState {
   /* Modrinth */
   modrinthResults: ModrinthSearchResponse | null;
   isSearchingMods: boolean;
-  searchMods: (query: string) => Promise<void>;
+  searchMods: (query: string, projectType?: string) => Promise<void>;
 
   /* Modrinth proje detayı, sürüm seçimi ve kurulum */
   modProject: ModrinthProjectDetail | null;
@@ -183,6 +184,18 @@ interface LauncherState {
   inspectMrpack: (mrpackPath: string) => Promise<void>;
   importMrpack: (mrpackPath: string, instanceName?: string | null) => Promise<void>;
   clearMrpackState: () => void;
+
+  /* Modrinth modpack sürümünden kurulum (proje oluştur + kur) */
+  isInstallingModpack: boolean;
+  installModpackVersion: (
+    projectId: string,
+    versionId?: string | null,
+  ) => Promise<MrpackImportResult | null>;
+
+  /* `.mrpack` dışa aktarma (profil → dosya) */
+  isExportingMrpack: boolean;
+  lastMrpackExport: MrpackExportResult | null;
+  exportMrpack: (instanceId: string, outPath: string) => Promise<MrpackExportResult | null>;
 
   /* Mojang sürüm manifesti */
   versionManifest: VersionManifestResponse | null;
@@ -626,7 +639,7 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
   modrinthResults: null,
   isSearchingMods: false,
 
-  searchMods: async (query) => {
+  searchMods: async (query, projectType = "mod") => {
     if (!isTauriRuntime()) {
       set({ error: DEFAULT_ERROR });
       return;
@@ -637,7 +650,7 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
     try {
       const modrinthResults = await invoke<ModrinthSearchResponse>(
         "modrinth_search_mods",
-        { query, limit: 20, offset: 0, loaders: null },
+        { query, limit: 20, offset: 0, loaders: null, projectType },
       );
       set({ modrinthResults, isSearchingMods: false });
     } catch (err) {
@@ -978,6 +991,77 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       isImportingMrpack: false,
       mrpackImportTaskId: null,
     }),
+
+  /* ------------------ Modrinth modpack sürümünden kurulum ----------------- */
+  isInstallingModpack: false,
+
+  /**
+   * Modrinth'teki bir modpack sürümünü indirip içe aktarır (yeni profil).
+   *
+   * Rust `.mrpack` dosyasını önbelleğe indirir, profili oluşturur ve dosyaları
+   * SHA1 doğrulamalı indirir (`mrpack://progress` olayları yayınlanır).
+   */
+  installModpackVersion: async (projectId, versionId = null) => {
+    if (!isTauriRuntime()) {
+      set({ error: DEFAULT_ERROR });
+      return null;
+    }
+
+    set({
+      isInstallingModpack: true,
+      mrpackProgress: null,
+      lastMrpackImport: null,
+      error: null,
+    });
+
+    try {
+      const result = await invoke<MrpackImportResult>(
+        "installer_install_modpack_version",
+        { projectId, versionId },
+      );
+
+      set({ isInstallingModpack: false, lastMrpackImport: result });
+
+      await get().refreshInstances();
+      return result;
+    } catch (err) {
+      set({ error: toErrorMessage(err), isInstallingModpack: false });
+      return null;
+    }
+  },
+
+  /* -------------------------- .mrpack dışa aktarma ------------------------ */
+  isExportingMrpack: false,
+  lastMrpackExport: null,
+
+  /**
+   * Profili `.mrpack` dosyası olarak dışa aktarır.
+   *
+   * Tanınan modlar `modrinth.index.json` içine (Modrinth bağlantılarıyla),
+   * tanınmayanlar + `config/` + `options.txt` vb. `overrides/` altına yazılır.
+   */
+  exportMrpack: async (instanceId, outPath) => {
+    if (!isTauriRuntime()) {
+      set({ error: DEFAULT_ERROR });
+      return null;
+    }
+
+    set({ isExportingMrpack: true, lastMrpackExport: null, error: null });
+
+    try {
+      const result = await invoke<MrpackExportResult>("installer_export_mrpack", {
+        instanceId,
+        outPath,
+      });
+
+      set({ isExportingMrpack: false, lastMrpackExport: result });
+
+      return result;
+    } catch (err) {
+      set({ error: toErrorMessage(err), isExportingMrpack: false });
+      return null;
+    }
+  },
 
   /* --------------------------- Sürüm manifesti --------------------------- */
   versionManifest: null,

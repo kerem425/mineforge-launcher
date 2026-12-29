@@ -1,0 +1,56 @@
+name: Smoke (E2E)
+
+# Gerçek pencere (WebView2) smoke testi — elle tetiklenir.
+# `scripts/e2e/smoke.ps1` uygulamayı `--remote-debugging-port` ile açar ve
+# `scripts/e2e/scenarios/*.js` senaryolarını CDP üzerinden koşar.
+#
+# Neden yalnız `workflow_dispatch`: release derlemesi + gerçek pencere
+# gerektirdiği için pahalıdır; PR'larda `ci.yml` (hafif kapılar) yeterlidir.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke-windows:
+    name: E2E smoke (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Depoyu al
+        uses: actions/checkout@v4
+
+      - name: Node.js kur
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Rust araç zinciri (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust önbelleği
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Bağımlılıkları kur
+        run: npm ci
+
+      - name: Frontend derlemesi
+        run: npm run build
+
+      # Release profili: arayüz varlıkları exe'ye gömülür (vite dev sunucusu
+      # gerekmez → smoke tek başına çalışabilir).
+      - name: Rust release derlemesi
+        working-directory: src-tauri
+        run: cargo build --release
+
+      - name: E2E smoke testi
+        shell: powershell
+        run: |
+          powershell -ExecutionPolicy Bypass -File scripts/e2e/smoke.ps1 `
+            -ExePath src-tauri/target/release/mineforge-launcher.exe

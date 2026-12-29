@@ -79,6 +79,8 @@ pub fn run() {
             installer::installer_cancel_install,
             installer::installer_inspect_mrpack,
             installer::installer_import_mrpack,
+            installer::installer_install_modpack_version,
+            installer::installer_export_mrpack,
             // loader (Fabric / Quilt / Forge / NeoForge)
             loader::installer_list_loader_versions,
             loader::installer_install_loader,

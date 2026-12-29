@@ -1,7 +1,9 @@
 import { useEffect, useMemo } from "react";
+import { save } from "@tauri-apps/plugin-dialog";
 import {
   CircleArrowUp,
   CloudDownload,
+  FileArchive,
   FolderOpen,
   LoaderCircle,
   Package,
@@ -56,6 +58,29 @@ export default function InstalledModsPanel({ profile }: InstalledModsPanelProps)
   const updateMod = useLauncherStore((state) => state.updateMod);
   const updateAllMods = useLauncherStore((state) => state.updateAllMods);
 
+  const exportMrpack = useLauncherStore((state) => state.exportMrpack);
+  const isExportingMrpack = useLauncherStore((state) => state.isExportingMrpack);
+  const lastMrpackExport = useLauncherStore((state) => state.lastMrpackExport);
+
+  // Profili `.mrpack` olarak dışa aktar (dosya kaydetme penceresi).
+  const handleExport = async () => {
+    if (!profile) return;
+
+    try {
+      const target = await save({
+        title: t("im.exportTitle"),
+        defaultPath: `${profile.name.toLowerCase().replace(/\s+/g, "-")}.mrpack`,
+        filters: [{ name: "Modrinth Modpack", extensions: ["mrpack"] }],
+      });
+
+      if (typeof target === "string" && target.length > 0) {
+        await exportMrpack(profile.id, target);
+      }
+    } catch {
+      // Kullanıcı iptal etti / dialog açılamadı.
+    }
+  };
+
   // Dosya adı → güncelleme bilgisi (satır bazlı rozet/buton için).
   const updatesByFile = useMemo(() => {
     const map = new Map<string, ModUpdateInfo>();
@@ -108,6 +133,21 @@ export default function InstalledModsPanel({ profile }: InstalledModsPanelProps)
           >
             <FolderOpen className="size-3.5" />
             {t("im.openFolder")}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleExport()}
+            disabled={isExportingMrpack || instanceMods.length === 0}
+            title={t("im.exportTitle")}
+            className="flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-[11px] font-medium text-slate-300 transition-colors hover:border-forge-500/40 hover:text-forge-300 disabled:opacity-50"
+          >
+            {isExportingMrpack ? (
+              <LoaderCircle className="size-3.5 animate-spin" />
+            ) : (
+              <FileArchive className="size-3.5" />
+            )}
+            {t("im.exportMrpack")}
           </button>
 
           <button
@@ -172,6 +212,16 @@ export default function InstalledModsPanel({ profile }: InstalledModsPanelProps)
             </>
           )}
         </div>
+      ) : null}
+
+      {lastMrpackExport ? (
+        <p className="rounded-xl border border-forge-500/30 bg-forge-500/10 px-4 py-2.5 text-[11px] text-forge-200">
+          {t("im.exportDone", {
+            files: lastMrpackExport.files,
+            overrides: lastMrpackExport.overrides,
+            unknown: lastMrpackExport.unknownMods,
+          })}
+        </p>
       ) : null}
 
       {isLoadingMods && instanceMods.length === 0 ? (

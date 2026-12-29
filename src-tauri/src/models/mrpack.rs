@@ -167,5 +167,22 @@ pub struct MrpackImportResult {
     pub downloaded_files: u64,
     pub cached_files: u64,
     pub total_bytes: u64,
-    pub warnings: Vec<String>,
+    /// İçe aktarma sırasında atlanan dosyalar vb. (i18n anahtarlı).
+    pub warnings: Vec<super::notice::Notice>,
+}
+
+/// `installer_export_mrpack` sonucu: profil `.mrpack` olarak dışa aktarıldı.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MrpackExportResult {
+    /// Yazılan `.mrpack` dosyasının tam yolu.
+    pub path: String,
+    /// `modrinth.index.json` içine yazılan (Modrinth'te tanınan) mod sayısı.
+    pub files: u32,
+    /// `overrides/` altına kopyalanan dosya sayısı (tanınmayan modlar dahil).
+    pub overrides: u32,
+    /// Modrinth'te bulunamayan (overrides'a taşınan) mod sayısı.
+    pub unknown_mods: u32,
+    /// Toplam yazılan bayt (yaklaşık, sıkıştırılmamış toplam).
+    pub total_bytes: u64,
 }
