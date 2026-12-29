@@ -27,7 +27,7 @@ uuid = { version = "1", features = ["v4", "serde"] }
 sha1 = "0.11"
 md-5 = "0.11"
 hex = "0.4"
-dirs = "6"
+dirs = "7"
 futures-util = "0.3"
 # Natives jar'larını çıkarmak için (deflate yeterli, ek codec yok)
 zip = { version = "2", default-features = false, features = ["deflate"] }
