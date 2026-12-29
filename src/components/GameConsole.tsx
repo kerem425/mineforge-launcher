@@ -10,6 +10,7 @@ import {
   Terminal,
 } from "lucide-react";
 import { useT } from "@/i18n";
+import { crashText } from "@/i18n/crash";
 import { useLauncherStore } from "@/store/useLauncherStore";
 import type { Language } from "@/types";
 
@@ -75,6 +76,16 @@ export default function GameConsole() {
   };
 
   const analysis = lastLaunchExit?.crashAnalysis ?? null;
+
+  // Teşhis metni seçili dilde üretilir (`code` → çeviri; bilinmeyen kodda
+  // Rust'ın Türkçe metinleri gösterilir).
+  const crash = analysis
+    ? crashText(language, analysis, {
+        exitCode: lastLaunchExit?.exitCode ?? null,
+        signal: lastLaunchExit?.signal ?? null,
+        durationMs: lastLaunchExit?.durationMs,
+      })
+    : null;
 
   return (
     <section className="overflow-hidden rounded-2xl border border-white/5 bg-white/[0.03]">
@@ -163,20 +174,20 @@ export default function GameConsole() {
       </header>
 
       {/* Çökme analizi kartı */}
-      {analysis ? (
+      {analysis && crash ? (
         analysis.isCrash ? (
           <div className="mx-4 mt-4 rounded-xl border border-red-500/30 bg-red-500/10 p-4">
             <div className="flex items-start gap-3">
               <AlertTriangle className="mt-0.5 size-4 shrink-0 text-red-400" />
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-red-200">{analysis.title}</p>
+                <p className="text-sm font-semibold text-red-200">{crash.title}</p>
                 <p className="mt-1 text-[11px] leading-relaxed text-red-200/80">
-                  {analysis.detail}
+                  {crash.detail}
                 </p>
 
-                {analysis.suggestions.length > 0 ? (
+                {crash.suggestions.length > 0 ? (
                   <ul className="mt-2.5 space-y-1">
-                    {analysis.suggestions.map((suggestion) => (
+                    {crash.suggestions.map((suggestion) => (
                       <li key={suggestion} className="text-[11px] leading-relaxed text-red-100/90">
                         • {suggestion}
                       </li>
@@ -198,7 +209,7 @@ export default function GameConsole() {
           </div>
         ) : (
           <p className="mx-4 mt-4 rounded-xl border border-white/5 bg-slate-950/40 px-3 py-2 text-[11px] text-slate-400">
-            {analysis.title}
+            {crash.title}
             {lastLaunchExit ? ` · ${formatDuration(lastLaunchExit.durationMs)}` : ""}
           </p>
         )

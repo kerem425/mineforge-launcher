@@ -10,6 +10,7 @@ import {
   X,
 } from "lucide-react";
 import { useT } from "@/i18n";
+import { mrpackProgressText } from "@/i18n/progress";
 import { useLauncherStore } from "@/store/useLauncherStore";
 
 /** `npm run dev` (tarayıcı) modunda Rust/dialog yoktur. */
@@ -234,7 +235,7 @@ export default function MrpackImportModal({ open: isOpen, onClose }: MrpackImpor
                   ) : (
                     <LoaderCircle className="size-3.5 animate-spin text-forge-400" />
                   )}
-                  {progress.message}
+                  {mrpackProgressText(t, progress)}
                 </span>
                 <span className="font-mono text-slate-400">
                   {progress.percent.toFixed(0)}%

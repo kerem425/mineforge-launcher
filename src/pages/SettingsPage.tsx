@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useT } from "@/i18n";
+import { javaProgressText, updaterProgressText } from "@/i18n/progress";
 import { useLauncherStore } from "@/store/useLauncherStore";
 import type { Language } from "@/types";
 
@@ -365,7 +366,7 @@ export default function SettingsPage() {
                     <div className="flex items-center justify-between text-[10px]">
                       <span className="flex items-center gap-1.5 text-slate-300">
                         <LoaderCircle className="size-3 animate-spin text-forge-400" />
-                        {progress.message}
+                        {javaProgressText(t, progress)}
                       </span>
                       <span className="font-mono text-slate-400">
                         {progress.percent.toFixed(0)}%
@@ -513,7 +514,9 @@ export default function SettingsPage() {
 
             {updaterProgress ? (
               <div className="space-y-1.5">
-                <p className="text-[11px] text-slate-400">{updaterProgress.message}</p>
+                <p className="text-[11px] text-slate-400">
+                  {updaterProgressText(t, updaterProgress, updaterStatus?.version)}
+                </p>
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
                   <div
                     className="h-full rounded-full bg-forge-500 transition-[width] duration-200"

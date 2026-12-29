@@ -182,7 +182,10 @@ pub struct UpdaterProgress {
     pub downloaded: u64,
     pub total: Option<u64>,
     pub percent: f64,
+    /// Türkçe durum mesajı (yedek).
     pub message: String,
+    /// Arayüz çeviri anahtarı (`updater.stage.<aşama>`).
+    pub message_key: String,
 }
 
 /// Güncellemeyi indirir, imzasını doğrular ve kurar.
@@ -240,6 +243,7 @@ pub async fn updater_install(app: AppHandle) -> AppResult<UpdaterStatus> {
                         total,
                         percent,
                         message: format!("Güncelleme indiriliyor... %{percent:.0}"),
+                        message_key: "updater.stage.downloading".to_string(),
                     },
                 );
             },
@@ -252,6 +256,7 @@ pub async fn updater_install(app: AppHandle) -> AppResult<UpdaterStatus> {
                         total: None,
                         percent: 100.0,
                         message: "Güncelleme doğrulandı, kurulum başlatılıyor...".to_string(),
+                        message_key: "updater.stage.installing".to_string(),
                     },
                 );
             },
@@ -269,6 +274,7 @@ pub async fn updater_install(app: AppHandle) -> AppResult<UpdaterStatus> {
             total: None,
             percent: 100.0,
             message: format!("Güncelleme v{target_version} kuruldu."),
+            message_key: "updater.stage.finished".to_string(),
         },
     );
 

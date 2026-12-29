@@ -189,8 +189,10 @@ pub struct ModInstallProgress {
     pub total_bytes: u64,
     pub percent: f64,
     pub finished: bool,
-    /// Türkçe durum mesajı.
+    /// Türkçe durum mesajı (yedek).
     pub message: String,
+    /// Arayüz çeviri anahtarı (`mods.progress.*`).
+    pub message_key: String,
 }
 
 /// Kurulumu yapılan tek bir mod dosyası.

@@ -150,6 +150,8 @@ pub struct MrpackProgress {
     pub percent: f64,
     pub finished: bool,
     pub message: String,
+    /// Arayüz çeviri anahtarı (`mrpack.stage.<aşama>`).
+    pub message_key: String,
 }
 
 /// `installer_import_mrpack` sonucu.

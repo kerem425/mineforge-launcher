@@ -99,9 +99,15 @@ pub struct CrashAnalysis {
     /// Oyun beklenmedik şekilde mi kapandı?
     pub is_crash: bool,
     pub severity: CrashSeverity,
+    /// Teşhis kodu — arayüz metni bu koda göre çevrilir (i18n).
+    ///
+    /// `oom` | `sigkill` | `java_version` | `class_not_found` | `mod_conflict` |
+    /// `opengl` | `access_violation` | `stack_overflow` | `normal` | `unknown`
+    pub code: String,
+    /// Türkçe başlık (yedek / günlük için; arayüz `code` ile kendi metnini üretir).
     pub title: String,
     pub detail: String,
-    /// Kullanıcıya Türkçe öneriler.
+    /// Kullanıcıya Türkçe öneriler (yedek).
     pub suggestions: Vec<String>,
 }
 
@@ -111,6 +117,7 @@ impl CrashAnalysis {
         Self {
             is_crash: false,
             severity: CrashSeverity::Info,
+            code: "normal".to_string(),
             title: "Oyun normal şekilde kapandı".to_string(),
             detail: "Süreç hata kodu olmadan sonlandı.".to_string(),
             suggestions: Vec::new(),

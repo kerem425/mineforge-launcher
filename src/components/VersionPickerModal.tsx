@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { useT } from "@/i18n";
+import { installProgressText, loaderProgressText } from "@/i18n/progress";
 import { useLauncherStore } from "@/store/useLauncherStore";
 import type { Language, LoaderKind, VersionType } from "@/types";
 
@@ -511,7 +512,7 @@ export default function VersionPickerModal({ open, onClose }: VersionPickerModal
                           ) : (
                             <LoaderCircle className="size-3.5 animate-spin text-forge-400" />
                           )}
-                          {installProgress.message}
+                          {installProgressText(t, installProgress)}
                         </span>
                         <span className="font-mono text-slate-400">
                           {installProgress.percent.toFixed(1)}%
@@ -547,7 +548,7 @@ export default function VersionPickerModal({ open, onClose }: VersionPickerModal
                           ) : (
                             <LoaderCircle className="size-3.5 shrink-0 animate-spin text-forge-400" />
                           )}
-                          <span className="truncate">{loaderProgress.message}</span>
+                          <span className="truncate">{loaderProgressText(t, loaderProgress)}</span>
                         </span>
                         <span className="shrink-0 font-mono text-slate-400">
                           {loaderProgress.percent.toFixed(0)}%

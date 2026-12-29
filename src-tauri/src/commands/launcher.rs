@@ -395,6 +395,7 @@ pub(crate) fn analyze_exit(
         return CrashAnalysis {
             is_crash: true,
             severity: CrashSeverity::Error,
+            code: "oom".to_string(),
             title: "Bellek yetersiz (OutOfMemoryError)".to_string(),
             detail: "Java sanal makinesi ayrılan belleği tüketti ve oyun çöktü.".to_string(),
             suggestions: vec![
@@ -412,6 +413,7 @@ pub(crate) fn analyze_exit(
         return CrashAnalysis {
             is_crash: true,
             severity: CrashSeverity::Error,
+            code: "sigkill".to_string(),
             title: "Süreç zorla sonlandırıldı (SIGKILL / OOM)".to_string(),
             detail: "İşletim sistemi süreci aniden sonlandırdı; en yaygın nedeni sistem \
                      belleğinin tükenmesidir."
@@ -431,6 +433,7 @@ pub(crate) fn analyze_exit(
         return CrashAnalysis {
             is_crash: true,
             severity: CrashSeverity::Error,
+            code: "java_version".to_string(),
             title: "Java sürümü uyumsuz".to_string(),
             detail: "Sürüm bu Java sürümüyle derlenmiş ve mevcut çalışma zamanı daha eski. \
                      Oyun daha yeni bir Java istiyor."
@@ -448,6 +451,7 @@ pub(crate) fn analyze_exit(
         return CrashAnalysis {
             is_crash: true,
             severity: CrashSeverity::Error,
+            code: "class_not_found".to_string(),
             title: "Eksik kütüphane veya bozuk kurulum".to_string(),
             detail: "Oyunun ihtiyaç duyduğu bir sınıf/dosya bulunamadı; kurulum yarım kalmış veya \
                      bir kütüphane dosyası bozulmuş olabilir."
@@ -482,6 +486,7 @@ pub(crate) fn analyze_exit(
         return CrashAnalysis {
             is_crash: true,
             severity: CrashSeverity::Error,
+            code: "mod_conflict".to_string(),
             title: "Mod çakışması / bozuk mod".to_string(),
             detail: "Yüklenen modlardan biri diğeriyle veya oyun sürümüyle uyumsuz görünüyor \
                      (Mixin/mod yükleme hatası)."
@@ -514,6 +519,7 @@ pub(crate) fn analyze_exit(
         return CrashAnalysis {
             is_crash: true,
             severity: CrashSeverity::Error,
+            code: "opengl".to_string(),
             title: "Grafik sürücüsü / OpenGL hatası".to_string(),
             detail: "Oyun penceresi veya OpenGL bağlamı oluşturulamadı. Ekran kartı sürücüsü \
                      güncel değil ya da donanım desteklenmiyor olabilir."
@@ -533,6 +539,7 @@ pub(crate) fn analyze_exit(
         return CrashAnalysis {
             is_crash: true,
             severity: CrashSeverity::Error,
+            code: "access_violation".to_string(),
             title: "Erişim ihlali (0xC0000005)".to_string(),
             detail: "Java süreci geçersiz bir bellek adresine erişti. Genellikle uyumsuz grafik \
                      sürücüsü, bozuk natives dosyası veya yanlış Java mimarisi (32/64-bit) \
@@ -551,6 +558,7 @@ pub(crate) fn analyze_exit(
         return CrashAnalysis {
             is_crash: true,
             severity: CrashSeverity::Error,
+            code: "stack_overflow".to_string(),
             title: "Yığın taşması (0xC00000FD)".to_string(),
             detail: "Süreç yığını tükendi; genellikle derin özyinelemeli bir mod veya bozuk bir \
                      kütüphane nedenidir."
@@ -590,6 +598,7 @@ pub(crate) fn analyze_exit(
     CrashAnalysis {
         is_crash: true,
         severity: CrashSeverity::Error,
+        code: "unknown".to_string(),
         title: "Oyun beklenmedik şekilde kapandı".to_string(),
         detail: format!("Süreç {code_text} ile sonlandı."),
         suggestions,
@@ -613,6 +622,7 @@ mod tests {
         let analysis = analyze_exit(Some(1), None, &tail, 120_000);
 
         assert!(analysis.is_crash);
+        assert_eq!(analysis.code, "oom");
         assert!(analysis.title.contains("Bellek"));
         assert!(analysis.suggestions.iter().any(|s| s.contains("RAM")));
     }
@@ -622,10 +632,12 @@ mod tests {
         // Linux'ta 128 + 9 = 137 ya da doğrudan sinyal 9
         let by_code = analyze_exit(Some(137), None, &[], 60_000);
         assert!(by_code.is_crash);
+        assert_eq!(by_code.code, "sigkill");
         assert!(by_code.title.contains("SIGKILL"));
 
         let by_signal = analyze_exit(None, Some(9), &[], 60_000);
         assert!(by_signal.is_crash);
+        assert_eq!(by_signal.code, "sigkill");
         assert!(by_signal.title.contains("SIGKILL"));
     }
 
@@ -638,6 +650,7 @@ mod tests {
         let analysis = analyze_exit(Some(1), None, &tail, 3_000);
 
         assert!(analysis.is_crash);
+        assert_eq!(analysis.code, "java_version");
         assert!(analysis.title.contains("Java sürümü"));
         assert!(analysis.suggestions.iter().any(|s| s.contains("Java 21")));
     }
@@ -649,6 +662,7 @@ mod tests {
         let analysis = analyze_exit(Some(1), None, &tail, 4_000);
 
         assert!(analysis.is_crash);
+        assert_eq!(analysis.code, "class_not_found");
         assert!(analysis.title.contains("Eksik kütüphane"));
     }
 
@@ -662,6 +676,7 @@ mod tests {
         let analysis = analyze_exit(Some(1), None, &tail, 25_000);
 
         assert!(analysis.is_crash);
+        assert_eq!(analysis.code, "mod_conflict");
         assert!(analysis.title.contains("Mod çakışması"));
     }
 
@@ -674,6 +689,7 @@ mod tests {
         let analysis = analyze_exit(Some(1), None, &tail, 18_000);
 
         assert!(analysis.is_crash);
+        assert_eq!(analysis.code, "opengl");
         assert!(analysis.title.contains("Grafik"));
     }
 
@@ -683,6 +699,7 @@ mod tests {
         let analysis = analyze_exit(Some(-1073741819), None, &[], 45_000);
 
         assert!(analysis.is_crash);
+        assert_eq!(analysis.code, "access_violation");
         assert!(analysis.title.contains("Erişim ihlali"));
         assert!(analysis.title.contains("0xC0000005"));
     }
@@ -691,6 +708,7 @@ mod tests {
     fn yigin_tasmasi_tespit_ediliyor() {
         let analysis = analyze_exit(Some(-1073741571), None, &[], 45_000);
         assert!(analysis.is_crash);
+        assert_eq!(analysis.code, "stack_overflow");
         assert!(analysis.title.contains("Yığın taşması"));
     }
 
@@ -700,6 +718,7 @@ mod tests {
 
         assert!(!analysis.is_crash);
         assert_eq!(analysis.severity, CrashSeverity::Info);
+        assert_eq!(analysis.code, "normal");
         assert!(analysis.suggestions.is_empty());
     }
 
@@ -708,6 +727,7 @@ mod tests {
         let analysis = analyze_exit(Some(1), None, &[], 5_000);
 
         assert!(analysis.is_crash);
+        assert_eq!(analysis.code, "unknown");
         assert!(analysis.title.contains("beklenmedik"));
         assert!(analysis.detail.contains("1"));
         // Kısa süreli çıkışta başlangıç hatası önerisi eklenir.

@@ -1,5 +1,6 @@
 import { CheckCircle2, LoaderCircle, Puzzle, X } from "lucide-react";
 import { useT } from "@/i18n";
+import { loaderProgressText } from "@/i18n/progress";
 import { useLauncherStore } from "@/store/useLauncherStore";
 
 /**
@@ -38,7 +39,9 @@ export default function LoaderProgressCard() {
             </span>
           </div>
 
-          <p className="mt-0.5 truncate text-[11px] text-slate-400">{progress.message}</p>
+          <p className="mt-0.5 truncate text-[11px] text-slate-400">
+            {loaderProgressText(t, progress)}
+          </p>
 
           <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
             <div

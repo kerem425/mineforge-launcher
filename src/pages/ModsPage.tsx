@@ -16,6 +16,7 @@ import {
 import { useLauncherStore } from "@/store/useLauncherStore";
 import InstalledModsPanel from "@/components/InstalledModsPanel";
 import { useT } from "@/i18n";
+import { modProgressText } from "@/i18n/progress";
 import type { Instance, Language, ModrinthVersion } from "@/types";
 
 /** Vanilla profil için Modrinth yükleyici filtresi uygulanmaz. */
@@ -565,7 +566,7 @@ export default function ModsPage() {
                         ) : (
                           <LoaderCircle className="size-3.5 animate-spin text-forge-400" />
                         )}
-                        {modInstallProgress.message}
+                        {modProgressText(t, modInstallProgress)}
                       </span>
                       <span className="font-mono text-slate-400">
                         {modInstallProgress.percent.toFixed(0)}%

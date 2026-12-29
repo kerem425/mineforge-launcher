@@ -48,8 +48,11 @@ pub struct InstallProgress {
     pub total_bytes: u64,
     pub percent: f64,
     pub finished: bool,
-    /// Aşama açıklaması (Türkçe).
+    /// Aşama açıklaması (Türkçe — yedek).
     pub message: String,
+    /// Arayüz çeviri anahtarı (`install.stage.<aşama>`); `message` yerine bu
+    /// kullanılır (bkz. `src/i18n/progress.ts`).
+    pub message_key: String,
 }
 
 /// Kurulum tamamlandığında frontend'e dönen özet.

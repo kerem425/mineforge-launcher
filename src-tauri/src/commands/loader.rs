@@ -286,6 +286,25 @@ impl ProgressReporter {
     }
 
     fn snapshot(&self, file_name: &str, finished: bool, message: &str) -> LoaderInstallProgress {
+        let stage = self.current_stage();
+
+        self.snapshot_keyed(
+            file_name,
+            finished,
+            message,
+            &format!("loader.stage.{}", stage.as_str()),
+        )
+    }
+
+    /// `message_key` boş bırakılırsa arayüz `message` metnine düşer (hata gibi
+    /// dinamik metinler için).
+    fn snapshot_keyed(
+        &self,
+        file_name: &str,
+        finished: bool,
+        message: &str,
+        message_key: &str,
+    ) -> LoaderInstallProgress {
         let completed = self.completed.load(Ordering::Relaxed);
         let total_files = self.total_files.load(Ordering::Relaxed);
         let downloaded = self.downloaded_bytes.load(Ordering::Relaxed);
@@ -313,6 +332,7 @@ impl ProgressReporter {
             percent,
             finished,
             message: message.to_string(),
+            message_key: message_key.to_string(),
         }
     }
 
@@ -344,9 +364,11 @@ impl ProgressReporter {
     }
 
     fn fail(&self, message: &str) {
-        let _ = self
-            .app
-            .emit(LOADER_PROGRESS_EVENT, self.snapshot("", true, message));
+        // Hata metni dinamik (Türkçe) → çeviri anahtarı yok, arayüz `message`'ı gösterir.
+        let _ = self.app.emit(
+            LOADER_PROGRESS_EVENT,
+            self.snapshot_keyed("", true, message, ""),
+        );
     }
 }
 

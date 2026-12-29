@@ -270,6 +270,30 @@ Hafif, bağımlılıksız i18n yapısı `src/i18n/index.ts` içindedir:
 Yeni metin eklerken `tr` ve `en` sözlüklerine **aynı anahtarı** ekleyin; anahtar bulunamazsa
 TR sözlüğüne, o da yoksa anahtarın kendisine düşülür.
 
+#### Rust mesajları (ilerleme + çökme analizi)
+
+Rust, kullanıcıya gösterilen metinleri **tamamen bırakmaz**; her olayda hem Türkçe
+`message` (yedek) hem de `messageKey` (i18n anahtarı) gönderir:
+
+| Olay | Anahtar biçimi | Örnek |
+| --- | --- | --- |
+| `install://progress` | `install.stage.<stage>` | `install.stage.libraries` |
+| `loader://progress` | `loader.stage.<stage>` | `loader.stage.libraries` (`{loader}`) |
+| `java://progress` | `java.stage.*` | `java.stage.finished` (`{major}`), `java.stage.alreadyInstalled` |
+| `mrpack://progress` | `mrpack.stage.<stage>` | `mrpack.stage.overrides` |
+| `mods://progress` | `mods.progress.*` | `mods.progress.preparing` (`{n}`, `{size}`) |
+| `updater://progress` | `updater.stage.<stage>` | `updater.stage.downloading` (`{percent}`) |
+| `launch://exit` → `crashAnalysis` | `code` alanı | `oom`, `sigkill`, `java_version`, `class_not_found`, `mod_conflict`, `opengl`, `access_violation`, `stack_overflow`, `normal`, `unknown` |
+
+Arayüz metinleri `src/i18n/progress.ts` (`installProgressText`, `loaderProgressText`,
+`javaProgressText`, `mrpackProgressText`, `modProgressText`, `updaterProgressText`) ve
+`src/i18n/crash.ts` (`crashText`) üretir. `messageKey` boş ya da sözlükte yoksa **Rust'ın
+`message` metnine düşülür** — bu yüzden `AppError` / dinamik hata metinleri Türkçe kalır.
+
+`CrashAnalysis.code` tanınmıyorsa `title/detail/suggestions` (Türkçe) doğrudan gösterilir;
+`unknown` kodu için ayrıntı satırı çıkış kodu/sinyalden ve 15 saniyenin altındaki çıkışlarda
+"başlangıç hatası" ipucundan üretilir.
+
 ### Kalıcı ayarlar (`settings.json`)
 
 `app_data_dir/settings.json` — uygulama geneli varsayılanlar (`models/settings.rs`,

@@ -161,10 +161,12 @@ impl ProgressReporter {
             0.0
         };
 
+        let stage = self.current_stage();
+
         InstallProgress {
             task_id: self.task_id.clone(),
             version_id: self.version_id.clone(),
-            stage: self.current_stage(),
+            stage,
             file_name: file_name.to_string(),
             completed_files: completed,
             total_files: self.total_files,
@@ -173,6 +175,8 @@ impl ProgressReporter {
             percent,
             finished,
             message: message.to_string(),
+            // Arayüz metni aşamadan üretilir (TR/EN) — bkz. `src/i18n/progress.ts`.
+            message_key: format!("install.stage.{}", stage.as_str()),
         }
     }
 
@@ -641,6 +645,7 @@ fn emit_preparing(app: &AppHandle, task_id: &str, version_id: &str, message: &st
         percent: 0.0,
         finished: false,
         message: message.to_string(),
+        message_key: "install.stage.preparing".to_string(),
     };
 
     let _ = app.emit(PROGRESS_EVENT, progress);
@@ -1169,6 +1174,7 @@ impl MrpackReporter<'_> {
                 percent,
                 finished,
                 message: message.to_string(),
+                message_key: format!("mrpack.stage.{stage}"),
             },
         );
     }

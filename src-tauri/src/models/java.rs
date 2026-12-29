@@ -62,8 +62,10 @@ pub struct JavaInstallProgress {
     pub total_bytes: u64,
     pub percent: f64,
     pub finished: bool,
-    /// Türkçe aşama açıklaması.
+    /// Türkçe aşama açıklaması (yedek).
     pub message: String,
+    /// Arayüz çeviri anahtarı (`java.stage.<aşama>`).
+    pub message_key: String,
 }
 
 /// JRE kurulumu tamamlandığında dönen özet.

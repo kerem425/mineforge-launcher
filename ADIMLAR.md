@@ -425,34 +425,73 @@ destekler — tek istekte 50+ dosya sorgulanabilir (uygulandı).
 
 ---
 
-## ADIM 8 — Rust mesajlarının i18n'i  ·  [ ] P2
+## ADIM 8 — Rust mesajlarının i18n'i  ·  [x] P2
 
 **Hedef:** EN arayüzde Türkçe satır kalmasın.
 
-**Bugün:** `InstallProgress.message`, `LoaderInstallProgress.message`,
-`MrpackProgress.message`, `ModInstallProgress.message`, `JavaInstallProgress.message`
-ve `CrashAnalysis.title/detail/suggestions` Rust'ta **Türkçe sabit** üretiliyor;
-`updater` mesajları da öyle.
+**Bugün (önce):** `InstallProgress.message`, `LoaderInstallProgress.message`,
+`MrpackProgress.message`, `ModInstallProgress.message`, `JavaInstallProgress.message`,
+`UpdaterProgress.message` ve `CrashAnalysis.title/detail/suggestions` Rust'ta
+**Türkçe sabit** üretiliyordu.
 
-**Yaklaşım (tercih edilen):** Rust **yapısal** veri göndersin, UI metni üretsin.
-- [ ] `InstallProgress`: `stage` zaten var → `message` yerine UI'da
-      `t("install.stage." + stage)`; dosya/sayaç alanları aynı kalır.
-- [ ] `LoaderInstallProgress`: `stage` + `label`; aşama mesajları UI'da.
-- [ ] `MrpackProgress`: `stage` + sayaçlar; mesaj UI'da.
-- [ ] `CrashAnalysis`: `code: "oom" | "sigkill" | "java_version" | "class_not_found"
-      | "mod_conflict" | "opengl" | "access_violation" | "stack_overflow"
-      | "normal" | "unknown"`, `severity`, `params` (suggestions için anahtar
-      listesi) → UI `t("crash.<code>.title")` vb.
-- [ ] `updater_check` / `updater_install`: `configured`, `available`, `version`,
-      `currentVersion` alanları yeterli; `message` alanı **kaldırılmaz** (API
-      uyumu için) ama UI artık kendi metnini kullanır (zaten böyle).
-- [ ] `java.rs` / `loader.rs` / `versions.rs` hata metinleri: `AppError`
-      mesajları **Türkçe kalır** (kural gereği) — yalnızca ilerleme/analiz
-      metinleri çevrilir.
-- [ ] i18n: TR/EN `install.*`, `crash.*` anahtarları; `i18n` eşitlik kontrolü.
+**Yaklaşım:** Rust `message` alanını **kaldırmadan** yanına `messageKey` (i18n
+anahtarı) ekler; `CrashAnalysis`'a `code` eklenir. Arayüz önce anahtarı çevirir,
+anahtar boş/bilinmiyorsa (dinamik hata metinleri) Türkçe `message`'a düşer.
+
+- [x] Tüm ilerleme struct'larına `message_key: String`:
+      `InstallProgress` (`install.stage.<stage>` — `snapshot()`'ta aşamadan
+      türetilir), `LoaderInstallProgress` (`loader.stage.<stage>`; `fail()`
+      anahtarsız → yedek metin), `JavaInstallProgress` (`java.stage.*` —
+      resolving/downloading/downloaded/verifying/extracting/cached/finished/
+      alreadyInstalled), `MrpackProgress` (`mrpack.stage.<stage>` — anahtarlar
+      zaten vardı), `ModInstallProgress` (`mods.progress.preparing|cached|
+      downloaded|finished`), `UpdaterProgress` (`updater.stage.downloading|
+      installing|finished`)
+- [x] `CrashAnalysis.code` (10 kod): `oom`, `sigkill`, `java_version`,
+      `class_not_found`, `mod_conflict`, `opengl`, `access_violation`,
+      `stack_overflow`, `normal`, `unknown` — `analyze_exit`'in her dalında
+      ayarlandı; `CrashAnalysis::ok()` → `normal`
+- [x] Yeni `src/i18n/progress.ts`: `installProgressText`, `loaderProgressText`
+      ({loader} adı: Fabric/Quilt/Forge/NeoForge), `javaProgressText` ({major}),
+      `mrpackProgressText`, `modProgressText` ({n}, {size}, {file}),
+      `updaterProgressText` ({percent}, {version})
+- [x] Yeni `src/i18n/crash.ts`: `crashText(language, analysis, context)` —
+      10 kod için TR/EN başlık + açıklama + öneriler; `unknown` özel işlenir
+      (çıkış kodu / sinyal / 15 sn altı "başlangıç hatası" ipucu), tanınmayan
+      kodda Rust metnine düşer
+- [x] i18n: 26 yeni anahtar (tr + en) — `install.stage.*` (6), `loader.stage.*` (5),
+      `java.stage.*` (9), `mods.progress.*` (4), `updater.stage.*` (3);
+      toplam **324 / 324 dengeli**
+- [x] Bileşenler: `LoaderProgressCard`, `VersionPickerModal` (install + loader),
+      `MrpackImportModal`, `ModsPage` (mod kurulumu), `SettingsPage` (java +
+      updater), `GameConsole` (çökme kartı + normal kapanış satırı)
+- [x] `AppError` metinleri **Türkçe kalır** (kural gereği); `loader::fail` ve
+      `mods.progress` hata mesajları anahtarsız → yedek metin yolu
+- [x] Testler: tüm çökme testlerine `assert_eq!(analysis.code, "...")` eklendi
 
 **Kabul kriteri:** Arayüz EN iken kurulum + çökme + loader ilerlemesinde Türkçe
 karakterli/kelimeli satır yok (kullanıcı adları/Minecraft logları hariç).
+
+**Canlı doğrulama (`tauri:dev` + CDP):**
+
+| Kontrol | Sonuç |
+|---|---|
+| `installProgressText("en", stage=libraries)` | `Downloading libraries...` (TR: `Kütüphaneler indiriliyor...`) |
+| `loaderProgressText("en", loader=fabric)` | `Downloading Fabric libraries...` (TR, quilt: `Quilt kütüphaneleri indiriliyor...`) |
+| `javaProgressText("en", finished, major=21)` | `Java 21 is ready` |
+| `modProgressText("en", preparing, n=3)` | `Downloading 3 mod files (1.2 MB)...` · `Downloaded: sodium.jar` |
+| `mrpackProgressText("en", overrides)` | `Copying overrides` |
+| `messageKey` boş / bilinmeyen | Rust `message`'a düşer (`Dinamik hata`, `Yedek metin`) |
+| `crashText("en", code=oom)` | `Out of memory (OutOfMemoryError)` + 3 EN öneri |
+| `crashText("en", code=unknown, exit 1, 5 sn)` | `The game closed unexpectedly` / `The process exited with code 1.` / 3 öneri (kısa çıkış ipucu dahil) |
+| `crashText("tr", code=unknown, signal 9, 60 sn)` | `Süreç sinyal 9 ile sonlandı.` (ipucu yok) |
+| Gerçek UI (EN, `loaderProgress` + `lastLaunchExit` store'a yazıldı) | `Downloading Fabric libraries...`, `Out of memory (OutOfMemoryError)`, EN açıklama + öneri; **TR sızıntı: yok** |
+| `npm run build` | ✅ 391 kB · i18n 324/324 |
+| `cargo test --lib` · `cargo fmt --check` | ✅ **121 passed** · FMT_OK |
+
+**Bilinen sınır (sonraki adım):** `ModUpdateReport.warnings` ve
+`MrpackImportResult.warnings` hâlâ Rust'ta Türkçe üretilen **uyarı metinleri**
+(ilerleme/analiz değil); istenirse `warningKey + params` yapısına taşınabilir.
 
 ---
 

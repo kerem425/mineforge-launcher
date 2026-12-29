@@ -535,7 +535,16 @@ struct ModProgress<'a> {
 }
 
 impl ModProgress<'_> {
-    fn emit(&mut self, file_name: &str, finished: bool, message: &str, force: bool) {
+    /// `message_key` boş bırakılırsa arayüz `message` metnine düşer
+    /// (hata gibi dinamik metinler için).
+    fn emit(
+        &mut self,
+        file_name: &str,
+        finished: bool,
+        message: &str,
+        message_key: &str,
+        force: bool,
+    ) {
         if !force && self.last_emit.elapsed() < EMIT_INTERVAL {
             return;
         }
@@ -564,6 +573,7 @@ impl ModProgress<'_> {
                 percent,
                 finished,
                 message: message.to_string(),
+                message_key: message_key.to_string(),
             },
         );
     }
@@ -697,6 +707,7 @@ pub async fn modrinth_install_mod(
             "{planned_count} mod dosyası indiriliyor ({})...",
             format_bytes(total_bytes)
         ),
+        "mods.progress.preparing",
         true,
     );
 
@@ -724,13 +735,19 @@ pub async fn modrinth_install_mod(
                 progress.completed += 1;
                 progress.bytes += result.bytes;
 
-                let message = if cached {
-                    format!("Önbellekten kullanıldı: {}", item.file_name)
+                let (message, message_key) = if cached {
+                    (
+                        format!("Önbellekten kullanıldı: {}", item.file_name),
+                        "mods.progress.cached",
+                    )
                 } else {
-                    format!("İndirildi: {}", item.file_name)
+                    (
+                        format!("İndirildi: {}", item.file_name),
+                        "mods.progress.downloaded",
+                    )
                 };
 
-                progress.emit(&item.file_name, false, &message, false);
+                progress.emit(&item.file_name, false, &message, message_key, false);
 
                 installed.push(InstalledModFile {
                     project_id: item.project_id,
@@ -749,6 +766,7 @@ pub async fn modrinth_install_mod(
                     &item.file_name,
                     true,
                     &format!("İndirme başarısız: {err}"),
+                    "",
                     true,
                 );
                 return Err(err);
@@ -756,7 +774,13 @@ pub async fn modrinth_install_mod(
         }
     }
 
-    progress.emit("", true, "Mod kurulumu tamamlandı", true);
+    progress.emit(
+        "",
+        true,
+        "Mod kurulumu tamamlandı",
+        "mods.progress.finished",
+        true,
+    );
 
     // `progress` ödünçleri bitti → sahiplenilen alanlar sonuca taşınabilir.
     let downloaded_bytes = progress.bytes;

@@ -539,6 +539,7 @@ fn emit_stage(
             percent,
             finished: false,
             message: message.to_string(),
+            message_key: format!("java.stage.{}", stage.as_str()),
         },
     );
 }
@@ -636,6 +637,7 @@ async fn download_archive(
                     percent: percent_of(downloaded, total_bytes),
                     finished: false,
                     message: format!("JRE indiriliyor... ({}/sn)", format_bytes(speed)),
+                    message_key: "java.stage.downloading".to_string(),
                 },
             );
 
@@ -673,6 +675,7 @@ async fn download_archive(
             percent: 100.0,
             finished: false,
             message: "JRE indirildi.".to_string(),
+            message_key: "java.stage.downloaded".to_string(),
         },
     );
 
@@ -877,7 +880,7 @@ async fn probe_managed_runtime(dir: &Path) -> Option<JavaInstallation> {
 }
 
 /// JRE kurulumu bittiğinde yayınlanan "tamamlandı" bildirimi.
-fn emit_finished(app: &AppHandle, task_id: &str, major: u32, message: &str) {
+fn emit_finished(app: &AppHandle, task_id: &str, major: u32, message: &str, message_key: &str) {
     emit_java_progress(
         app,
         JavaInstallProgress {
@@ -890,6 +893,7 @@ fn emit_finished(app: &AppHandle, task_id: &str, major: u32, message: &str) {
             percent: 100.0,
             finished: true,
             message: message.to_string(),
+            message_key: message_key.to_string(),
         },
     );
 }
@@ -912,7 +916,13 @@ pub async fn install_runtime(
     // 1) Daha önce kurulmuş ve çalışıyorsa ağa hiç çıkma.
     if let Some(existing) = probe_managed_runtime(&final_dir).await {
         if existing.version_major == major {
-            emit_finished(app, &task_id, major, &format!("Java {major} zaten kurulu."));
+            emit_finished(
+                app,
+                &task_id,
+                major,
+                &format!("Java {major} zaten kurulu."),
+                "java.stage.alreadyInstalled",
+            );
 
             return Ok(JavaInstallResult {
                 major_version: major,
@@ -977,6 +987,7 @@ pub async fn install_runtime(
                 percent: 100.0,
                 finished: false,
                 message: "Arşiv önbellekten kullanılıyor.".to_string(),
+                message_key: "java.stage.cached".to_string(),
             },
         );
     } else {
@@ -1044,6 +1055,7 @@ pub async fn install_runtime(
                     percent: percent_of(done, total_entries),
                     finished: false,
                     message: format!("Arşiv çıkarılıyor... ({done}/{total_entries})"),
+                    message_key: "java.stage.extracting".to_string(),
                 },
             );
         };
@@ -1083,6 +1095,7 @@ pub async fn install_runtime(
         &task_id,
         major,
         &format!("Java {major} hazır ({}).", installed.version_string),
+        "java.stage.finished",
     );
 
     Ok(JavaInstallResult {

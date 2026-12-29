@@ -123,6 +123,8 @@ export interface JavaInstallProgress {
   percent: number;
   finished: boolean;
   message: string;
+  /** Arayüz çeviri anahtarı (boşsa `message` metni gösterilir). */
+  messageKey: string;
 }
 
 /** `java_install_runtime` sonucu. */
@@ -266,6 +268,8 @@ export interface ModInstallProgress {
   percent: number;
   finished: boolean;
   message: string;
+  /** Arayüz çeviri anahtarı (boşsa `message` metni gösterilir). */
+  messageKey: string;
 }
 
 /** Kurulumu yapılan tek mod dosyası. */
@@ -371,6 +375,8 @@ export interface MrpackProgress {
   percent: number;
   finished: boolean;
   message: string;
+  /** Arayüz çeviri anahtarı (boşsa `message` metni gösterilir). */
+  messageKey: string;
 }
 
 /** `installer_import_mrpack` sonucu. */
@@ -545,6 +551,8 @@ export interface InstallProgress {
   percent: number;
   finished: boolean;
   message: string;
+  /** Arayüz çeviri anahtarı (boşsa `message` metni gösterilir). */
+  messageKey: string;
 }
 
 /** `installer_install_version` sonucu. */
@@ -582,6 +590,8 @@ export interface LoaderInstallProgress {
   percent: number;
   finished: boolean;
   message: string;
+  /** Arayüz çeviri anahtarı (boşsa `message` metni gösterilir). */
+  messageKey: string;
 }
 
 /** `installer_install_loader` sonucu. */
@@ -662,6 +672,13 @@ export type CrashSeverity = "info" | "warning" | "error";
 export interface CrashAnalysis {
   isCrash: boolean;
   severity: CrashSeverity;
+  /**
+   * Teşhis kodu — arayüz metni buna göre çevrilir (bkz. `src/i18n/crash.ts`).
+   * `oom` | `sigkill` | `java_version` | `class_not_found` | `mod_conflict` |
+   * `opengl` | `access_violation` | `stack_overflow` | `normal` | `unknown`
+   */
+  code: string;
+  /** Türkçe başlık (yedek; bilinmeyen kodda gösterilir). */
   title: string;
   detail: string;
   suggestions: string[];
@@ -701,6 +718,9 @@ export interface UpdaterProgress {
   downloaded: number;
   total: number | null;
   percent: number;
+  /** Türkçe durum mesajı (yedek). */
   message: string;
+  /** Arayüz çeviri anahtarı (`updater.stage.<aşama>`). */
+  messageKey: string;
 }
 

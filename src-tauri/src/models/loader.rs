@@ -57,8 +57,10 @@ pub struct LoaderInstallProgress {
     pub total_bytes: u64,
     pub percent: f64,
     pub finished: bool,
-    /// Aşama açıklaması (Türkçe).
+    /// Aşama açıklaması (Türkçe — yedek).
     pub message: String,
+    /// Arayüz çeviri anahtarı (`loader.stage.<aşama>`).
+    pub message_key: String,
 }
 
 /// Yükleyici kurulumu tamamlandığında frontend'e dönen özet.
