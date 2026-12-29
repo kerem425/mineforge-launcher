@@ -5,16 +5,59 @@ Bu proje [Semantic Versioning](https://semver.org/lang/tr/) ve
 Sürümler `vX.Y.Z` biçiminde tag'lenir; GitHub Actions bu tag'de Windows
 NSIS/MSI paketlerini üretir.
 
-## [0.1.4] — 2026-12-27
+## [0.1.5] — 2026-12-29
 
 ### Eklenenler
-- 
+- **Mod güncelleme kontrolü ve tek tık güncelleme** (`mods_check_updates`):
+  `mods/` altındaki `.jar` / `.jar.disabled` dosyalarının **SHA1'i** hesaplanır
+  (8 eşzamanlı), `POST /v2/version_files` (50'lik parçalar) ile Modrinth'te
+  eşleştirilir ve her proje için profil uyumlu (**MC sürümü + yükleyici**) en
+  yeni sürüm bulunur. Modrinth'te olmayan (özel/elle atılmış) dosyalar
+  **sessizce** `unknown` sayılır, hata üretmez.
+  - **429 hız sınırı** için `fetch_versions_with_retry`: 1.5 sn bekleyip bir kez
+    daha dener (375+ modlu paketlerde Modrinth'in 300 istek/dk sınırına yaklaşılıyor)
+  - **Kurulu Modlar** panelinde **"Güncellemeleri kontrol et"** düğmesi, özet
+    satırı (`N mod kontrol edildi` · `N mod Modrinth'te bulunamadı` ·
+    `Tüm modlar güncel` / `N güncelleme bulundu`), satır başına **"Güncelleme var"
+    rozeti + sürüm geçişi** (`0.5.0 → 0.5.13`), **Güncelle** ve üstte
+    **Hepsini güncelle** düğmeleri
+  - Güncelleme `modrinth_install_mod` + `mods_delete_mod` akışıyla yapılır: yeni
+    jar indirilir, eski dosya silinir, liste yenilenir
+- **Sürüm gösterimi dinamik:** Sidebar'daki `Launcher vX.Y.Z` ve Kütüphane →
+  Yol haritası kartındaki `MineForge vX.Y.Z · GPL-3.0` satırı artık koda gömülü
+  değil — Tauri içinde `getVersion()` (`tauri.conf.json` sürümü), tarayıcı
+  önizlemesinde Vite `define: __APP_VERSION__` (`package.json`) kullanılır.
+  Sürüm yükseltmesinden sonra **kod değişikliği gerekmez**.
+- 2 yeni birim testi (toplam **121**): `version_files_yaniti_hash_haritasina_cevrilir`,
+  `uyumlu_en_yeni_surum_seciliyor`
+- i18n: 9 yeni anahtar (tr + en) — güncelleme kontrolü metinleri
 
 ### Düzeltmeler
-- 
+- **`scripts/bump-version.ps1` doğrulaması askıda kalıyordu.** `Invoke-Verify`
+  içindeki `Start-Process -RedirectStandardOutput -Wait`, .NET **boru (pipe)**
+  tanıtacı kullanıyordu; `rustc`/`node` gibi alt süreçler bu tanıtacı miras alıp
+  yaşamaya devam edince akış EOF'a ulaşmıyor ve `-Wait` hiç dönmüyordu (v0.1.4
+  çıkışında `cargo check` sonrası yaşandı). Artık `cmd.exe` kendi yönlendirmesiyle
+  çalışır (`> out 2> err`), bekleme `Wait-Process -Timeout` (yeni
+  `-VerifyTimeoutSeconds`, varsayılan 900 sn) ile sınırlıdır; zaman aşımında
+  `taskkill /T /F` + değişiklikleri geri alma yapılır.
+- **TypeScript 7 uyumu:** TS 7 `baseUrl` seçeneğini kaldırdı (`error TS5102`);
+  `tsconfig.json`'dan `baseUrl` çıkarıldı (`paths` zaten tsconfig'e göre çözülür,
+  TS 5.9 ile de aynı sonuç — dist hash'leri birebir aynı). Dependabot
+  `frontend-toolchain` grubu bu yüzden CI'da kırmızı dönüyordu.
+- **CHANGELOG:** v0.1.4 bölümünün boş taslak kopyası temizlendi.
 
 ### Değişenler
-- 
+- **Bağımlılık güncellemeleri (Dependabot, 12 PR):**
+  - Rust: `sha1` 0.11, `uuid` 1.30, `md-5` 0.11, `tokio` 1.55, `thiserror` 2.0.24
+  - Frontend: `typescript` **5.9.3 → 7.1.2**, `vite` 8.4.6, `@vitejs/plugin-react`
+    6.4.0, `zustand` 5.1.1, `lucide-react` 1.96.0, `@types/*` grubu
+  - Actions: `actions/checkout` v7, `actions/setup-node` v7,
+    `tauri-apps/tauri-action` v1
+- **README / ADIMLAR.md:** ADIM 6 (dinamik sürüm) ve ADIM 7 (mod güncelleme)
+  tamamlandı olarak işaretlendi; `mods_check_updates` komut sözleşmesine eklendi,
+  "Sürüm gösterimi (dinamik)" bölümü eklendi.
+
 ## [0.1.4] — 2026-12-27
 
 ### Eklenenler
@@ -178,6 +221,7 @@ NSIS/MSI paketlerini üretir.
 - Cilt önizleme (sürükle-döndür), TR/EN i18n (273 anahtar), Tauri updater, GitHub Actions release iş akışı.
 - 104 birim testi + canlı doğrulama testleri; gerçek WebView2 E2E testi.
 
+[0.1.5]: https://github.com/kerem425/mineforge-launcher/releases/tag/v0.1.5
 [0.1.4]: https://github.com/kerem425/mineforge-launcher/releases/tag/v0.1.4
 [0.1.3]: https://github.com/kerem425/mineforge-launcher/releases/tag/v0.1.3
 [0.1.2]: https://github.com/kerem425/mineforge-launcher/releases/tag/v0.1.2
