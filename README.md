@@ -331,6 +331,14 @@ Arayüz metinleri `src/i18n/progress.ts` (`installProgressText`, `loaderProgress
 | `downloadConcurrency` | Paralel indirme sayısı (kurulum + `.mrpack`) | `1..=16`, varsayılan `8` |
 | `lastPage` | Açılışta dönülecek sayfa | `home` / `mods` / `settings` |
 | `window` | Son kapanıştaki pencere boyutu/konumu (**mantıksal piksel**) | `640..=16384` px, konum `±32000`, yoksa `1280×820` |
+| `trayEnabled` | Sistem tepsisi simgesi (açıkken kapatmak uygulamayı sonlandırmaz) | varsayılan `true` |
+
+**Sistem tepsisi (tray):** `trayEnabled: true` iken uygulama tepside simge gösterir;
+pencereyi kapatmak (`X`) süreci sonlandırmaz, pencereyi gizler. Simgeye sol tıklama
+veya menüdeki **"MineForge'u Aç"** pencereyi geri getirir, **"Çıkış"** uygulamayı
+kapatır. Ayar **Ayarlar → Sistem tepsisi** anahtarından anında değiştirilir
+(`settings_update` → `tray::apply`); kapatıldığında simge kaldırılır ve `X`
+uygulamayı sonlandırır. Menü etiketleri arayüz dilini izler.
 
 Pencere durumu `lib.rs` → `on_window_event` ile yazılır: `Resized`/`Moved` 800 ms
 debounce ile, kapanışta (`CloseRequested`) anında; `settings_update` ile aynı

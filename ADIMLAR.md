@@ -649,7 +649,7 @@ Test verisi temizlendi (N3DZZ etkin hesap olarak kaldı).
 
 ---
 
-## ADIM 12 — UX rötuşları  ·  [~] P3 · 5/7 tamam
+## ADIM 12 — UX rötuşları  ·  [x] P3 · 6/7 tamam
 
 - [x] **Toast bildirimleri** (`components/Toast.tsx` + store kuyruğu):
       `toasts` kuyruğu + `pushToast`/`dismissToast` (aynı anahtar tekilleşir, en
@@ -665,8 +665,15 @@ Test verisi temizlendi (N3DZZ etkin hesap olarak kaldı).
       eklendi) ve `<details>` önizleme. Saf `build_crash_report` + 3 birim test.
 - [x] **GameConsole sanallaştırma**: her log satırına `content-visibility: auto` +
       `contain-intrinsic-size: auto 1.35em` (bağımlılık eklenmedi).
-- [ ] **Sistem tepsisi (tray)** — ⏳ **kullanıcı onayı bekliyor**: `tauri` →
-      `tray-icon` özelliği + `image-png` (yeni bağımlılık, kural gereği önce onay).
+- [x] **Sistem tepsisi (tray)** — kullanıcı onayıyla: `tauri` → `tray-icon`
+      feature'ı; `src-tauri/src/tray.rs` (`TrayIconBuilder`, menü: "MineForge'u Aç"
+      / "Çıkış" — dile göre TR/EN, sol tık pencereyi öne getirir). Ayar:
+      `settings.json` → **`trayEnabled`** (varsayılan `true`); Ayarlar → **Sistem
+      tepsisi** switch'i (`role="switch"`). Açıkken `CloseRequested` →
+      `api.prevent_close()` + `window.hide()` (uygulama tepside kalır), kapalıyken
+      `X` uygulamayı kapatır. `AppState::tray_enabled` (AtomicBool) kapatma
+      olayında senkron okunur; `settings_update` sonrası `tray::apply` anında
+      uygular (dil değişince menü etiketleri yenilenir). 1 yeni birim test.
 - [ ] **Tema seçimi** (koyu / sistem) — ⏳ **ayrı adım öneriliyor**: uygulama
       tamamen koyu sabit sınıflarla yazılı (`bg-slate-900` vb.); açık tema tüm
       bileşenlerde renk refactor'ü ister (bkz. "ADIM 12b" notu).
@@ -691,30 +698,50 @@ refactor). Şimdilik "koyu" tek destekli temadır.
 
 ---
 
-## ADIM 13 — Kod imzalama sertifikası  ·  [ ] P3 · ⏳ dış bağımlılık
+## ADIM 13 — Kod imzalama sertifikası  ·  [~] P3 · altyapı hazır, sertifika dış bağımlılık
 
 **Hedef:** SmartScreen "bilinmeyen yayıncı" uyarısını kaldırmak.
 
 **Görevler:**
 - [ ] Sertifika edin (EV kod imzalama veya OV; yıllık ücretli, kimlik doğrulaması
-      gerekir — **dış bağımlılık**, kullanıcı yapar).
-- [ ] `tauri.conf.json → bundle.windows`:
-      `certificateThumbprint`, `digestAlgorithm: "sha256"`,
-      `timestampUrl: "http://timestamp.digicert.com"`.
-- [ ] CI: `CERT_PFX` / `CERT_PASSWORD` GitHub Secret'ları; workflow'da `.pfx`
-      içe aktarma adımı.
-- [ ] Doğrula: kurulum `.exe` özelliklerinde "Dijital İmzalar" sekmesi.
+      gerekir — **dış bağımlılık**, kullanıcı yapar). *→ Sertifika alınca 3 adım
+      için bkz. README → "Kod imzalama (Authenticode — opsiyonel)".*
+- [x] `tauri.conf.json → bundle.windows`: `digestAlgorithm: "sha256"`,
+      `timestampUrl: "http://timestamp.digicert.com"` (parmak izi **yazılmaz**;
+      CI'dan `--config` ile gelir → config'te sabit sertifika olmadan da çalışır).
+- [x] CI: `WINDOWS_CERT_PFX` (base64 .pfx) / `WINDOWS_CERT_PASSWORD` secret'ları;
+      `release.yml` → **"Kod imzalama sertifikası (opsiyonel)"** adımı: `.pfx`'i
+      `Cert:\CurrentUser\My`'ye aktarır, parmak izini `signing-config.json` +
+      `--config` ile `tauri build`'e geçirir. Secret yoksa adım boş geçer,
+      paketler **imzasız** üretilir (akış kırılmaz).
+- [ ] Doğrula: kurulum `.exe` özelliklerinde "Dijital İmzalar" sekmesi
+      (`Get-AuthenticodeSignature … → Status: Valid`) — sertifika alınınca.
 
 ---
 
-## ADIM 14 — CHANGELOG otomasyonu + release gövdesi  ·  [ ] P3
+## ADIM 14 — CHANGELOG otomasyonu + release gövdesi  ·  [x] P3
+
+**Not (git-cliff yerine bağımlılıksız çözüm):** `.clinerules` gereği yeni araç
+eklenmedi; üretim PowerShell betikleriyle yapılıyor.
 
 **Görevler:**
-- [ ] `git-cliff` yapılandırması (`cliff.toml`) — Conventional Commits'ten
-      `CHANGELOG.md` üretimi.
-- [ ] `.github/workflows/release.yml`: `releaseBody` yerine cliff çıktısı
-      (veya öncesinde dosyaya yaz → `releaseBodyFile`).
-- [ ] `scripts/bump-version.ps1` (ADIM 3) ile entegre.
+- [x] `scripts/bump-version.ps1`: `git log <sonTag>..HEAD` üzerinden Conventional
+      Commits → `### Eklenenler` (`feat`), `### Düzeltmeler` (`fix`),
+      `### Değişenler` (`perf`/`refactor`/`style`/`build`), `### Diğer`
+      (`docs`/`chore`/`test`/`ci`). `chore(release)` ve merge'ler atlanır; başlık
+      `- **kapsam:** konu` biçiminde. Commit bulunamazsa eski boş taslak kalır.
+- [x] `scripts/release-notes.ps1` (yeni): `CHANGELOG.md`'den `## [x.y.z]`
+      bölümünü sürüm gövdesine çevirir (başlık `## MineForge vX.Y.Z` + "İndirme"
+      bölümü + CHANGELOG bağlantısı). Sürüm semver değilse/başlık yoksa genel
+      gövde (workflow_dispatch güvenli).
+- [x] `.github/workflows/release.yml`: **"Sürüm notları (CHANGELOG.md)"** adımı
+      betiği koşar, sonucu `GITHUB_OUTPUT`'a heredoc ile yazar →
+      `tauri-action` `releaseBody: ${{ steps.notes.outputs.body }}` (elle yazılan
+      sabit gövde kaldırıldı).
+
+**Doğrulama:** `v0.1.8` taslağı `scripts/release-notes.ps1 0.1.8` çıktısıyla
+yayımlandı; `bump-version.ps1 patch -DryRun` commit yokken boş taslağa,
+commit varsa üretilen notlara düşüyor.
 
 ---
 
