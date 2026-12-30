@@ -62,7 +62,10 @@ catch {
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$Port"
 $env:MINEFORGE_CDP_PORT = "$Port"
 
-$app = Start-Process -FilePath $ExePath -PassThru
+$appStderr = Join-Path $env:TEMP "mineforge-smoke-app.err.log"
+Remove-Item $appStderr -ErrorAction SilentlyContinue
+
+$app = Start-Process -FilePath $ExePath -PassThru -RedirectStandardError $appStderr
 
 $failed = 0
 $passed = 0
@@ -117,6 +120,35 @@ try {
 
     if (-not $ready) {
         Write-Host "HATA: uygulama CDP portunu acmadi ($Port)." -ForegroundColor Red
+
+        # --- Teshis ---
+        $exited = $false
+        try { $app.Refresh(); $exited = $app.HasExited } catch { }
+        Write-Host "  uygulama erken kapandi : $exited" -ForegroundColor Yellow
+        if ($exited) {
+            try { Write-Host "  cikis kodu             : $($app.ExitCode)" -ForegroundColor Yellow } catch { }
+        }
+        Write-Host "  exe                    : $ExePath"
+        Write-Host "  baslatma ortami        : WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"
+
+        if (Test-Path $appStderr) {
+            $errText = (Get-Content $appStderr -Raw -ErrorAction SilentlyContinue)
+            if ($errText) { Write-Host "  uygulama stderr        : $($errText.Trim())" -ForegroundColor DarkGray }
+        }
+
+        $dataDir = Join-Path $env:LOCALAPPDATA "com.mineforge.launcher"
+        Write-Host "  veri dizini            : $dataDir (var: $(Test-Path $dataDir))"
+        if (Test-Path $dataDir) {
+            Get-ChildItem $dataDir -ErrorAction SilentlyContinue | ForEach-Object {
+                Write-Host ("    {0}  {1}" -f $_.Name, $(if ($_.PSIsContainer) { "<dir>" } else { "$($_.Length) B" })) -ForegroundColor DarkGray
+            }
+        }
+
+        $webviews = Get-Process msedgewebview2 -ErrorAction SilentlyContinue
+        Write-Host "  msedgewebview2 sureci  : $(@($webviews).Count)"
+        $listening = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
+        Write-Host "  $Port dinleyen         : $(@($listening).Count)"
+
         exit 1
     }
 

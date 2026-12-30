@@ -54,6 +54,9 @@ pub fn run() {
             auth::auth_microsoft_start,
             auth::auth_microsoft_poll,
             auth::auth_microsoft_refresh,
+            auth::auth_list_accounts,
+            auth::auth_switch_account,
+            auth::auth_remove_account,
             // downloader
             downloader::downloader_download_file,
             downloader::downloader_verify_sha1,

@@ -24,16 +24,32 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 
 use crate::error::{AppError, AppResult};
-use crate::models::{Account, AccountType, MsDeviceCode, MsPollStatus, TokenStorage};
+use crate::models::{Account, AccountStore, AccountType, MsDeviceCode, MsPollStatus, TokenStorage};
 use crate::AppState;
 
-const ACCOUNT_FILE: &str = "account.json";
-/// Keyring kullanılamadığında token'ların yazıldığı geri dönüş dosyası.
-const TOKEN_FALLBACK_FILE: &str = "tokens.fallback.json";
+/// Hesap listesi (çoklu hesap): `accounts.json`.
+const ACCOUNTS_FILE: &str = "accounts.json";
+/// Tek hesap döneminden kalan dosya — yalnızca göç (migration) için okunur.
+const LEGACY_ACCOUNT_FILE: &str = "account.json";
+/// Keyring kullanılamadığında token'ların yazıldığı geri dönüş dosyası öneki.
+const TOKEN_FALLBACK_PREFIX: &str = "tokens.fallback";
+/// Tek hesap döneminin geri dönüş dosyası — yalnızca göç için okunur.
+const LEGACY_TOKEN_FALLBACK_FILE: &str = "tokens.fallback.json";
 
-/// OS keyring servis/hesap adları (Windows Credential Manager girdisi).
+/// OS keyring servis adı (Windows Credential Manager girdisi).
 const KEYRING_SERVICE: &str = "com.mineforge.launcher";
-const KEYRING_USER: &str = "microsoft-tokens";
+/// Tek hesap döneminin keyring girdisi — yalnızca göç için okunur/silinir.
+const LEGACY_KEYRING_USER: &str = "microsoft-tokens";
+
+/// Hesap başına keyring girdisi: `microsoft-tokens-<account.id>`.
+fn keyring_user_for(account_id: &str) -> String {
+    format!("{LEGACY_KEYRING_USER}-{account_id}")
+}
+
+/// Hesap başına geri dönüş dosyası: `tokens.fallback.<account.id>.json`.
+fn fallback_file_name_for(account_id: &str) -> String {
+    format!("{TOKEN_FALLBACK_PREFIX}.{account_id}.json")
+}
 
 /// Varsayılan Azure uygulama (client) kimliği.
 ///
@@ -112,12 +128,21 @@ fn config_dir(app: &AppHandle) -> AppResult<PathBuf> {
         .map_err(|err| AppError::Config(format!("Ayar dizini bulunamadı: {err}")))
 }
 
-fn account_file(app: &AppHandle) -> AppResult<PathBuf> {
-    Ok(config_dir(app)?.join(ACCOUNT_FILE))
+fn accounts_file(app: &AppHandle) -> AppResult<PathBuf> {
+    Ok(config_dir(app)?.join(ACCOUNTS_FILE))
 }
 
-fn fallback_token_file(app: &AppHandle) -> AppResult<PathBuf> {
-    Ok(config_dir(app)?.join(TOKEN_FALLBACK_FILE))
+fn legacy_account_file(app: &AppHandle) -> AppResult<PathBuf> {
+    Ok(config_dir(app)?.join(LEGACY_ACCOUNT_FILE))
+}
+
+fn legacy_fallback_token_file(app: &AppHandle) -> AppResult<PathBuf> {
+    Ok(config_dir(app)?.join(LEGACY_TOKEN_FALLBACK_FILE))
+}
+
+/// Hesaba özel geri dönüş dosyası (keyring kullanılamadığında).
+fn fallback_token_file(app: &AppHandle, account_id: &str) -> AppResult<PathBuf> {
+    Ok(config_dir(app)?.join(fallback_file_name_for(account_id)))
 }
 
 /// Azure istemci kimliğini çözer.
@@ -175,21 +200,27 @@ pub(crate) struct StoredTokens {
     pub expires_at: Option<String>,
 }
 
-/// Token'ları OS keyring'ine yazar; başarısız olursa dosya geri dönüşüne düşer.
-pub(crate) async fn save_tokens(app: &AppHandle, tokens: &StoredTokens) -> AppResult<TokenStorage> {
+/// Token'ları OS keyring'ine yazar (hesap başına girdi); başarısız olursa
+/// hesaba özel geri dönüş dosyasına düşer.
+pub(crate) async fn save_tokens(
+    app: &AppHandle,
+    account_id: &str,
+    tokens: &StoredTokens,
+) -> AppResult<TokenStorage> {
     let json = serde_json::to_string(tokens)?;
     let for_keyring = json.clone();
+    let user = keyring_user_for(account_id);
 
     let keyring_result = tokio::task::spawn_blocking(move || -> Result<(), keyring::Error> {
-        let entry = keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER)?;
+        let entry = keyring::Entry::new(KEYRING_SERVICE, &user)?;
         entry.set_password(&for_keyring)
     })
     .await;
 
     match keyring_result {
         Ok(Ok(())) => {
-            // Eski geri dönüş dosyası varsa temizle.
-            if let Ok(path) = fallback_token_file(app) {
+            // Bu hesabın eski geri dönüş dosyası varsa temizle.
+            if let Ok(path) = fallback_token_file(app, account_id) {
                 let _ = tokio::fs::remove_file(path).await;
             }
 
@@ -197,14 +228,14 @@ pub(crate) async fn save_tokens(app: &AppHandle, tokens: &StoredTokens) -> AppRe
         }
         // Keyring yok/erişilemez: kısıtlı izinli dosyaya geri dön.
         _ => {
-            write_fallback_tokens(app, &json).await?;
+            write_fallback_tokens(app, account_id, &json).await?;
             Ok(TokenStorage::File)
         }
     }
 }
 
-async fn write_fallback_tokens(app: &AppHandle, json: &str) -> AppResult<()> {
-    let path = fallback_token_file(app)?;
+async fn write_fallback_tokens(app: &AppHandle, account_id: &str, json: &str) -> AppResult<()> {
+    let path = fallback_token_file(app, account_id)?;
 
     if let Some(parent) = path.parent() {
         tokio::fs::create_dir_all(parent).await?;
@@ -223,10 +254,13 @@ async fn write_fallback_tokens(app: &AppHandle, json: &str) -> AppResult<()> {
     Ok(())
 }
 
-/// Saklanan token'ları okur: önce keyring, sonra geri dönüş dosyası.
-pub(crate) async fn load_tokens(app: &AppHandle) -> Option<StoredTokens> {
-    let from_keyring = tokio::task::spawn_blocking(|| -> Result<String, keyring::Error> {
-        let entry = keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER)?;
+/// Saklanan token'ları okur: önce keyring (`microsoft-tokens-<id>`), sonra
+/// hesaba özel geri dönüş dosyası.
+pub(crate) async fn load_tokens(app: &AppHandle, account_id: &str) -> Option<StoredTokens> {
+    let user = keyring_user_for(account_id);
+
+    let from_keyring = tokio::task::spawn_blocking(move || -> Result<String, keyring::Error> {
+        let entry = keyring::Entry::new(KEYRING_SERVICE, &user)?;
         entry.get_password()
     })
     .await;
@@ -237,79 +271,217 @@ pub(crate) async fn load_tokens(app: &AppHandle) -> Option<StoredTokens> {
         }
     }
 
-    let path = fallback_token_file(app).ok()?;
+    let path = fallback_token_file(app, account_id).ok()?;
     let bytes = tokio::fs::read(path).await.ok()?;
 
     serde_json::from_slice::<StoredTokens>(&bytes).ok()
 }
 
-/// Saklanan token'ları siler (çıkış / hesap değiştirme).
-pub(crate) async fn delete_tokens(app: &AppHandle) {
-    let _ = tokio::task::spawn_blocking(|| -> Result<(), keyring::Error> {
-        let entry = keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER)?;
+/// Hesabın token'larını siler (çıkış / hesap kaldırma).
+pub(crate) async fn delete_tokens(app: &AppHandle, account_id: &str) {
+    let user = keyring_user_for(account_id);
+
+    let _ = tokio::task::spawn_blocking(move || -> Result<(), keyring::Error> {
+        let entry = keyring::Entry::new(KEYRING_SERVICE, &user)?;
         entry.delete_credential()
     })
     .await;
 
-    if let Ok(path) = fallback_token_file(app) {
+    if let Ok(path) = fallback_token_file(app, account_id) {
         let _ = tokio::fs::remove_file(path).await;
     }
 }
 
-/// Hesabı `account.json`'a **token'sız** yazar.
-async fn persist_account(app: &AppHandle, account: &Account) -> AppResult<()> {
-    let path = account_file(app)?;
+/* ------------------- Tek hesap dönemi göçü (migration) ------------------- */
+
+/// Eski keyring girdisi (`microsoft-tokens`) — tek hesap döneminden kalma.
+async fn load_legacy_tokens(app: &AppHandle) -> Option<StoredTokens> {
+    let from_keyring = tokio::task::spawn_blocking(|| -> Result<String, keyring::Error> {
+        let entry = keyring::Entry::new(KEYRING_SERVICE, LEGACY_KEYRING_USER)?;
+        entry.get_password()
+    })
+    .await;
+
+    if let Ok(Ok(json)) = from_keyring {
+        if let Ok(tokens) = serde_json::from_str::<StoredTokens>(&json) {
+            return Some(tokens);
+        }
+    }
+
+    let path = legacy_fallback_token_file(app).ok()?;
+    let bytes = tokio::fs::read(path).await.ok()?;
+
+    serde_json::from_slice::<StoredTokens>(&bytes).ok()
+}
+
+/// Eski tek hesap göçünü sil: keyring girdisi + geri dönüş dosyası.
+async fn purge_legacy_tokens(app: &AppHandle) {
+    let _ = tokio::task::spawn_blocking(|| -> Result<(), keyring::Error> {
+        let entry = keyring::Entry::new(KEYRING_SERVICE, LEGACY_KEYRING_USER)?;
+        entry.delete_credential()
+    })
+    .await;
+
+    if let Ok(path) = legacy_fallback_token_file(app) {
+        let _ = tokio::fs::remove_file(path).await;
+    }
+}
+
+/* ------------------------ Hesap listesi (çoklu hesap) -------------------- */
+
+/// `accounts.json`'ı okur; eski tek hesap dosyası (`account.json`) varsa
+/// otomatik olarak yeni biçime göç ettirir (token'lar da hesap başına taşınır).
+pub(crate) async fn read_account_store(app: &AppHandle) -> AppResult<AccountStore> {
+    let path = accounts_file(app)?;
+
+    if tokio::fs::try_exists(&path).await.unwrap_or(false) {
+        return Ok(match tokio::fs::read(&path).await {
+            Ok(bytes) => serde_json::from_slice::<AccountStore>(&bytes).unwrap_or_default(),
+            Err(_) => AccountStore::default(),
+        });
+    }
+
+    // --- Göç: tek hesap dosyası varsa `accounts.json`'a taşı ---
+    let legacy = legacy_account_file(app)?;
+
+    if !tokio::fs::try_exists(&legacy).await.unwrap_or(false) {
+        return Ok(AccountStore::default());
+    }
+
+    let Ok(bytes) = tokio::fs::read(&legacy).await else {
+        return Ok(AccountStore::default());
+    };
+
+    let Ok(account) = serde_json::from_slice::<Account>(&bytes) else {
+        return Ok(AccountStore::default());
+    };
+
+    // Eski keyring girdisindeki token'ları bu hesaba taşı.
+    let mut migrated = account.clone();
+
+    if account.account_type == AccountType::Microsoft {
+        if let Some(tokens) = load_legacy_tokens(app).await {
+            if let Ok(storage) = save_tokens(app, &account.id, &tokens).await {
+                migrated.token_storage = Some(storage);
+                migrated.expires_at = tokens.expires_at.or(account.expires_at);
+                purge_legacy_tokens(app).await;
+            }
+        }
+    }
+
+    let store = AccountStore {
+        active_id: Some(migrated.id.clone()),
+        accounts: vec![migrated.redacted()],
+    };
+
+    save_account_store(app, &store).await?;
+    let _ = tokio::fs::remove_file(&legacy).await;
+
+    Ok(store)
+}
+
+/// Hesap listesini **token'sız** (redacted) atomik olarak yazar.
+pub(crate) async fn save_account_store(app: &AppHandle, store: &AccountStore) -> AppResult<()> {
+    let path = accounts_file(app)?;
 
     if let Some(parent) = path.parent() {
         tokio::fs::create_dir_all(parent).await?;
     }
 
-    let json = serde_json::to_vec_pretty(&account.redacted())?;
-    tokio::fs::write(&path, json).await?;
+    let sanitized = AccountStore {
+        active_id: store.active_id.clone(),
+        accounts: store
+            .accounts
+            .iter()
+            .map(|account| account.redacted())
+            .collect(),
+    };
+
+    let json = serde_json::to_vec_pretty(&sanitized)?;
+    let part = path.with_extension("json.part");
+
+    tokio::fs::write(&part, json).await?;
+
+    if let Err(err) = tokio::fs::rename(&part, &path).await {
+        let _ = tokio::fs::remove_file(&part).await;
+        return Err(err.into());
+    }
 
     Ok(())
 }
 
+/// Hesabı listeye ekler/günceller ve **etkin** yapar.
+pub(crate) async fn upsert_active_account(app: &AppHandle, account: &Account) -> AppResult<()> {
+    let mut store = read_account_store(app).await?;
+
+    store.upsert(account.redacted());
+    store.active_id = Some(account.id.clone());
+
+    save_account_store(app, &store).await
+}
+
 /// Çevrimdışı (crack) giriş: kullanıcı adı + Mojang uyumlu offline UUID.
+///
+/// Aynı kullanıcı adıyla kayıtlı çevrimdışı hesap varsa yeniden kullanılır
+/// (hesap listesi şişmez); Microsoft hesapları korunur.
 #[tauri::command]
 pub async fn auth_login_offline(app: AppHandle, username: String) -> AppResult<Account> {
     let username = username.trim().to_string();
     validate_username(&username)?;
 
-    let account = Account {
-        id: uuid::Uuid::new_v4().to_string(),
-        uuid: Account::offline_uuid(&username),
-        username,
-        account_type: AccountType::Offline,
-        access_token: None,
-        skin_url: None,
-        created_at: chrono::Utc::now().to_rfc3339(),
-        expires_at: None,
-        token_storage: None,
+    let mut store = read_account_store(&app).await?;
+
+    let existing = store
+        .accounts
+        .iter()
+        .find(|account| {
+            account.account_type == AccountType::Offline
+                && account.username.eq_ignore_ascii_case(&username)
+        })
+        .cloned();
+
+    let account = match existing {
+        Some(account) => account,
+        None => Account {
+            id: uuid::Uuid::new_v4().to_string(),
+            uuid: Account::offline_uuid(&username),
+            username,
+            account_type: AccountType::Offline,
+            access_token: None,
+            skin_url: None,
+            created_at: chrono::Utc::now().to_rfc3339(),
+            expires_at: None,
+            token_storage: None,
+        },
     };
 
-    // Önceki Microsoft oturumunun token'ları kalmasın.
-    delete_tokens(&app).await;
-    persist_account(&app, &account).await?;
+    store.upsert(account.redacted());
+    store.active_id = Some(account.id.clone());
+    save_account_store(&app, &store).await?;
 
     Ok(account)
 }
 
-/// Kayıtlı hesabı ve **saklanan token'ları** siler (çıkış).
+/// Etkin hesabın oturumunu kapatır (hesabı ve token'larını kaldırır).
+///
+/// Başka hesap kaldıysa o hesap etkin olur ve döner; hiç kalmadıysa `None`.
 #[tauri::command]
-pub async fn auth_logout(app: AppHandle) -> AppResult<()> {
-    let path = account_file(&app)?;
+pub async fn auth_logout(app: AppHandle) -> AppResult<Option<Account>> {
+    let mut store = read_account_store(&app).await?;
 
-    if tokio::fs::try_exists(&path).await.unwrap_or(false) {
-        tokio::fs::remove_file(&path).await?;
-    }
+    let Some(active) = store.active().cloned() else {
+        return Ok(None);
+    };
 
-    delete_tokens(&app).await;
+    let next = store.remove(&active.id);
 
-    Ok(())
+    save_account_store(&app, &store).await?;
+    delete_tokens(&app, &active.id).await;
+
+    Ok(next.map(|account| account.redacted()))
 }
 
-/// Uygulama açılışında kayıtlı hesabı döndürür (yoksa `None`).
+/// Uygulama açılışında **etkin** hesabı döndürür (yoksa `None`).
 ///
 /// Microsoft hesabında token süresi dolmuş/dolmak üzereyse **otomatik yenileme**
 /// denenir (başarısız olursa mevcut hesapla devam edilir).
@@ -323,6 +495,109 @@ pub async fn auth_get_saved_account(
     Ok(read_valid_account(&app, &state.http)
         .await
         .map(|account| account.redacted()))
+}
+
+/// Kayıtlı hesapları döndürür (token'lar temizlenmiş kopyalar).
+///
+/// Frontend: `invoke("auth_list_accounts")`
+#[tauri::command]
+pub async fn auth_list_accounts(app: AppHandle) -> AppResult<Vec<Account>> {
+    let store = read_account_store(&app).await?;
+
+    Ok(store
+        .accounts
+        .into_iter()
+        .map(|account| account.redacted())
+        .collect())
+}
+
+/// Etkin hesabı değiştirir ve yeni etkin hesabı döndürür.
+///
+/// Token süresi dolmuşsa geçiş sırasında yenilenir; yenileme başarısız olsa da
+/// (çevrimdışı vb.) hesap etkin olur.
+///
+/// Frontend: `invoke("auth_switch_account", { accountId })`
+#[tauri::command]
+pub async fn auth_switch_account(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    account_id: String,
+) -> AppResult<Account> {
+    let mut store = read_account_store(&app).await?;
+
+    if !store
+        .accounts
+        .iter()
+        .any(|account| account.id == account_id)
+    {
+        return Err(AppError::NotFound(format!(
+            "Hesap bulunamadı: {account_id}"
+        )));
+    }
+
+    store.active_id = Some(account_id.clone());
+    save_account_store(&app, &store).await?;
+
+    let account = read_saved_account(&app)
+        .await
+        .ok_or_else(|| AppError::NotFound(format!("Hesap okunamadı: {account_id}")))?;
+
+    let account = if account.account_type == AccountType::Microsoft
+        && token_needs_refresh(account.expires_at.as_deref(), chrono::Utc::now())
+    {
+        refresh_microsoft_account(&app, &state.http)
+            .await
+            .unwrap_or(account)
+    } else {
+        account
+    };
+
+    Ok(account.redacted())
+}
+
+/// Bir hesabı listeden ve token deposundan kalıcı olarak kaldırır.
+///
+/// Kaldırılan hesap etkinse başka hesap etkin olur; dönen değer yeni etkin
+/// hesaptır (hiç hesap kalmadıysa `None`).
+///
+/// Frontend: `invoke("auth_remove_account", { accountId })`
+#[tauri::command]
+pub async fn auth_remove_account(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    account_id: String,
+) -> AppResult<Option<Account>> {
+    let mut store = read_account_store(&app).await?;
+
+    if !store
+        .accounts
+        .iter()
+        .any(|account| account.id == account_id)
+    {
+        return Err(AppError::NotFound(format!(
+            "Hesap bulunamadı: {account_id}"
+        )));
+    }
+
+    let next = store.remove(&account_id);
+
+    save_account_store(&app, &store).await?;
+    delete_tokens(&app, &account_id).await;
+
+    // Yeni etkin hesabın token'ı gerekiyorsa yenile (hata olsa da devam).
+    if let Some(account) = next {
+        if account.account_type == AccountType::Microsoft
+            && token_needs_refresh(account.expires_at.as_deref(), chrono::Utc::now())
+        {
+            if let Ok(refreshed) = refresh_microsoft_account(&app, &state.http).await {
+                return Ok(Some(refreshed.redacted()));
+            }
+        }
+
+        return Ok(Some(account.redacted()));
+    }
+
+    Ok(None)
 }
 
 /// Kayıtlı hesabı döner; Microsoft hesabında token süresi dolmak üzereyse
@@ -349,22 +624,16 @@ pub async fn read_valid_account(app: &AppHandle, http: &reqwest::Client) -> Opti
 
 /// Komut dışından da kullanılabilen hesap okuma (oyun başlatma akışı için).
 ///
-/// Microsoft hesabında `access_token` keyring'den (veya geri dönüş dosyasından)
-/// yüklenir; böylece token `account.json`'da hiçbir zaman düz metin durmaz.
+/// **Etkin** hesabı döndürür; Microsoft hesabında `access_token` hesap başına
+/// keyring girdisinden (`microsoft-tokens-<id>`) yüklenir — böylece token
+/// `accounts.json`'da hiçbir zaman düz metin durmaz.
 pub async fn read_saved_account(app: &AppHandle) -> Option<Account> {
-    let path = account_file(app).ok()?;
+    let store = read_account_store(app).await.ok()?;
 
-    if !tokio::fs::try_exists(&path).await.unwrap_or(false) {
-        return None;
-    }
-
-    let bytes = tokio::fs::read(&path).await.ok()?;
-
-    // Bozuk dosya uygulamayı kilitlemesin: sessizce yok say.
-    let mut account = serde_json::from_slice::<Account>(&bytes).ok()?;
+    let mut account = store.active()?.clone();
 
     if account.account_type == AccountType::Microsoft {
-        if let Some(tokens) = load_tokens(app).await {
+        if let Some(tokens) = load_tokens(app, &account.id).await {
             account.access_token = Some(tokens.access_token);
             if tokens.expires_at.is_some() {
                 account.expires_at = tokens.expires_at;
@@ -745,14 +1014,31 @@ async fn complete_microsoft_login(
         (chrono::Utc::now() + chrono::Duration::seconds(seconds as i64)).to_rfc3339()
     });
 
+    let uuid = Account::dashed_uuid(&profile.id);
+
+    // Aynı Minecraft hesabı zaten listede varsa `id`/`created_at` korunur
+    // (çoklu hesapta yeniden giriş yeni kayıt oluşturmaz, mevcut hesabı tazeler).
+    let existing = read_account_store(app).await.ok().and_then(|store| {
+        store.accounts.into_iter().find(|account| {
+            account.account_type == AccountType::Microsoft
+                && account.uuid.eq_ignore_ascii_case(&uuid)
+        })
+    });
+
     let mut account = Account {
-        id: uuid::Uuid::new_v4().to_string(),
-        uuid: Account::dashed_uuid(&profile.id),
+        id: existing
+            .as_ref()
+            .map(|account| account.id.clone())
+            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
+        uuid,
         username: profile.name.clone(),
         account_type: AccountType::Microsoft,
         access_token: Some(login.access_token.clone()),
         skin_url: profile.skin_url(),
-        created_at: chrono::Utc::now().to_rfc3339(),
+        created_at: existing
+            .as_ref()
+            .map(|account| account.created_at.clone())
+            .unwrap_or_else(|| chrono::Utc::now().to_rfc3339()),
         expires_at: expires_at.clone(),
         token_storage: None,
     };
@@ -763,12 +1049,12 @@ async fn complete_microsoft_login(
         expires_at,
     };
 
-    // Token'lar keyring'e (gerekirse dosya geri dönüşüne) gider.
-    let storage = save_tokens(app, &tokens).await?;
+    // Token'lar hesap başına keyring girdisine (gerekirse geri dönüş dosyasına) gider.
+    let storage = save_tokens(app, &account.id, &tokens).await?;
     account.token_storage = Some(storage);
 
-    // `account.json` **token'sız** yazılır.
-    persist_account(app, &account).await?;
+    // Hesap listesine **token'sız** eklenir ve etkin yapılır.
+    upsert_active_account(app, &account).await?;
 
     Ok(account)
 }
@@ -907,7 +1193,7 @@ pub(crate) async fn refresh_microsoft_account(
         ));
     }
 
-    let tokens = load_tokens(app).await.ok_or_else(|| {
+    let tokens = load_tokens(app, &saved.id).await.ok_or_else(|| {
         AppError::NotFound(
             "Saklanan Microsoft token'ları bulunamadı. Lütfen yeniden giriş yapın.".to_string(),
         )
@@ -948,10 +1234,10 @@ pub(crate) async fn refresh_microsoft_account(
 
     let mut refreshed = complete_microsoft_login(app, http, ms_access_token, next_refresh).await?;
 
-    // Kimlik ve oluşturulma tarihi korunur.
+    // Kimlik ve oluşturulma tarihi korunur; hesap listesinde güncellenir.
     refreshed.id = saved.id;
     refreshed.created_at = saved.created_at;
-    persist_account(app, &refreshed).await?;
+    upsert_active_account(app, &refreshed).await?;
 
     Ok(refreshed)
 }

@@ -115,6 +115,12 @@ interface LauncherState {
   logout: () => Promise<void>;
   restoreAccount: () => Promise<void>;
 
+  /* Çoklu hesap (accounts.json) */
+  accounts: Account[];
+  loadAccounts: () => Promise<void>;
+  switchAccount: (accountId: string) => Promise<void>;
+  removeAccount: (accountId: string) => Promise<void>;
+
   /* Microsoft girişi (cihaz kodu akışı) */
   msDeviceCode: MsDeviceCode | null;
   msLoginStatus: MsLoginStatus;
@@ -441,6 +447,9 @@ const pollMsDeviceCode = async (deviceCode: string) => {
       isStartingMsLogin: false,
       isLoggingIn: false,
     });
+
+    // Çoklu hesap listesi yeni hesapla birlikte güncellenir.
+    void useLauncherStore.getState().loadAccounts();
   } catch (err) {
     clearMsPollTimer();
     useLauncherStore.setState({
@@ -464,6 +473,7 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
 
   /* -------------------------------- Hesap -------------------------------- */
   account: null,
+  accounts: [],
   isLoggingIn: false,
 
   loginOffline: async (username) => {
@@ -494,11 +504,19 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
         msDeviceCode: null,
         msLoginStatus: "idle",
       });
+
+      await get().loadAccounts();
     } catch (err) {
       set({ error: toErrorMessage(err), isLoggingIn: false });
     }
   },
 
+  /**
+   * Etkin hesabın oturumunu kapatır.
+   *
+   * Rust tarafı hesabı ve token'larını kaldırır; başka hesap kaldıysa o hesap
+   * etkin olur ve döner (yoksa `null`).
+   */
   logout: async () => {
     clearMsPollTimer();
 
@@ -508,8 +526,10 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
     }
 
     try {
-      await invoke("auth_logout");
-      set({ account: null, msDeviceCode: null, msLoginStatus: "idle" });
+      const next = await invoke<Account | null>("auth_logout");
+      set({ account: next, msDeviceCode: null, msLoginStatus: "idle" });
+
+      await get().loadAccounts();
     } catch (err) {
       set({ error: toErrorMessage(err) });
     }
@@ -523,6 +543,58 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       if (account) set({ account });
     } catch {
       // Kayıtlı hesap yoksa sessizce devam et.
+    }
+
+    await get().loadAccounts();
+  },
+
+  /* -------------------------- Çoklu hesap -------------------------------- */
+  loadAccounts: async () => {
+    if (!isTauriRuntime()) return;
+
+    try {
+      const accounts = await invoke<Account[]>("auth_list_accounts");
+      set({ accounts });
+    } catch {
+      // Hesap listesi okunamazsa sessizce devam et.
+    }
+  },
+
+  /** Kayıtlı hesaplar arasında geçiş yapar (token gerekirse yenilenir). */
+  switchAccount: async (accountId) => {
+    if (!isTauriRuntime()) {
+      set({ error: DEFAULT_ERROR });
+      return;
+    }
+
+    set({ error: null });
+
+    try {
+      const account = await invoke<Account>("auth_switch_account", { accountId });
+      set({ account });
+
+      await get().loadAccounts();
+    } catch (err) {
+      set({ error: toErrorMessage(err) });
+    }
+  },
+
+  /** Bir hesabı (token'larıyla birlikte) listeden kaldırır. */
+  removeAccount: async (accountId) => {
+    if (!isTauriRuntime()) {
+      set({ error: DEFAULT_ERROR });
+      return;
+    }
+
+    set({ error: null });
+
+    try {
+      const next = await invoke<Account | null>("auth_remove_account", { accountId });
+      set({ account: next });
+
+      await get().loadAccounts();
+    } catch (err) {
+      set({ error: toErrorMessage(err) });
     }
   },
 

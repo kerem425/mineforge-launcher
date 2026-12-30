@@ -7,6 +7,7 @@ import {
   LoaderCircle,
   MemoryStick,
   RefreshCw,
+  Trash2,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import GameConsole from "@/components/GameConsole";
@@ -51,6 +52,9 @@ export default function HomePage() {
   const account = useLauncherStore((state) => state.account);
   const language = useLauncherStore((state) => state.language);
   const appVersion = useLauncherStore((state) => state.appVersion);
+  const accounts = useLauncherStore((state) => state.accounts);
+  const switchAccount = useLauncherStore((state) => state.switchAccount);
+  const removeAccount = useLauncherStore((state) => state.removeAccount);
   const instances = useLauncherStore((state) => state.instances);
   const memoryMb = useLauncherStore((state) => state.memoryMb);
   const javaInstallations = useLauncherStore((state) => state.javaInstallations);
@@ -255,6 +259,72 @@ export default function HomePage() {
                   <p className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[10px] leading-relaxed text-amber-200/90">
                     {t("home.session.keyringWarning")}
                   </p>
+                ) : null}
+
+                {/* Çoklu hesap listesi */}
+                {accounts.length > 0 ? (
+                  <div className="mt-5 border-t border-white/5 pt-4">
+                    <p className="text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
+                      {t("home.accounts.title")} ({accounts.length})
+                    </p>
+
+                    <ul className="mt-2 space-y-1.5">
+                      {accounts.map((item) => {
+                        const isActive = item.id === account.id;
+
+                        return (
+                          <li
+                            key={item.id}
+                            className={[
+                              "flex items-center gap-2 rounded-lg border px-2.5 py-2",
+                              isActive
+                                ? "border-forge-500/40 bg-forge-500/10"
+                                : "border-white/5 bg-slate-950/40",
+                            ].join(" ")}
+                          >
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-xs font-medium text-slate-200">
+                                {item.username}
+                              </p>
+                              <p className="text-[10px] tracking-wider text-slate-500 uppercase">
+                                {item.accountType === "offline"
+                                  ? t("sidebar.offline")
+                                  : t("sidebar.microsoft")}
+                                {isActive ? ` · ${t("home.accounts.active")}` : ""}
+                              </p>
+                            </div>
+
+                            {isActive ? null : (
+                              <button
+                                type="button"
+                                onClick={() => void switchAccount(item.id)}
+                                className="shrink-0 rounded-md border border-white/10 px-2 py-1 text-[10px] font-medium text-slate-300 transition-colors hover:border-forge-500/40 hover:text-forge-300"
+                              >
+                                {t("home.accounts.use")}
+                              </button>
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={() => void removeAccount(item.id)}
+                              title={t("home.accounts.remove")}
+                              className="shrink-0 rounded-md border border-white/10 p-1 text-slate-500 transition-colors hover:border-red-500/30 hover:text-red-400"
+                            >
+                              <Trash2 className="size-3" />
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+
+                    <p className="mt-2.5 text-[10px] leading-relaxed text-slate-500">
+                      {t("home.accounts.addHint")}
+                    </p>
+
+                    <div className="mt-3">
+                      <MicrosoftLoginCard />
+                    </div>
+                  </div>
                 ) : null}
               </section>
             </>

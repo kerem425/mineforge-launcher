@@ -160,11 +160,14 @@ Rust parametreleri `snake_case`, JS tarafı `camelCase` gönderir (Tauri otomati
 | Komut | Parametreler | Dönüş |
 | --- | --- | --- |
 | `auth_login_offline` | `username` | `Account` |
-| `auth_logout` | — | `()` |
+| `auth_logout` | — | `Account \| null` (etkin hesap kaldırılır; yenisi döner) |
 | `auth_get_saved_account` | — | `Account \| null` |
 | `auth_microsoft_start` | — | `MsDeviceCode` |
 | `auth_microsoft_poll` | `deviceCode` | `MsPollStatus` (`pending` \| `complete`) |
 | `auth_microsoft_refresh` | — | `Account` |
+| `auth_list_accounts` | — | `Account[]` |
+| `auth_switch_account` | `accountId` | `Account` |
+| `auth_remove_account` | `accountId` | `Account \| null` |
 | `downloader_download_file` | `url`, `destPath`, `expectedSha1?`, `taskId?` | `DownloadResult` |
 | `downloader_verify_sha1` | `path`, `expected` | `Sha1Check` |
 | `java_detect_installations` | — | `JavaInstallation[]` |
@@ -245,11 +248,21 @@ Azure Portal'da uygulama: *Kimlik doğrulama → Genel istemci akışlarına izi
 5. MineForge → **Ayarlar → Microsoft hesabı** → yapıştırın → **Kaydet**
 6. **Kütüphane → Microsoft ile Giriş Yap** → kod + `microsoft.com/link`
 
-Token'lar **OS keyring**'inde saklanır (`com.mineforge.launcher` / `microsoft-tokens`):
-Windows Credential Manager, macOS Keychain veya Linux Secret Service. Keyring kullanılamazsa
-`app_config_dir/tokens.fallback.json` dosyasına (Unix'te `0600` izinleriyle) yazılır ve hesap
-`tokenStorage: "file"` olarak işaretlenip arayüzde uyarı gösterilir. `account.json` dosyası
-**hiçbir zaman** `access_token` / `refresh_token` içermez.
+Token'lar **OS keyring**'inde **hesap başına ayrı girdide** saklanır
+(`com.mineforge.launcher` / `microsoft-tokens-<account.id>`): Windows Credential Manager,
+macOS Keychain veya Linux Secret Service. Keyring kullanılamazsa
+`app_config_dir/tokens.fallback.<account.id>.json` dosyasına (Unix'te `0600` izinleriyle)
+yazılır ve hesap `tokenStorage: "file"` olarak işaretlenip arayüzde uyarı gösterilir.
+**`accounts.json` dosyası hiçbir zaman** `access_token` / `refresh_token` içermez (yalnızca
+`Account::redacted()` kopyaları).
+
+**Çoklu hesap:** hesaplar `app_config_dir/accounts.json` içinde
+`{ activeId, accounts[] }` olarak tutulur. Tek hesap döneminden kalan `account.json` ilk
+okumada otomatik olarak bu biçime **göç ettirilir** (eski `microsoft-tokens` keyring girdisi
+de hesap başına anahtara taşınıp silinir). Komutlar: `auth_list_accounts`,
+`auth_switch_account`, `auth_remove_account`; `auth_logout` etkin hesabı kaldırır ve kalan
+ilk hesabı döner. Arayüzde **Kütüphane → Oturum** panelindeki *Hesaplar (N)* listesinden
+hesap değiştirilir, kaldırılır ya da aynı panelden yeni Microsoft hesabı eklenir.
 
 **Oturum yenileme:** `read_valid_account` (`auth_get_saved_account` ve `launcher_launch_instance`
 tarafından kullanılır) token süresi dolmuşsa veya 5 dakikalık güvenlik payı içindeyse

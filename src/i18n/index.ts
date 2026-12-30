@@ -73,6 +73,12 @@ const tr: Dict = {
   "home.session.refreshTitle": "Oturum token'larını yenile",
   "home.session.keyringWarning":
     "Sistem güvenlik kasası (keyring) kullanılamadı; token'lar kısıtlı izinli bir dosyaya yazıldı. Güvenlik için işletim sisteminizin kimlik bilgisi yöneticisini etkinleştirmeniz önerilir.",
+  "home.accounts.title": "Hesaplar",
+  "home.accounts.active": "Etkin",
+  "home.accounts.use": "Kullan",
+  "home.accounts.remove": "Hesabı kaldır",
+  "home.accounts.addHint":
+    "Başka bir Microsoft hesabı eklemek için aşağıdaki girişi kullanın; hesap listeye eklenir ve etkin olur.",
   "home.roadmap": "Yol haritası",
   "home.roadmap.1": "Faz 1 — Sürüm yöneticisi + indirme motoru (SHA1)",
   "home.roadmap.2": "Faz 2 — Java tespiti + oyun başlatma",
@@ -476,6 +482,12 @@ const en: Dict = {
   "home.session.refreshTitle": "Refresh session tokens",
   "home.session.keyringWarning":
     "The system keyring is unavailable; tokens were written to a restricted file. For better security, enable your operating system's credential manager.",
+  "home.accounts.title": "Accounts",
+  "home.accounts.active": "Active",
+  "home.accounts.use": "Use",
+  "home.accounts.remove": "Remove account",
+  "home.accounts.addHint":
+    "Use the sign-in below to add another Microsoft account; it is added to the list and becomes active.",
   "home.roadmap": "Roadmap",
   "home.roadmap.1": "Phase 1 — Version manager + download engine (SHA1)",
   "home.roadmap.2": "Phase 2 — Java detection + game launch",

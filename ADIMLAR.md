@@ -581,21 +581,41 @@ Test profili ve geçici `.mrpack` silindi.
 
 ---
 
-## ADIM 11 — Çoklu hesap desteği  ·  [ ] P2
+## ADIM 11 — Çoklu hesap desteği  ·  [x] P2
 
 **Hedef:** Birden fazla Microsoft/çevrimdışı hesap arasında hızlı geçiş.
 
 **Görevler:**
-- [ ] `accounts.json` (liste) + `activeAccountId`; `account.json` geriye uyumlu
-      (ilk açılışta taşı).
-- [ ] Keyring anahtarı hesap başına: `microsoft-tokens-<uuid>` (eski
-      `microsoft-tokens` bir kez taşınır).
-- [ ] `auth_list_accounts`, `auth_set_active_account`, `auth_remove_account`.
-- [ ] Sidebar: hesap değiştirici (dropdown + "Hesap ekle").
-- [ ] Testler: liste gidiş-dönüşü, migration.
+- [x] `accounts.json` (`{ activeId, accounts[] }`) + `account.json` **göçü**:
+      ilk okumada eski tek hesap dosyası yeni listeye taşınır ve silinir.
+- [x] Keyring anahtarı hesap başına: **`microsoft-tokens-<account.id>`**;
+      eski `microsoft-tokens` girdisi göç sırasında taşınıp silinir.
+      Geri dönüş dosyası da hesap başına: `tokens.fallback.<id>.json`.
+- [x] `auth_list_accounts`, **`auth_switch_account`**, `auth_remove_account`;
+      `auth_logout` artık **etkin hesabı** kaldırır ve yeni etkin hesabı döner.
+- [x] `Account` dedupe: aynı Minecraft UUID'si ile yeniden giriş yeni kayıt
+      açmaz (`id`/`createdAt` korunur); aynı adlı çevrimdışı hesap yeniden
+      kullanılır.
+- [x] Arayüz: Kütüphane → Oturum panelinde **Hesaplar (N)** listesi
+      (etkin rozeti, **Kullan** ile geçiş, 🗑 ile kaldırma) + **"Hesap ekle"**
+      için Microsoft girişi aynı panelde.
+- [x] Testler: `upsert` / `active` (yoksa ilk hesap) / `remove` (etkinlik devri)
+      + `AccountStore` JSON camelCase gidiş-dönüşü → toplam **129 test**
 
-**Kabul kriteri:** İki hesapla giriş yapılıyor; Sidebar'dan geçiş yapıldığında
-"Oyna" seçili hesapla başlatıyor.
+**Kabul kriteri:** İki hesapla giriş yapılıyor; geçiş yapıldığında "Oyna" seçili
+hesapla başlatıyor.
+
+**Canlı doğrulama (`npm run dev` + debug exe + CDP):**
+
+| Adım | Sonuç |
+|---|---|
+| Eski `account.json` (N3DZZ, offline) ile açılış | **Göç**: `accounts.json` oluştu (`activeId` = eski hesap), `account.json` silindi |
+| `loginOffline("IkinciHesap")` | liste `[N3DZZ, IkinciHesap]`, etkin = IkinciHesap |
+| `switchAccount(N3DZZ)` | etkin = N3DZZ (liste aynı) |
+| `removeAccount(IkinciHesap)` | liste `[N3DZZ]`, etkin N3DZZ (hata yok) |
+| UI (Kütüphane → Oturum) | "HESAPLAR (1)" bölümü + *Etkin* rozeti + ekleme ipucu görünüyor |
+
+Test verisi temizlendi (N3DZZ etkin hesap olarak kaldı).
 
 ---
 
