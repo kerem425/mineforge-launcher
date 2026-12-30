@@ -737,6 +737,19 @@ export interface LaunchExit {
   crashAnalysis: CrashAnalysis;
 }
 
+/** Profilin `crash-reports/*.txt` dosyasından okunan özet (`instances_read_crash_report`). */
+export interface CrashReport {
+  fileName: string;
+  /** Dosyanın tam yolu (klasörde göstermek / açmak için). */
+  path: string;
+  /** Son değiştirilme (RFC 3339). */
+  modifiedAt: string | null;
+  size: number;
+  /** İlk satırlar (en fazla 20). */
+  preview: string[];
+  lineCount: number;
+}
+
 
 /* ------------------------------ Güncelleme (updater) --------------------- */
 

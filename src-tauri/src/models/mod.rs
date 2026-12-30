@@ -21,7 +21,7 @@ pub mod version_detail;
 pub use account::{Account, AccountStore, AccountType, MsDeviceCode, MsPollStatus, TokenStorage};
 pub use download::{DownloadProgress, DownloadResult, Sha1Check};
 pub use install::{InstallProgress, InstallResult, InstallStage};
-pub use instance::{Instance, InstanceStore, LoaderKind, INSTANCE_SUB_DIRS};
+pub use instance::{CrashReport, Instance, InstanceStore, LoaderKind, INSTANCE_SUB_DIRS};
 pub use java::{JavaInstallProgress, JavaInstallResult, JavaInstallStage, JavaInstallation};
 pub use launch::{
     CrashAnalysis, CrashSeverity, LaunchExit, LaunchOutputLine, LaunchRequest, LaunchResult,

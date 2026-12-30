@@ -209,6 +209,8 @@ const tr: Dict = {
   "console.durationSeconds": "{seconds} sn",
   "console.empty":
     "Oyun başlatıldığında çıktı burada canlı olarak görünecek. \"Oyna\" ile başlatın.",
+  "console.crashReportOpen": "Raporu aç",
+  "console.crashReportPreview": "Rapor önizlemesi ({shown}/{total} satır)",
 
   /* --------------------- Rust ilerleme mesajları (i18n) ------------------ */
   "install.stage.preparing": "Hazırlanıyor...",
@@ -633,6 +635,8 @@ const en: Dict = {
   "console.durationSeconds": "{seconds}s",
   "console.empty":
     "Output will appear here live once the game starts. Press \"Play\" to launch.",
+  "console.crashReportOpen": "Open report",
+  "console.crashReportPreview": "Report preview ({shown}/{total} lines)",
 
   /* ------------------- Rust progress messages (i18n) --------------------- */
   "install.stage.preparing": "Preparing...",

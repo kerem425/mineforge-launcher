@@ -6,6 +6,7 @@ import {
   ChevronDown,
   Copy,
   Eraser,
+  FileText,
   LoaderCircle,
   Terminal,
 } from "lucide-react";
@@ -31,8 +32,10 @@ export default function GameConsole() {
   const consoleLines = useLauncherStore((state) => state.consoleLines);
   const runningInstanceId = useLauncherStore((state) => state.runningInstanceId);
   const lastLaunchExit = useLauncherStore((state) => state.lastLaunchExit);
+  const lastCrashReport = useLauncherStore((state) => state.lastCrashReport);
   const instances = useLauncherStore((state) => state.instances);
   const clearConsole = useLauncherStore((state) => state.clearConsole);
+  const openInstanceFolder = useLauncherStore((state) => state.openInstanceFolder);
 
   const formatDuration = (durationMs: number): string => {
     const totalSeconds = Math.round(durationMs / 1000);
@@ -204,6 +207,42 @@ export default function GameConsole() {
                     ? ` · ${t("console.duration", { duration: formatDuration(lastLaunchExit.durationMs) })}`
                     : ""}
                 </p>
+
+                {/* crash-reports/*.txt özeti: ilk 20 satır + klasörü aç */}
+                {lastCrashReport ? (
+                  <div className="mt-3 rounded-lg border border-white/10 bg-slate-950/50 p-3">
+                    <div className="flex items-center gap-2">
+                      <FileText className="size-3.5 shrink-0 text-red-300" />
+                      <span className="min-w-0 flex-1 truncate font-mono text-[10px] text-slate-300">
+                        {lastCrashReport.fileName}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void openInstanceFolder(
+                            lastLaunchExit?.instanceId ?? "",
+                            "crash-reports",
+                          )
+                        }
+                        className="shrink-0 rounded-md border border-white/10 px-2 py-1 text-[10px] font-medium text-slate-300 transition-colors hover:text-slate-100"
+                      >
+                        {t("console.crashReportOpen")}
+                      </button>
+                    </div>
+
+                    <details className="mt-2">
+                      <summary className="cursor-pointer text-[10px] text-slate-400 select-none hover:text-slate-300">
+                        {t("console.crashReportPreview", {
+                          shown: lastCrashReport.preview.length,
+                          total: lastCrashReport.lineCount,
+                        })}
+                      </summary>
+                      <pre className="mt-2 max-h-40 overflow-auto rounded-md bg-slate-950/70 p-2 font-mono text-[10px] leading-relaxed whitespace-pre-wrap text-slate-400">
+                        {lastCrashReport.preview.join("\n")}
+                      </pre>
+                    </details>
+                  </div>
+                ) : null}
               </div>
             </div>
           </div>

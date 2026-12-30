@@ -145,6 +145,7 @@ pub fn run() {
             instances::instances_update_settings,
             instances::instances_open_folder,
             instances::instances_sub_dirs,
+            instances::instances_read_crash_report,
             instances::instances_list_mods,
             instances::mods_toggle_mod,
             instances::mods_delete_mod,

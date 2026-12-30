@@ -3,8 +3,17 @@
 use serde::{Deserialize, Serialize};
 
 /// Profil içinde hazırlanan izole alt klasörler.
-pub const INSTANCE_SUB_DIRS: [&str; 5] =
-    ["mods", "resourcepacks", "shaderpacks", "config", "saves"];
+///
+/// `crash-reports` oyun tarafından oluşturulur; burada yalnızca
+/// `instances_open_folder` ile açılabilmesi için listeye dahildir.
+pub const INSTANCE_SUB_DIRS: [&str; 6] = [
+    "mods",
+    "resourcepacks",
+    "shaderpacks",
+    "config",
+    "saves",
+    "crash-reports",
+];
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -105,4 +114,25 @@ impl Default for InstanceStore {
             instances: Vec::new(),
         }
     }
+}
+
+/// `crash-reports/*.txt` dosyasından okunan özet (`instances_read_crash_report`).
+///
+/// Oyun çöktüğünde Minecraft bu klasöre ayrıntılı bir metin raporu yazar;
+/// UI çökme kartında ilk satırları gösterip "raporu aç" bağlantısı sunar.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CrashReport {
+    /// Dosya adı (ör. `crash-2026-12-30_21.14.03-client.txt`).
+    pub file_name: String,
+    /// Dosyanın tam yolu.
+    pub path: String,
+    /// Son değiştirilme zamanı (RFC 3339).
+    pub modified_at: Option<String>,
+    /// Dosya boyutu (bayt).
+    pub size: u64,
+    /// Dosyanın ilk satırları (en fazla `CRASH_PREVIEW_LINES`).
+    pub preview: Vec<String>,
+    /// Toplam satır sayısı.
+    pub line_count: usize,
 }

@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   Account,
+  CrashReport,
   InstallProgress,
   InstallResult,
   InstalledMod,
@@ -255,6 +256,10 @@ interface LauncherState {
   lastLaunchExit: LaunchExit | null;
   launchInstance: (instanceId: string) => Promise<LaunchResult | null>;
   clearConsole: () => void;
+  /** Çökme sonrası `crash-reports/*.txt` özeti (yoksa `null`). */
+  lastCrashReport: CrashReport | null;
+  /** Profilin en yeni çökme raporunu okur (`instances_read_crash_report`). */
+  loadCrashReport: (instanceId: string) => Promise<void>;
 
   /* Profil ayarları / klasör */
   openInstanceFolder: (instanceId: string, subDir?: string | null) => Promise<void>;
@@ -1614,6 +1619,7 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
   runningInstanceId: null,
   consoleLines: [],
   lastLaunchExit: null,
+  lastCrashReport: null,
 
   launchInstance: async (instanceId) => {
     if (!isTauriRuntime()) {
@@ -1627,6 +1633,7 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       // Yeni oturum: konsol ve önceki çıkış bilgisi temizlenir.
       consoleLines: [],
       lastLaunchExit: null,
+      lastCrashReport: null,
       // Yükleyici otomatik onarımı gerekirse ilerlemesi burada görünür.
       loaderProgress: null,
     });
@@ -1653,7 +1660,20 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
 
   clearConsole: () => {
     resetConsoleBuffer();
-    set({ consoleLines: [], lastLaunchExit: null });
+    set({ consoleLines: [], lastLaunchExit: null, lastCrashReport: null });
+  },
+
+  loadCrashReport: async (instanceId) => {
+    if (!isTauriRuntime()) return;
+
+    try {
+      const report = await invoke<CrashReport | null>("instances_read_crash_report", {
+        instanceId,
+      });
+      set({ lastCrashReport: report });
+    } catch {
+      // Rapor okunamazsa sessizce geç — çökme analizi zaten gösteriliyor.
+    }
   },
 
   /* ------------------------ Profil ayarları / klasör --------------------- */
@@ -1741,6 +1761,12 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
         runningInstanceId: null,
         lastLaunchExit: exit,
       });
+
+      // Çökme tespit edildiyse profil klasöründeki en yeni raporu oku
+      // (`crash-reports/*.txt`) — çökme kartında önizleme + "raporu aç" görünür.
+      if (exit.crashAnalysis?.isCrash) {
+        void useLauncherStore.getState().loadCrashReport(exit.instanceId);
+      }
 
       void useLauncherStore.getState().refreshInstances();
     });

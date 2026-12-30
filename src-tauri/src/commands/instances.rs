@@ -16,7 +16,7 @@ use crate::error::{AppError, AppResult};
 use crate::models::mods::{
     base_mod_name, display_mod_name, is_disabled_jar, is_mod_file, InstalledMod, DISABLED_SUFFIX,
 };
-use crate::models::{Instance, InstanceStore, LoaderKind, INSTANCE_SUB_DIRS};
+use crate::models::{CrashReport, Instance, InstanceStore, LoaderKind, INSTANCE_SUB_DIRS};
 
 const STORE_FILE: &str = "instances.json";
 
@@ -571,6 +571,111 @@ pub async fn mods_delete_mod(
     Ok(())
 }
 
+/* ---------------------------- Çökme raporları ----------------------------- */
+
+/// Çökme kartında gösterilecek önizleme satırı sayısı.
+const CRASH_PREVIEW_LINES: usize = 20;
+
+/// `crash-reports/*.txt` içeriğinden özet üretir (saf, test edilebilir).
+fn build_crash_report(
+    file_name: String,
+    path: PathBuf,
+    modified_at: Option<String>,
+    size: u64,
+    content: &str,
+) -> CrashReport {
+    let preview: Vec<String> = content
+        .lines()
+        .take(CRASH_PREVIEW_LINES)
+        .map(str::to_string)
+        .collect();
+
+    CrashReport {
+        file_name,
+        path: path.to_string_lossy().to_string(),
+        modified_at,
+        size,
+        preview,
+        line_count: content.lines().count(),
+    }
+}
+
+/// Profildeki en yeni `crash-reports/*.txt` dosyasını okur.
+///
+/// Rapor yoksa `None` döner (hata değildir — oyun hiç çökmemiş olabilir).
+///
+/// Frontend: `invoke("instances_read_crash_report", { instanceId })`
+#[tauri::command]
+pub async fn instances_read_crash_report(
+    app: AppHandle,
+    instance_id: String,
+) -> AppResult<Option<CrashReport>> {
+    if !is_safe_id(&instance_id) {
+        return Err(AppError::Config(format!(
+            "Geçersiz profil kimliği: {instance_id}"
+        )));
+    }
+
+    let dir = instance_dir(&app, &instance_id)?.join("crash-reports");
+
+    if !tokio::fs::try_exists(&dir).await.unwrap_or(false) {
+        return Ok(None);
+    }
+
+    // En yeni rapor: dizini tara (dosya sayısı küçüktür, `read_dir` yeterli).
+    let mut newest: Option<(std::time::SystemTime, PathBuf)> = None;
+    let mut entries = tokio::fs::read_dir(&dir).await?;
+
+    while let Some(entry) = entries.next_entry().await? {
+        let path = entry.path();
+
+        let is_report = path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("txt"));
+
+        if !is_report {
+            continue;
+        }
+
+        let Ok(meta) = entry.metadata().await else {
+            continue;
+        };
+
+        if !meta.is_file() {
+            continue;
+        }
+
+        let modified = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
+
+        if newest.as_ref().is_none_or(|(best, _)| modified > *best) {
+            newest = Some((modified, path));
+        }
+    }
+
+    let Some((modified, path)) = newest else {
+        return Ok(None);
+    };
+
+    let meta = tokio::fs::metadata(&path).await?;
+    let content = tokio::fs::read_to_string(&path).await.unwrap_or_default();
+
+    let file_name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_default();
+
+    let modified_at = Some(chrono::DateTime::<chrono::Utc>::from(modified).to_rfc3339());
+
+    Ok(Some(build_crash_report(
+        file_name,
+        path,
+        modified_at,
+        meta.len(),
+        &content,
+    )))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -614,5 +719,42 @@ mod tests {
         assert_eq!(display_mod_name("iris-1.8.0.jar.disabled"), "iris");
         // Sürüm bilgisi olmayan isimler olduğu gibi kalır.
         assert_eq!(display_mod_name("jei.jar"), "jei");
+    }
+
+    #[test]
+    fn cokme_raporu_ozeti_ilk_satirlari_alir() {
+        let content = "---- Minecraft Crash Report ----\nTime: 2026-12-30\nDescription: Rendering overlay\n\nMore lines\n";
+        let report = build_crash_report(
+            "crash-2026-12-30.txt".to_string(),
+            PathBuf::from("/tmp/crash-reports/crash-2026-12-30.txt"),
+            Some("2026-12-30T21:14:03Z".to_string()),
+            123,
+            content,
+        );
+
+        assert_eq!(report.file_name, "crash-2026-12-30.txt");
+        assert_eq!(report.preview.len(), 5);
+        assert_eq!(report.preview[0], "---- Minecraft Crash Report ----");
+        assert_eq!(report.line_count, 5);
+        assert_eq!(report.size, 123);
+    }
+
+    #[test]
+    fn cokme_raporu_onizlemesi_yirmi_satirla_sinirlanir() {
+        let content = (1..=50)
+            .map(|i| format!("satir {i}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let report = build_crash_report(String::new(), PathBuf::from("x.txt"), None, 1, &content);
+
+        assert_eq!(report.preview.len(), CRASH_PREVIEW_LINES);
+        assert_eq!(report.preview[19], "satir 20");
+        assert_eq!(report.line_count, 50);
+        assert!(report.modified_at.is_none());
+    }
+
+    #[test]
+    fn alt_klasor_listesi_cokme_raporlarini_icerir() {
+        assert!(INSTANCE_SUB_DIRS.contains(&"crash-reports"));
     }
 }
