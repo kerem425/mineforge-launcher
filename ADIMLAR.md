@@ -558,6 +558,10 @@ Sonuc: 5 gecti, 0 basarisiz
 `cargo fmt --all -- --check` ✔ · `cargo check --all-targets` ✔ (0 uyarı) ·
 `cargo test --lib` → **131 passed / 0 failed** · `npm run build` ✔
 
+**CI (GitHub Actions, `smoke.yml` — `workflow_dispatch`, run 52823686907):**
+`completed/success` · 5 senaryo `[PASS]` · *Sonuc: 5 gecti, 0 basarisiz* ·
+Rust release derlemesi `--features tauri/custom-protocol` ile 6m 29s.
+
 ---
 
 ## ADIM 10 — Modpack arama + `.mrpack` dışa aktarma  ·  [x] P2
