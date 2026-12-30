@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
 use crate::error::{AppError, AppResult};
-use crate::models::{LauncherSettings, SettingsPatch};
+use crate::models::{LauncherSettings, SettingsPatch, WindowState};
 
 const SETTINGS_FILE: &str = "settings.json";
 
@@ -116,6 +116,23 @@ pub async fn save_settings(app: &AppHandle, settings: &LauncherSettings) -> AppR
     let path = settings_path(app)?;
 
     write_settings_file(&path, settings).await
+}
+
+/// Son pencere durumunu (boyut/konum) `settings.json`'a yazar.
+///
+/// Pencere olaylarından (`lib.rs` → `on_window_event`) çağrılır;
+/// `settings_update` ile aynı kilit (`SETTINGS_LOCK`) altında çalıştığı için
+/// eşzamanlı ayar güncellemeleriyle yarışmaz.
+pub async fn save_window_state(app: &AppHandle, window: &WindowState) -> AppResult<()> {
+    let path = settings_path(app)?;
+    let patch = SettingsPatch {
+        window: Some(window.clone()),
+        ..SettingsPatch::default()
+    };
+
+    update_settings_file(&path, &patch).await?;
+
+    Ok(())
 }
 
 /// Yeni profil için varsayılan bellek (MB) — `settings.json`'dan okunur.
@@ -307,6 +324,7 @@ mod tests {
             download_concurrency: 99,
             last_page: "bilinmeyen".to_string(),
             microsoft_client_id: "  abc  ".to_string(),
+            window: None,
         };
 
         write_settings_file(&path, &dirty).await.expect("yazma");

@@ -10,9 +10,12 @@ pub mod launch_plan;
 pub mod models;
 
 use std::collections::HashMap;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use tauri::Manager;
+
+use crate::models::WindowState;
 use commands::{
     auth, downloader, installer, instances, java, launcher, loader, modrinth, settings, updater,
     versions,
@@ -23,6 +26,8 @@ pub struct AppState {
     pub http: reqwest::Client,
     /// `task_id` → iptal bayrağı (`installer::installer_cancel_install`).
     pub installs: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    /// Pencere durumu yazımı için debounce bayrağı (`save_window_state_debounced`).
+    pub window_save_pending: AtomicBool,
 }
 
 impl AppState {
@@ -36,6 +41,7 @@ impl AppState {
         Self {
             http,
             installs: Mutex::new(HashMap::new()),
+            window_save_pending: AtomicBool::new(false),
         }
     }
 }
@@ -69,7 +75,10 @@ fn cdp_port_from_env() -> Option<u16> {
 /// Pencere config'te `"create": false` ile tanımlıdır; böylece tüm görsel
 /// özellikler tek kaynakta (JSON) kalırken, `additional_browser_args` gibi
 /// çalışma zamanına özel ayarları burada ekleyebiliyoruz (E2E CDP portu).
-fn create_main_window<R: tauri::Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
+///
+/// Kayıtlı pencere durumu (`settings.json` → `window`) varsa pencere önce
+/// **gizli** açılır; boyut/konum uygulandıktan sonra gösterilir (zıplama yok).
+fn create_main_window(app: &tauri::App) -> tauri::Result<()> {
     let Some(window_config) = app.config().app.windows.first().cloned() else {
         return Ok(());
     };
@@ -83,8 +92,86 @@ fn create_main_window<R: tauri::Runtime>(app: &tauri::App<R>) -> tauri::Result<(
         None => builder,
     };
 
-    builder.build()?;
+    let window = builder.visible(false).build()?;
+    let handle = app.handle().clone();
+
+    // Kayıtlı boyut/konum asenkron okunur: `setup` içinde bloklamıyoruz.
+    tauri::async_runtime::spawn(async move {
+        if let Ok(loaded) = settings::load_settings(&handle).await {
+            if let Some(state) = loaded.window {
+                apply_window_state(&window, &state);
+            }
+        }
+
+        let _ = window.show();
+    });
+
     Ok(())
+}
+
+/// Kayıtlı pencere durumunu uygular (değerler mantıksal piksel).
+fn apply_window_state(window: &tauri::WebviewWindow, state: &WindowState) {
+    if let (Some(width), Some(height)) = (state.width, state.height) {
+        let _ = window.set_size(tauri::LogicalSize::new(width as f64, height as f64));
+    }
+
+    if let (Some(x), Some(y)) = (state.x, state.y) {
+        let _ = window.set_position(tauri::LogicalPosition::new(x as f64, y as f64));
+    }
+
+    if state.maximized {
+        let _ = window.maximize();
+    }
+}
+
+/// Pencere durumunu (o anki haliyle) `settings.json`'a yazar.
+///
+/// Değerler **mantıksal piksele** çevrilir (`fiziksel / scale_factor`) —
+/// farklı DPI'lı ekranlarda pencere doğru boyutta/konumda açılır.
+async fn save_window_state(window: &tauri::WebviewWindow) {
+    let Ok(size) = window.inner_size() else {
+        return;
+    };
+
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let position = window.outer_position().ok();
+
+    let state = WindowState {
+        width: Some((size.width as f64 / scale).round().max(1.0) as u32),
+        height: Some((size.height as f64 / scale).round().max(1.0) as u32),
+        x: position.map(|p| (p.x as f64 / scale).round() as i32),
+        y: position.map(|p| (p.y as f64 / scale).round() as i32),
+        maximized: window.is_maximized().unwrap_or(false),
+    };
+
+    if let Err(err) = settings::save_window_state(window.app_handle(), &state).await {
+        // Pencere durumu kaydı kritik değil; bir sonraki kapanışta yeniden denenir.
+        eprintln!("Pencere durumu kaydedilemedi: {err}");
+    }
+}
+
+/// `Resized`/`Moved` olayları çok sık gelir: son değişiklikten 800 ms sonra tek
+/// bir yazma yapılır (`AppState::window_save_pending` ile ikinci görev açılmaz).
+fn save_window_state_debounced(app: tauri::AppHandle) {
+    if app
+        .state::<AppState>()
+        .window_save_pending
+        .swap(true, Ordering::SeqCst)
+    {
+        return;
+    }
+
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+
+        if let Some(window) = app.get_webview_window("main") {
+            save_window_state(&window).await;
+        }
+
+        app.state::<AppState>()
+            .window_save_pending
+            .store(false, Ordering::SeqCst);
+    });
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -96,6 +183,26 @@ pub fn run() {
         .setup(|app| {
             create_main_window(app)?;
             Ok(())
+        })
+        // Pencere boyutu/konumu hatırlama (ADIM 12): taşıma/boyutlandırma
+        // olayları 800 ms debounce ile, kapanış anında ise hemen kaydedilir.
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Moved(_) => {
+                save_window_state_debounced(window.app_handle().clone());
+            }
+            tauri::WindowEvent::CloseRequested { .. } => {
+                // `on_window_event` `&Window` verir; durumu kaydetmek için
+                // `WebviewWindow` elde edilir (`get_window` unstable feature'da).
+                let app = window.app_handle().clone();
+                let label = window.label().to_string();
+
+                tauri::async_runtime::spawn(async move {
+                    if let Some(webview_window) = app.get_webview_window(&label) {
+                        save_window_state(&webview_window).await;
+                    }
+                });
+            }
+            _ => {}
         })
         .invoke_handler(tauri::generate_handler![
             // auth

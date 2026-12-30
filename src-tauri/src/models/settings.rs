@@ -25,6 +25,49 @@ pub const DEFAULT_LANGUAGE: &str = "tr";
 /// Varsayılan açılış sayfası (`home` | `mods` | `settings`).
 pub const DEFAULT_LAST_PAGE: &str = "home";
 
+/// Pencere boyutu/konumu için güvenli aralıklar (mantıksal piksel).
+pub const MIN_WINDOW_SIZE: u32 = 640;
+pub const MAX_WINDOW_SIZE: u32 = 16_384;
+pub const MAX_WINDOW_POSITION: i32 = 32_000;
+
+/// Son kapanıştaki pencere durumu (`settings.json` → `window`).
+///
+/// Değerler **mantıksal pikseldir** (fiziksel / `scale_factor`); farklı DPI
+/// ekranlarda pencere doğru yerde/açılır.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WindowState {
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub x: Option<i32>,
+    pub y: Option<i32>,
+    /// Pencere büyütülmüş (maximize) halde mi kapatıldı?
+    pub maximized: bool,
+}
+
+impl WindowState {
+    /// Boyut/konumu güvenli aralığa çeker (bozuk dosya pencereyi ekran dışına
+    /// taşımasın).
+    #[must_use]
+    pub fn normalized(&self) -> Self {
+        Self {
+            width: self
+                .width
+                .map(|value| value.clamp(MIN_WINDOW_SIZE, MAX_WINDOW_SIZE)),
+            height: self
+                .height
+                .map(|value| value.clamp(MIN_WINDOW_SIZE, MAX_WINDOW_SIZE)),
+            x: self
+                .x
+                .map(|value| value.clamp(-MAX_WINDOW_POSITION, MAX_WINDOW_POSITION)),
+            y: self
+                .y
+                .map(|value| value.clamp(-MAX_WINDOW_POSITION, MAX_WINDOW_POSITION)),
+            maximized: self.maximized,
+        }
+    }
+}
+
 /// Uygulama geneli kalıcı ayarlar.
 ///
 /// `#[serde(default)]` sayesinde dosyada eksik alan bulunursa varsayılan
@@ -45,6 +88,8 @@ pub struct LauncherSettings {
     /// Boşsa Microsoft ile giriş devre dışıdır (Ayarlar sayfasından girilir).
     /// `MINEFORGE_MS_CLIENT_ID` ortam değişkeni bu değeri geçersiz kılar.
     pub microsoft_client_id: String,
+    /// Son kapanıştaki pencere boyutu/konumu (yoksa varsayılan 1280x820).
+    pub window: Option<WindowState>,
 }
 
 impl Default for LauncherSettings {
@@ -55,6 +100,7 @@ impl Default for LauncherSettings {
             download_concurrency: DEFAULT_DOWNLOAD_CONCURRENCY,
             last_page: DEFAULT_LAST_PAGE.to_string(),
             microsoft_client_id: String::new(),
+            window: None,
         }
     }
 }
@@ -91,6 +137,7 @@ impl LauncherSettings {
             // Yalnızca kırpılır; geçerlilik denetimi giriş anında `auth` tarafında
             // yapılır (kullanıcıya anlaşılır Türkçe hata verilebilsin).
             microsoft_client_id: self.microsoft_client_id.trim().to_string(),
+            window: self.window.as_ref().map(WindowState::normalized),
         }
     }
 }
@@ -106,6 +153,8 @@ pub struct SettingsPatch {
     pub download_concurrency: Option<u32>,
     pub last_page: Option<String>,
     pub microsoft_client_id: Option<String>,
+    /// Pencere durumu (`None` = korunur).
+    pub window: Option<WindowState>,
 }
 
 impl SettingsPatch {
@@ -129,6 +178,7 @@ impl SettingsPatch {
                 .microsoft_client_id
                 .clone()
                 .unwrap_or_else(|| base.microsoft_client_id.clone()),
+            window: self.window.clone().or_else(|| base.window.clone()),
         }
     }
 }
@@ -285,5 +335,68 @@ mod tests {
         // JSON alanı camelCase.
         let json = serde_json::to_string(&merged).expect("serilestirme");
         assert!(json.contains("\"microsoftClientId\""));
+    }
+
+    #[test]
+    fn pencere_durumu_normalize_edilir_ve_yamayla_guncellenir() {
+        // Aşırı değerler güvenli aralığa çekilir (pencere ekran dışına çıkamaz).
+        let state = WindowState {
+            width: Some(10),
+            height: Some(999_999),
+            x: Some(-99_999),
+            y: Some(99_999),
+            maximized: true,
+        }
+        .normalized();
+
+        assert_eq!(state.width, Some(MIN_WINDOW_SIZE));
+        assert_eq!(state.height, Some(MAX_WINDOW_SIZE));
+        assert_eq!(state.x, Some(-MAX_WINDOW_POSITION));
+        assert_eq!(state.y, Some(MAX_WINDOW_POSITION));
+        assert!(state.maximized);
+
+        // Yama ile güncellenir; yamada yoksa korunur.
+        let base = LauncherSettings::default();
+        assert!(base.window.is_none());
+
+        let patch = SettingsPatch {
+            window: Some(WindowState {
+                width: Some(1280),
+                height: Some(820),
+                x: Some(100),
+                y: Some(50),
+                maximized: false,
+            }),
+            ..SettingsPatch::default()
+        };
+        let merged = patch.apply(&base);
+        assert_eq!(merged.window.as_ref().and_then(|win| win.width), Some(1280));
+
+        let other = SettingsPatch {
+            memory_mb: Some(2048),
+            ..SettingsPatch::default()
+        };
+        assert_eq!(other.apply(&merged).window, merged.window);
+    }
+
+    #[test]
+    fn pencere_durumu_json_camelcase_alanlarla_yazilir() {
+        let settings = LauncherSettings {
+            window: Some(WindowState {
+                width: Some(1600),
+                height: Some(900),
+                x: Some(-120),
+                y: Some(40),
+                maximized: true,
+            }),
+            ..LauncherSettings::default()
+        };
+
+        let json = serde_json::to_string(&settings).expect("serilestirme");
+        assert!(json.contains("\"window\":{"));
+        assert!(json.contains("\"width\":1600"));
+
+        let parsed: LauncherSettings = serde_json::from_str(&json).expect("ayristirma");
+        assert_eq!(parsed, settings);
     }
 }

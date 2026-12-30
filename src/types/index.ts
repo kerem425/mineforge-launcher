@@ -46,6 +46,22 @@ export interface LauncherSettings {
   lastPage: LauncherPage;
   /** Microsoft girişi için Azure uygulama (client) kimliği; boşsa giriş kapalı. */
   microsoftClientId: string;
+  /** Son kapanıştaki pencere boyutu/konumu (mantıksal piksel). */
+  window?: WindowState | null;
+}
+
+/**
+ * Pencere boyutu/konumu (`settings.json` → `window`).
+ *
+ * Değerler **mantıksal pikseldir**; Rust tarafı pencereyi bu değerlerle açar
+ * (`src-tauri/src/lib.rs` → `apply_window_state`).
+ */
+export interface WindowState {
+  width: number | null;
+  height: number | null;
+  x: number | null;
+  y: number | null;
+  maximized: boolean;
 }
 
 /** `settings_update` için kısmi güncelleme isteği. */

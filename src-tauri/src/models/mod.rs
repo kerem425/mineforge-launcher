@@ -42,7 +42,7 @@ pub use mrpack::{
     MrpackIndex, MrpackInfo, MrpackProgress, MRPACK_PROGRESS_EVENT,
 };
 pub use notice::Notice;
-pub use settings::{LauncherSettings, SettingsPatch};
+pub use settings::{LauncherSettings, SettingsPatch, WindowState};
 pub use version::{
     LatestVersions, ManifestSource, VersionManifestResponse, VersionSummary, VersionType,
 };
