@@ -8,13 +8,39 @@ NSIS/MSI paketlerini üretir.
 ## [0.1.7] — 2026-12-30
 
 ### Eklenenler
-- 
+- **Çoklu hesap desteği (ADIM 11):**
+  - `accounts.json` (`{ activeId, accounts[] }`) + eski tek hesap `account.json`
+    dosyasından **otomatik göç** (ilk okumada yeni listeye taşınır ve silinir)
+  - Keyring anahtarı hesap başına: `microsoft-tokens-<account.id>`; geri dönüş
+    dosyası `tokens.fallback.<id>.json` (eski `microsoft-tokens` girdisi göç eder)
+  - Yeni komutlar: **`auth_list_accounts`**, **`auth_switch_account`**,
+    **`auth_remove_account`**; `auth_logout` etkin hesabı kaldırır ve yeni
+    etkin hesabı döndürür
+  - Aynı Minecraft UUID'si ile yeniden giriş yeni kayıt açmaz (`id`/`createdAt`
+    korunur); aynı adlı çevrimdışı hesap yeniden kullanılır
+  - Kütüphane → Oturum panelinde **Hesaplar (N)** listesi: etkin rozeti,
+    **Kullan** ile geçiş, kaldırma düğmesi + "Hesap ekle" akışı
 
 ### Düzeltmeler
-- 
+- **E2E smoke testi (CI) 5/5 yeşil** — bulunan 3 kök neden:
+  - CDP portu hiç açılmıyordu: wry `additional_browser_args` değerini her zaman
+    kendisi set ettiği için `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` yok sayılıyor.
+    Pencere artık `tauri.conf.json`'da `"create": false` + `lib.rs` →
+    `create_main_window()`; yalnızca `MINEFORGE_CDP_PORT` geçerli bir port ise
+    `--remote-debugging-port=<port>` eklenir (`parse_cdp_port` + 2 birim test)
+  - Pencere boş açılıyordu: `cargo build --release` `tauri/custom-protocol`
+    feature'ı olmadan arayüzü gömmez (devUrl `localhost:1420` yüklenir).
+    `smoke.yml`, README ve `smoke.ps1` dokümanı artık
+    `cargo build --release --features tauri/custom-protocol` kullanıyor
+  - CI'da `cdp.mjs` global `WebSocket` hatası: üç workflow **Node 22**'ye
+    çekildi (global `WebSocket` Node 22+'da varsayılan) + `cdp.mjs` başında
+    net Türkçe ön kontrol
 
 ### Değişenler
-- 
+- `scripts/e2e/smoke.ps1`: CDP teşhisi `MINEFORGE_CDP_PORT` üzerinden;
+  `docs(adimlar)`: ADIM 9'a kök neden tablosu + yerel/CI doğrulama kanıtları
+- Testler: **131 birim test** (2 yeni: CDP port doğrulama)
+
 ## [0.1.6] — 2026-12-30
 
 ### Eklenenler
