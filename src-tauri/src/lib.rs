@@ -40,12 +40,63 @@ impl AppState {
     }
 }
 
+/// wry'nin WebView2'ye varsayılan olarak geçirdiği argümanlar.
+///
+/// `additional_browser_args` çağrıldığında wry bu varsayılanları **ezdiği** için
+/// (bkz. `WebviewWindowBuilder::additional_browser_args` dokümanı) E2E modunda
+/// bunları elle eklemek gerekir.
+const DEFAULT_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
+
+/// WebView2 uzak hata ayıklama (CDP) portunu açan ortam değişkeni.
+///
+/// Yalnızca E2E smoke testleri içindir: değişken tanımlı değilse (normal
+/// kullanım) hiçbir ek tarayıcı argümanı geçirilmez.
+const CDP_PORT_ENV: &str = "MINEFORGE_CDP_PORT";
+
+/// Ham metni geçerli bir TCP portuna çevirir (0 ve sayı olmayanlar `None`).
+fn parse_cdp_port(raw: &str) -> Option<u16> {
+    let port: u16 = raw.trim().parse().ok()?;
+    (port > 0).then_some(port)
+}
+
+/// `MINEFORGE_CDP_PORT` geçerli bir TCP portuysa döner (aksi halde `None`).
+fn cdp_port_from_env() -> Option<u16> {
+    parse_cdp_port(&std::env::var(CDP_PORT_ENV).ok()?)
+}
+
+/// Ana pencereyi `tauri.conf.json` yapılandırmasından oluşturur.
+///
+/// Pencere config'te `"create": false` ile tanımlıdır; böylece tüm görsel
+/// özellikler tek kaynakta (JSON) kalırken, `additional_browser_args` gibi
+/// çalışma zamanına özel ayarları burada ekleyebiliyoruz (E2E CDP portu).
+fn create_main_window<R: tauri::Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
+    let Some(window_config) = app.config().app.windows.first().cloned() else {
+        return Ok(());
+    };
+
+    let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &window_config)?;
+
+    let builder = match cdp_port_from_env() {
+        Some(port) => builder.additional_browser_args(&format!(
+            "{DEFAULT_BROWSER_ARGS} --remote-debugging-port={port}"
+        )),
+        None => builder,
+    };
+
+    builder.build()?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState::new())
+        .setup(|app| {
+            create_main_window(app)?;
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             // auth
             auth::auth_login_offline,
@@ -106,4 +157,28 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("MineForge başlatılırken hata oluştu");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cdp_port_gecerli_sayi_kabul_edilir() {
+        assert_eq!(parse_cdp_port("9222"), Some(9222));
+        assert_eq!(parse_cdp_port("  9333  "), Some(9333));
+        assert_eq!(parse_cdp_port("1"), Some(1));
+    }
+
+    #[test]
+    fn cdp_port_gecersiz_degerler_reddedilir() {
+        // 0 portu WebView2 tarafından "rastgele port" anlamına gelir; kabul edilmez.
+        assert_eq!(parse_cdp_port("0"), None);
+        assert_eq!(parse_cdp_port("abc"), None);
+        assert_eq!(parse_cdp_port(""), None);
+        // u16 aralığı dışı.
+        assert_eq!(parse_cdp_port("70000"), None);
+        // Komut satırı enjeksiyonu denemesi sayısal olmadığı için reddedilir.
+        assert_eq!(parse_cdp_port("9222 --headless"), None);
+    }
 }

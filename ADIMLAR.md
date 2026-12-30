@@ -514,7 +514,8 @@ karakterli/kelimeli satır yok (kullanıcı adları/Minecraft logları hariç).
       sürükleme → `rotateY` açısı değişir), `05-updater.js` (güncelleme kontrolü
       uygulamayı çökertmez).
 - [x] `.github/workflows/smoke.yml` — `workflow_dispatch`; `npm run build` →
-      `cargo build --release` (arayüz gömülü) → `smoke.ps1 -ExePath ...`.
+      `cargo build --release --features tauri/custom-protocol` (arayüz gömülü) →
+      `smoke.ps1 -ExePath ...`.
 - [x] `README.md` → "E2E test (gerçek pencere)" bölümü.
 
 **Kabul kriteri:** `smoke.ps1` yerelde yeşil; Actions'ta manuel tetiklemede
@@ -531,6 +532,30 @@ MineForge E2E smoke
   [PASS] Guncelleme kontrolu (uygulama ayakta)
 Sonuc: 5 gecti, 0 basarisiz
 ```
+
+**CI'yı kıran 2 kök neden (bulundu ve düzeltildi):**
+
+| Belirti | Kök neden | Düzeltme |
+|---|---|---|
+| Uygulama CDP portunu hiç açmıyordu (`uygulama CDP portunu acmadi`) | **wry**, WebView2 argümanlarını (`additional_browser_args`) her zaman kendisi set ediyor → `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` ortam değişkeni **yok sayılıyor** (tauri 2.13 / wry 0.58) | Pencere `tauri.conf.json`'da `"create": false`; `lib.rs` → `create_main_window()` pencereyi `WebviewWindowBuilder::from_config` ile kurar ve **yalnızca** `MINEFORGE_CDP_PORT` geçerli bir port ise `--remote-debugging-port=<port>` ekler (wry varsayılanları `--disable-features=…` de elle eklenir). Port `parse_cdp_port` ile sayısal doğrulanır → **2 birim test** |
+| Pencere bağlanıyordu ama boştu (`textLength: 189`), sayfa URL'i `http://localhost:1420/` | `cargo build --release` **`tauri/custom-protocol`** feature'ını içermiyor → `generate_context!()` devUrl'i seçiyor (`dev = cfg!(not(feature = "custom-protocol"))`, tauri-macros/context.rs) | `smoke.yml` + README + `smoke.ps1` dokümanı: `cargo build --release --features tauri/custom-protocol` (`tauri build` bunu CLI olarak zaten ekliyor → release workflow'u etkilenmiyor) |
+
+**Doğrulama (yerel, **release** exe: `npm run build` + `cargo build --release --features tauri/custom-protocol`):**
+
+```
+MineForge E2E smoke
+  exe  : src-tauri\target\release\mineforge-launcher.exe
+  port : 9222
+  [PASS] Ana sayfa render
+  [PASS] Dil TR<->EN + localStorage
+  [PASS] Surum ekle modali + manifest
+  [PASS] Cilt surukleme (aci degisti)
+  [PASS] Guncelleme kontrolu (uygulama ayakta)
+Sonuc: 5 gecti, 0 basarisiz
+```
+
+`cargo fmt --all -- --check` ✔ · `cargo check --all-targets` ✔ (0 uyarı) ·
+`cargo test --lib` → **131 passed / 0 failed** · `npm run build` ✔
 
 ---
 

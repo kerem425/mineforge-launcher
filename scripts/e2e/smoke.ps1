@@ -8,6 +8,11 @@
     `scripts/e2e/scenarios/*.js` senaryolarini CDP uzerinden kosar.
     Tum senaryolar gecerse cikis kodu 0, aksi halde 1 olur.
 
+    ONEMLI — exe once su sekilde derlenmelidir (arayuz exe'ye gomulur,
+    vite dev sunucusu gerekmez):
+        cd src-tauri
+        cargo build --release --features tauri/custom-protocol
+
 .PARAMETER ExePath
     Test edilecek uygulama (varsayilan: debug derlemesi).
 
@@ -59,7 +64,10 @@ catch {
     # beklenen: port bos
 }
 
-$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$Port"
+# NOT: wry, WebView2 argumanlarini her zaman kendisi set eder; bu yuzden
+# WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS ortam degiskeni yok sayilir.
+# Uygulama MINEFORGE_CDP_PORT degiskenini okuyup pencereyi
+# `--remote-debugging-port` ile olusturur (bkz. src-tauri/src/lib.rs).
 $env:MINEFORGE_CDP_PORT = "$Port"
 
 $appStderr = Join-Path $env:TEMP "mineforge-smoke-app.err.log"
@@ -129,7 +137,7 @@ try {
             try { Write-Host "  cikis kodu             : $($app.ExitCode)" -ForegroundColor Yellow } catch { }
         }
         Write-Host "  exe                    : $ExePath"
-        Write-Host "  baslatma ortami        : WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"
+        Write-Host "  baslatma ortami        : MINEFORGE_CDP_PORT=$env:MINEFORGE_CDP_PORT"
 
         if (Test-Path $appStderr) {
             $errText = (Get-Content $appStderr -Raw -ErrorAction SilentlyContinue)

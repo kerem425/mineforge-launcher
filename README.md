@@ -426,8 +426,9 @@ gerçekten sürer (CDP üzerinden):
 | `smoke.ps1` | Uygulamayı açar, senaryoları koşar, **çıkış kodu** üretir |
 
 ```powershell
-# 1) Derle (release: arayüz exe'ye gömülür — dev sunucusu gerekmez)
-npm run build ; cd src-tauri ; cargo build --release ; cd ..
+# 1) Derle — `tauri/custom-protocol` ZORUNLU: feature olmadan arayüz exe'ye
+#    gömülmez ve pencere devUrl'i (http://localhost:1420) yükleyip boş açılır.
+npm run build ; cd src-tauri ; cargo build --release --features tauri/custom-protocol ; cd ..
 
 # 2) Smoke
 powershell -ExecutionPolicy Bypass -File scripts\e2e\smoke.ps1 `
@@ -435,6 +436,14 @@ powershell -ExecutionPolicy Bypass -File scripts\e2e\smoke.ps1 `
 
 # (geliştirme sırasında: `npm run dev` açıkken debug exe ile de koşabilirsiniz)
 ```
+
+**CDP portu nasıl açılıyor?** wry, WebView2 argümanlarını (`additional_browser_args`)
+her zaman kendisi set ettiği için `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` ortam
+değişkeni **yok sayılır**. Bu nedenle pencere `tauri.conf.json`'da
+`"create": false` ile tanımlıdır ve `src-tauri/src/lib.rs` → `create_main_window`
+tarafından oluşturulur: yalnızca `MINEFORGE_CDP_PORT` geçerli bir port ise
+`--remote-debugging-port=<port>` eklenir (normal kullanımda hiçbir ek argüman
+geçmez; port 9222 dışında bir değer verilebilir).
 
 Senaryolar: ① ana sayfa render ② dil TR↔EN + `localStorage` ③ "Sürüm ekle"
 modalı + manifest listesi ④ `SkinPreview` sürükleme (açı değişir) ⑤ güncelleme

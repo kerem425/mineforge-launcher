@@ -43,11 +43,14 @@ jobs:
       - name: Frontend derlemesi
         run: npm run build
 
-      # Release profili: arayüz varlıkları exe'ye gömülür (vite dev sunucusu
-      # gerekmez → smoke tek başına çalışabilir).
+      # Release profili + `tauri/custom-protocol`: arayüz varlıkları exe'ye
+      # gömülür (vite dev sunucusu gerekmez → smoke tek başına çalışabilir).
+      # Feature olmadan `generate_context!()` devUrl'i (localhost:1420) kullanır
+      # (bkz. tauri-macros: `dev = cfg!(not(feature = "custom-protocol"))`) ve
+      # pencere boş açılır.
       - name: Rust release derlemesi
         working-directory: src-tauri
-        run: cargo build --release
+        run: cargo build --release --features tauri/custom-protocol
 
       - name: E2E smoke testi
         shell: powershell
