@@ -13,6 +13,27 @@ export type LauncherPage = "home" | "mods" | "settings";
 /** Arayüz dilleri (i18n). Varsayılan: `tr`. */
 export type Language = "tr" | "en";
 
+/* --------------------------------- Toast ---------------------------------- */
+
+export type ToastKind = "success" | "error" | "info";
+
+/**
+ * Bildirim kutusunda gösterilen kısa mesaj.
+ *
+ * Metin store'da değil **i18n anahtarı** olarak tutulur; `ToastHost` bileşeni
+ * `useT()` ile çevirir (dil değişince açık toast'lar da doğru dile döner).
+ */
+export interface ToastItem {
+  id: number;
+  kind: ToastKind;
+  /** i18n anahtarı (ör. `toast.installDone`). */
+  key: string;
+  /** `{name}` gibi yer tutucular için parametreler. */
+  params?: Record<string, string | number>;
+  /** Otomatik kapanma süresi (ms); `0` = kullanıcı kapatana kadar kalır. */
+  durationMs: number;
+}
+
 /** Uygulama geneli kalıcı ayarlar (`app_data_dir/settings.json`). */
 export interface LauncherSettings {
   /** Yeni profiller için varsayılan maksimum bellek (MB). */

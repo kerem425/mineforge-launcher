@@ -424,6 +424,21 @@ const tr: Dict = {
   "mrpack.resultSkipped": "{n} atlandı",
   "mrpack.resultOverrides": "{n} yapılandırma kopyalandı",
   "mrpack.import": "İçe aktar",
+
+  /* --------------------------------- Toast -------------------------------- */
+  "toast.installDone": "{name} kuruldu",
+  "toast.modsInstalled": "{count} mod dosyası kuruldu",
+  "toast.modDeleted": "Mod silindi: {name}",
+  "toast.modEnabled": "Mod etkinleştirildi: {name}",
+  "toast.modDisabled": "Mod devre dışı bırakıldı: {name}",
+  "toast.accountSwitched": "Hesap değiştirildi: {name}",
+  "toast.accountRemoved": "Hesap kaldırıldı",
+  "toast.sessionRefreshed": "Oturum yenilendi",
+  "toast.javaInstalled": "Java {major} kuruldu",
+  "toast.mrpackImported": "Mod paketi içe aktarıldı: {name}",
+  "toast.mrpackExported": "Mod paketi dışa aktarıldı",
+  "toast.loaderInstalled": "{loader} kuruldu",
+  "toast.copied": "Panoya kopyalandı",
 };
 
 const en: Dict = {
@@ -832,6 +847,21 @@ const en: Dict = {
   "mrpack.resultSkipped": "{n} skipped",
   "mrpack.resultOverrides": "{n} overrides copied",
   "mrpack.import": "Import",
+
+  /* --------------------------------- Toast -------------------------------- */
+  "toast.installDone": "{name} installed",
+  "toast.modsInstalled": "{count} mod file(s) installed",
+  "toast.modDeleted": "Mod deleted: {name}",
+  "toast.modEnabled": "Mod enabled: {name}",
+  "toast.modDisabled": "Mod disabled: {name}",
+  "toast.accountSwitched": "Switched account: {name}",
+  "toast.accountRemoved": "Account removed",
+  "toast.sessionRefreshed": "Session refreshed",
+  "toast.javaInstalled": "Java {major} installed",
+  "toast.mrpackImported": "Modpack imported: {name}",
+  "toast.mrpackExported": "Modpack exported",
+  "toast.loaderInstalled": "{loader} installed",
+  "toast.copied": "Copied to clipboard",
 };
 
 /* ------------------------------ Translate API ---------------------------- */

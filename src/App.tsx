@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import ErrorBanner from "@/components/ErrorBanner";
 import Sidebar from "@/components/Sidebar";
+import ToastHost from "@/components/Toast";
 import HomePage from "@/pages/HomePage";
 import ModsPage from "@/pages/ModsPage";
 import SettingsPage from "@/pages/SettingsPage";
@@ -39,6 +40,9 @@ export default function App() {
           {activePage === "settings" && <SettingsPage />}
         </div>
       </main>
+
+      {/* Sağ altta kısa bildirimler (başarı/hata/bilgi) */}
+      <ToastHost />
     </div>
   );
 }

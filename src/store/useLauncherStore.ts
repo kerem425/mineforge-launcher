@@ -40,6 +40,7 @@ import type {
   UpdaterStatus,
   VersionDetail,
   VersionManifestResponse,
+  ToastItem,
 } from "@/types";
 
 /**
@@ -301,9 +302,23 @@ interface LauncherState {
   error: string | null;
   clearError: () => void;
 
+  /* Toast bildirimleri (sağ altta kısa mesajlar) */
+  toasts: ToastItem[];
+  pushToast: (toast: ToastInput) => void;
+  dismissToast: (id: number) => void;
+
   /* İlk açılış */
   bootstrap: () => Promise<void>;
 }
+
+/**
+ * `pushToast` için giriş: `id` ve `durationMs` store tarafından doldurulur
+ * (varsayılan süre: başarı/bilgi 4,5 sn, hata 8 sn).
+ */
+export type ToastInput = Omit<ToastItem, "id" | "durationMs"> & { durationMs?: number };
+
+/** Toast kimliği — sıra numarası (aynı anahtarlı toast'lar tekilleştirilir). */
+let nextToastId = 1;
 
 const toErrorMessage = (err: unknown): string => {
   if (typeof err === "string") return err;
@@ -574,6 +589,12 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       set({ account });
 
       await get().loadAccounts();
+
+      get().pushToast({
+        kind: "success",
+        key: "toast.accountSwitched",
+        params: { name: account.username },
+      });
     } catch (err) {
       set({ error: toErrorMessage(err) });
     }
@@ -593,6 +614,8 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       set({ account: next });
 
       await get().loadAccounts();
+
+      get().pushToast({ kind: "info", key: "toast.accountRemoved" });
     } catch (err) {
       set({ error: toErrorMessage(err) });
     }
@@ -657,6 +680,8 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       // Rust: refresh_token → XBL → XSTS → Minecraft token zinciri.
       const account = await invoke<Account>("auth_microsoft_refresh");
       set({ account, isRefreshingAccount: false });
+
+      get().pushToast({ kind: "success", key: "toast.sessionRefreshed" });
     } catch (err) {
       set({ error: toErrorMessage(err), isRefreshingAccount: false });
     }
@@ -699,6 +724,12 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
 
       set({ installingJavaMajor: null });
       await get().loadJavaInstallations();
+
+      get().pushToast({
+        kind: "success",
+        key: "toast.javaInstalled",
+        params: { major: majorVersion },
+      });
     } catch (err) {
       set({
         error: toErrorMessage(err),
@@ -812,6 +843,12 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
         modInstallTaskId: null,
         lastModInstall: result,
       });
+
+      get().pushToast({
+        kind: "success",
+        key: "toast.modsInstalled",
+        params: { count: result.installed.length },
+      });
     } catch (err) {
       set({
         error: toErrorMessage(err),
@@ -868,6 +905,12 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
     try {
       await invoke<InstalledMod>("mods_toggle_mod", { instanceId, fileName, enabled });
       await get().loadInstanceMods(instanceId);
+
+      get().pushToast({
+        kind: "info",
+        key: enabled ? "toast.modEnabled" : "toast.modDisabled",
+        params: { name: fileName },
+      });
     } catch (err) {
       set({ error: toErrorMessage(err) });
     }
@@ -882,6 +925,12 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
     try {
       await invoke("mods_delete_mod", { instanceId, fileName });
       await get().loadInstanceMods(instanceId);
+
+      get().pushToast({
+        kind: "info",
+        key: "toast.modDeleted",
+        params: { name: fileName },
+      });
     } catch (err) {
       set({ error: toErrorMessage(err) });
     }
@@ -1045,6 +1094,12 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       });
 
       await get().refreshInstances();
+
+      get().pushToast({
+        kind: "success",
+        key: "toast.mrpackImported",
+        params: { name: result.packName },
+      });
     } catch (err) {
       set({
         error: toErrorMessage(err),
@@ -1095,6 +1150,13 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       set({ isInstallingModpack: false, lastMrpackImport: result });
 
       await get().refreshInstances();
+
+      get().pushToast({
+        kind: "success",
+        key: "toast.mrpackImported",
+        params: { name: result.packName },
+      });
+
       return result;
     } catch (err) {
       set({ error: toErrorMessage(err), isInstallingModpack: false });
@@ -1127,6 +1189,8 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       });
 
       set({ isExportingMrpack: false, lastMrpackExport: result });
+
+      get().pushToast({ kind: "success", key: "toast.mrpackExported" });
 
       return result;
     } catch (err) {
@@ -1471,6 +1535,12 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       }));
 
       await get().refreshInstances();
+
+      get().pushToast({
+        kind: "success",
+        key: "toast.installDone",
+        params: { name: instance.name },
+      });
     } catch (err) {
       set({
         error: toErrorMessage(err),
@@ -1741,6 +1811,28 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
   /* ----------------------------- Genel durum ----------------------------- */
   error: null,
   clearError: () => set({ error: null }),
+
+  /* -------------------------------- Toast -------------------------------- */
+  toasts: [],
+  pushToast: (toast) => {
+    const id = nextToastId++;
+    const durationMs = toast.durationMs ?? (toast.kind === "error" ? 8000 : 4500);
+
+    set((state) => ({
+      // Aynı anahtarlı toast varsa eskisi kaldırılır (art arda tıklamada
+      // birikmez); en fazla 4 toast görünür.
+      toasts: [
+        ...state.toasts.filter((item) => item.key !== toast.key).slice(-3),
+        { ...toast, id, durationMs },
+      ],
+    }));
+
+    if (durationMs > 0) {
+      window.setTimeout(() => get().dismissToast(id), durationMs);
+    }
+  },
+  dismissToast: (id) =>
+    set((state) => ({ toasts: state.toasts.filter((item) => item.id !== id) })),
 
   /* İlk açılışta kayıtlı hesabı geri yükle, event dinleyicilerini kur */
   bootstrap: async () => {
