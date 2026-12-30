@@ -649,19 +649,45 @@ Test verisi temizlendi (N3DZZ etkin hesap olarak kaldı).
 
 ---
 
-## ADIM 12 — UX rötuşları  ·  [ ] P3
+## ADIM 12 — UX rötuşları  ·  [~] P3 · 5/7 tamam
 
-- [ ] **Toast bildirimleri** (`components/Toast.tsx` + store kuyruğu):
-      başarı/hata/ilerleme; `ErrorBanner` tek başına yetersiz.
-- [ ] **`crash-reports/*.txt` okuma**: oyun çıkışında dosyayı bulup çökme
-      kartına "raporu aç" bağlantısı + ilk 20 satırı göster.
-- [ ] **GameConsole sanallaştırma** (300+ satırda akıcı; bağımlılık eklemeden
-      basit pencereleme veya `content-visibility`).
-- [ ] **Sistem tepsisi (tray)** — kural gereği **yeni bağımlılık önce onay** → sorulacak.
-- [ ] **Tema seçimi** (yalnızca koyu / sistem) — CSS değişkenleri.
-- [ ] **Sürükle-bırak `.mrpack`**: pencereye dosya bırakma → içe aktarma modali.
-- [ ] **Pencere boyutu/konumu hatırlama** (settings.json'a `window` alanı —
-      ADIM 5 ile birlikte yapılabilir).
+- [x] **Toast bildirimleri** (`components/Toast.tsx` + store kuyruğu):
+      `toasts` kuyruğu + `pushToast`/`dismissToast` (aynı anahtar tekilleşir, en
+      fazla 4 toast; 4,5 sn / hata 8 sn). Metin **i18n anahtarı** olarak tutulur →
+      `ToastHost` `useT()` ile çevirir. Bağlı aksiyonlar: installVersion,
+      installMod, toggleMod, deleteMod, importMrpack, installModpackVersion,
+      exportMrpack, switchAccount, removeAccount, refreshMicrosoftAccount,
+      installJavaRuntime.
+- [x] **`crash-reports/*.txt` okuma**: `instances_read_crash_report(instanceId)`
+      (en yeni rapor → ilk 20 satır + toplam satır sayısı; `None` = hata değil).
+      `launch://exit` → `crashAnalysis.isCrash` ise otomatik yüklenir; çökme
+      kartında dosya adı, "Raporu aç" (`crash-reports` klasörü — `INSTANCE_SUB_DIRS`'e
+      eklendi) ve `<details>` önizleme. Saf `build_crash_report` + 3 birim test.
+- [x] **GameConsole sanallaştırma**: her log satırına `content-visibility: auto` +
+      `contain-intrinsic-size: auto 1.35em` (bağımlılık eklenmedi).
+- [ ] **Sistem tepsisi (tray)** — ⏳ **kullanıcı onayı bekliyor**: `tauri` →
+      `tray-icon` özelliği + `image-png` (yeni bağımlılık, kural gereği önce onay).
+- [ ] **Tema seçimi** (koyu / sistem) — ⏳ **ayrı adım öneriliyor**: uygulama
+      tamamen koyu sabit sınıflarla yazılı (`bg-slate-900` vb.); açık tema tüm
+      bileşenlerde renk refactor'ü ister (bkz. "ADIM 12b" notu).
+- [x] **Sürükle-bırak `.mrpack`**: `getCurrentWebview().onDragDropEvent` →
+      `enter/leave/drop`; tam ekran `DropOverlay`; `drop` → ilk `.mrpack` yolu ile
+      modal açılıp `inspectMrpack` (modal state store'a taşındı:
+      `isMrpackModalOpen`). Diğer dosyalar için i18n toast uyarısı.
+- [x] **Pencere boyutu/konumu hatırlama**: `settings.json` → `window`
+      (`WindowState { width, height, x, y, maximized }`, mantıksal piksel).
+      `create_main_window` kayıtlı durumla açar (`visible(false)` → uygula →
+      `show()`), `on_window_event`: Resized/Moved → 800 ms debounce,
+      CloseRequested → anında kayıt (`save_window_state`, `SETTINGS_LOCK` altında).
+      `WindowState::normalized` sınırlar + 2 birim test.
+
+**Doğrulama:** `cargo fmt --all -- --check` ✔ · `cargo check --all-targets` ✔
+(0 uyarı) · `cargo test --lib` → **136 passed / 0 failed** · `npm run build` ✔ ·
+i18n TR/EN parite **208/208** ✔
+
+**ADIM 12b (öneri) — Açık tema:** tüm `slate/forge` sabit renklerini CSS
+değişkenlerine taşıyıp `[data-theme="light"]` paleti eklemek (ayrı adım, büyük
+refactor). Şimdilik "koyu" tek destekli temadır.
 
 ---
 

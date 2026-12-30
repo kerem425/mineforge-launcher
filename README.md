@@ -319,7 +319,8 @@ Arayüz metinleri `src/i18n/progress.ts` (`installProgressText`, `loaderProgress
   "memoryMb": 4096,
   "language": "tr",
   "downloadConcurrency": 8,
-  "lastPage": "home"
+  "lastPage": "home",
+  "window": { "width": 1280, "height": 820, "x": 120, "y": 60, "maximized": false }
 }
 ```
 
@@ -329,6 +330,12 @@ Arayüz metinleri `src/i18n/progress.ts` (`installProgressText`, `loaderProgress
 | `language` | Arayüz dili | `tr` / `en`, varsayılan `tr` |
 | `downloadConcurrency` | Paralel indirme sayısı (kurulum + `.mrpack`) | `1..=16`, varsayılan `8` |
 | `lastPage` | Açılışta dönülecek sayfa | `home` / `mods` / `settings` |
+| `window` | Son kapanıştaki pencere boyutu/konumu (**mantıksal piksel**) | `640..=16384` px, konum `±32000`, yoksa `1280×820` |
+
+Pencere durumu `lib.rs` → `on_window_event` ile yazılır: `Resized`/`Moved` 800 ms
+debounce ile, kapanışta (`CloseRequested`) anında; `settings_update` ile aynı
+`SETTINGS_LOCK` altında. Açılışta pencere önce **gizli** oluşturulur
+(`visible(false)`), kayıtlı durum uygulandıktan sonra gösterilir (zıplama yok).
 
 Davranış kuralları:
 
@@ -612,8 +619,12 @@ yükseltmesinden sonra **kod değişikliği gerekmez** — ekran otomatik günce
 - [x] GitHub Actions ile otomatik release (`.github/workflows/release.yml` — NSIS + MSI taslak sürüm)
 - [x] Gerçek updater imza anahtarı (`pubkey`) + endpoint (`kerem425/mineforge-launcher`)
 - [x] Sürüm etiketleri: `v0.1.0` (ilk yayın) · `v0.1.1` (NeoForge/Forge düzeltmesi)
+- [x] UX rötuşları (ADIM 12): Toast bildirimleri · çökme raporu okuma (`crash-reports/*.txt`) ·
+      konsol sanallaştırma (`content-visibility`) · `.mrpack` sürükle-bırak · pencere durumu hatırlama
 - [ ] Kod imzalama sertifikası (SmartScreen uyarısını kaldırır)
 - [ ] İkon/logo son rötuşları
+- [ ] Sistem tepsisi (tray) — onay bekliyor (yeni bağımlılık: `tauri/tray-icon`)
+- [ ] Açık tema (ADIM 12b) — renk token'ları CSS değişkenlerine taşınacak
 
 ---
 
