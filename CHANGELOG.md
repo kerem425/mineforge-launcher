@@ -5,6 +5,16 @@ Bu proje [Semantic Versioning](https://semver.org/lang/tr/) ve
 Sürümler `vX.Y.Z` biçiminde tag'lenir; GitHub Actions bu tag'de Windows
 NSIS/MSI paketlerini üretir.
 
+## [0.1.7] — 2026-12-30
+
+### Eklenenler
+- 
+
+### Düzeltmeler
+- 
+
+### Değişenler
+- 
 ## [0.1.6] — 2026-12-30
 
 ### Eklenenler
@@ -265,6 +275,7 @@ NSIS/MSI paketlerini üretir.
 - Cilt önizleme (sürükle-döndür), TR/EN i18n (273 anahtar), Tauri updater, GitHub Actions release iş akışı.
 - 104 birim testi + canlı doğrulama testleri; gerçek WebView2 E2E testi.
 
+[0.1.7]: https://github.com/kerem425/mineforge-launcher/releases/tag/v0.1.7
 [0.1.6]: https://github.com/kerem425/mineforge-launcher/releases/tag/v0.1.6
 [0.1.5]: https://github.com/kerem425/mineforge-launcher/releases/tag/v0.1.5
 [0.1.4]: https://github.com/kerem425/mineforge-launcher/releases/tag/v0.1.4
