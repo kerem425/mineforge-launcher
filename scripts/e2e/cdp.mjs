@@ -11,8 +11,20 @@
  *   node scripts/e2e/cdp.mjs mouse x1,y1,x2,y2    # sürükle-bırak
  *
  * Ortam değişkeni: `MINEFORGE_CDP_PORT` (varsayılan 9222).
+ *
+ * Gereksinim: Node.js 22+ (global `WebSocket`). Node 20 ve altında bu API
+ * tanımlı değildir; aşağıdaki kontrol net bir mesajla çıkar.
  */
 import { readFileSync, writeFileSync } from "node:fs";
+
+if (typeof WebSocket === "undefined") {
+  console.error(
+    `HATA: bu betik global WebSocket gerektirir (Node.js 22+). ` +
+      `Çalışan sürüm: ${process.version}. ` +
+      `Sürümü yükseltin veya Node 22 ile koşun.`,
+  );
+  process.exit(1);
+}
 
 const PORT = process.env.MINEFORGE_CDP_PORT ?? "9222";
 const BASE = `http://127.0.0.1:${PORT}`;

@@ -23,10 +23,12 @@ jobs:
       - name: Depoyu al
         uses: actions/checkout@v4
 
+      # Node 22+: `scripts/e2e/cdp.mjs` global `WebSocket` kullanır (Node 22'de
+      # varsayılan olarak açık; Node 20'de tanımlı değildir).
       - name: Node.js kur
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Rust araç zinciri (stable)
