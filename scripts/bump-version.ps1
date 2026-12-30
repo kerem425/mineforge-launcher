@@ -182,21 +182,100 @@ foreach ($plan in $plans) {
     }
 }
 
-# --- 5) CHANGELOG taslagi ---------------------------------------------------
+# --- 5) CHANGELOG notlari (ADIM 14) -----------------------------------------
+# Surum notlari commit gecmisinden uretilir (Conventional Commits):
+#   feat -> Eklenenler · fix -> Duzeltmeler · perf/refactor/style/build -> Degisenler
+#   docs/chore/test/ci/revert -> Diger
+# Commit yoksa (ilk surum vb.) bos taslak birakilir; elle doldurulur.
+function Get-LastTag {
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try { $tag = (& git describe --tags --abbrev=0 2>$null) } finally { $ErrorActionPreference = $previous }
+    if (-not $tag) { return "" }
+    return ([string]$tag).Trim()
+}
+
+function New-ChangelogSection([string]$version, [string]$date, [string]$fromTag) {
+    $range = if ($fromTag) { "$fromTag..HEAD" } else { "HEAD" }
+
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $subjects = & git log $range --no-merges --pretty=format:"%s" 2>$null
+    }
+    finally { $ErrorActionPreference = $previous }
+
+    $added = New-Object System.Collections.ArrayList
+    $fixed = New-Object System.Collections.ArrayList
+    $changed = New-Object System.Collections.ArrayList
+    $other = New-Object System.Collections.ArrayList
+
+    foreach ($raw in @($subjects)) {
+        $line = ([string]$raw).Trim()
+        if (-not $line) { continue }
+        # Surum commitleri ve merge'ler notlara girmez.
+        if ($line -match '^chore\(release\):') { continue }
+        if ($line -match '^Merge ') { continue }
+
+        if ($line -notmatch '^(?<type>[a-zA-Z]+)(?:\((?<scope>[^)]+)\))?!?:\s*(?<text>.+)$') {
+            [void]$other.Add("- $line")
+            continue
+        }
+
+        $type = $Matches['type'].ToLowerInvariant()
+        $scope = $Matches['scope']
+        $text = $Matches['text'].Trim()
+        $entry = if ($scope) { "- **${scope}:** $text" } else { "- $text" }
+
+        switch ($type) {
+            'feat' { [void]$added.Add($entry) }
+            'fix' { [void]$fixed.Add($entry) }
+            'perf' { [void]$changed.Add($entry) }
+            'refactor' { [void]$changed.Add($entry) }
+            'style' { [void]$changed.Add($entry) }
+            'build' { [void]$changed.Add($entry) }
+            default { [void]$other.Add($entry) }
+        }
+    }
+
+    $total = $added.Count + $fixed.Count + $changed.Count + $other.Count
+
+    $builder = New-Object System.Text.StringBuilder
+    [void]$builder.Append("## [$version] — $date`n")
+
+    if ($total -eq 0) {
+        # Gecmis bulunamadi: eski bos taslak (elle doldurulur).
+        [void]$builder.Append("`n### Eklenenler`n- `n`n### Düzeltmeler`n- `n`n### Değişenler`n- `n`n")
+        return @{ Text = $builder.ToString(); Count = 0 }
+    }
+
+    $sections = @(
+        @{ Title = "Eklenenler"; Items = $added },
+        @{ Title = "Düzeltmeler"; Items = $fixed },
+        @{ Title = "Değişenler"; Items = $changed },
+        @{ Title = "Diğer"; Items = $other }
+    )
+
+    foreach ($part in $sections) {
+        if ($part.Items.Count -eq 0) { continue }
+        [void]$builder.Append("`n### $($part.Title)`n")
+        foreach ($item in $part.Items) { [void]$builder.Append("$item`n") }
+    }
+    [void]$builder.Append("`n")
+
+    return @{ Text = $builder.ToString(); Count = $total }
+}
+
 $today = Get-Date -Format "yyyy-MM-dd"
-$section = @"
-## [$target] — $today
-
-### Eklenenler
-- 
-
-### Düzeltmeler
-- 
-
-### Değişenler
-- 
-
-"@
+$lastTag = Get-LastTag
+$generated = New-ChangelogSection $target $today $lastTag
+$section = $generated.Text
+if ($generated.Count -gt 0) {
+    Ok ("CHANGELOG notlari uretildi: {0} commit ({1} -> HEAD)" -f $generated.Count, $lastTag)
+}
+else {
+    Warn "Commit bulunamadi (son tag: $lastTag); CHANGELOG bos taslak olarak birakildi."
+}
 
 $changelogText = Read-Text "CHANGELOG.md"
 # Dosyanin kendi satir sonunu kullan: CRLF/LF karisikligi git uyarisi uretmesin.
@@ -239,7 +318,7 @@ if ($DryRun) {
         Write-Host ("  degisecek: {0} ({1} degisiklik)" -f $plan.File, $plan.Changed)
     }
     Info ""
-    Info "CHANGELOG taslagi:"
+    Info "CHANGELOG bolumu:"
     Write-Host $section
     Info "Calistirilacak komutlar:"
     Write-Host "  npm run build"
@@ -350,12 +429,19 @@ $files = @(
 $code = Invoke-Git -GitArgs (@("add") + $files)
 if ($code -ne 0) { Fail "git add basarisiz." }
 
+$changelogNote = if ($generated.Count -gt 0) {
+    "CHANGELOG: v$target notlari commitlerden uretildi ($($generated.Count) commit)"
+}
+else {
+    "CHANGELOG: v$target bos taslagi eklendi (elle doldurulacak)"
+}
+
 $commitMsg = @"
 chore(release): v$target surum yukseltmesi
 
 - Surum $current -> $target (package.json, package-lock.json, Cargo.toml,
   Cargo.lock, tauri.conf.json)
-- CHANGELOG: v$target taslagi eklendi
+- $changelogNote
 "@
 if ($Notes) { $commitMsg += "- $Notes`n" }
 
