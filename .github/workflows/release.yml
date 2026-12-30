@@ -13,6 +13,11 @@ name: Release (Windows)
 #   TAURI_SIGNING_PRIVATE_KEY          — `npx tauri signer generate` ile üretilen özel anahtar
 #   TAURI_SIGNING_PRIVATE_KEY_PASSWORD — anahtar parolası (boş bırakılabilir)
 #
+# İsteğe bağlı — kod imzalama (ADIM 13, bkz. README → "Kod imzalama"):
+#   WINDOWS_CERT_PFX                   — Authenticode sertifikası (.pfx) **base64**
+#   WINDOWS_CERT_PASSWORD              — .pfx parolası
+#   (İkisi de yoksa paketler imzasız üretilir; akış aynen çalışır.)
+#
 # İsteğe bağlı (yoksa varsayılan değerler kullanılır):
 #   TAURI_UPDATER_ENDPOINT — latest.json adresi (varsayılan: bu depoyu kullanır)
 
@@ -66,6 +71,63 @@ jobs:
       - name: Frontend derlemesi
         run: npm run build
 
+      # ADIM 14 — sürüm gövdesi CHANGELOG.md'den üretilir (`scripts/release-notes.ps1`).
+      # Tag olmadığında (workflow_dispatch) `github.ref_name` bir dal adıdır →
+      # betik genel bir gövde yazar, iş akışı kırılmaz.
+      - name: Sürüm notları (CHANGELOG.md)
+        id: notes
+        shell: pwsh
+        run: |
+          ./scripts/release-notes.ps1 "${{ github.ref_name }}" -OutFile release-notes.md
+          $body = (Get-Content release-notes.md -Raw) -replace "`r`n", "`n"
+          # Çok satırlı değer GITHUB_OUTPUT'a heredoc biçimiyle yazılır.
+          $delimiter = "MF_NOTES_EOF"
+          "body<<$delimiter" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          $body | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          $delimiter | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      # ADIM 13 — opsiyonel kod imzalama (Authenticode).
+      #
+      # Sertifika yoksa bu adım hiçbir şey yapmaz ve paketler imzasız üretilir.
+      # Sertifika varsa: .pfx base64 olarak `WINDOWS_CERT_PFX` secret'ına,
+      # parolası `WINDOWS_CERT_PASSWORD` secret'ına konur; bu adım sertifikayı
+      # kullanıcı deposuna aktarır, parmak izini tauri.conf.json'u ezmeden
+      # `--config` ile geçirir (bkz. README → "Kod imzalama").
+      - name: Kod imzalama sertifikası (opsiyonel)
+        id: signing
+        shell: pwsh
+        env:
+          WINDOWS_CERT_PFX: ${{ secrets.WINDOWS_CERT_PFX }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          if (-not $env:WINDOWS_CERT_PFX) {
+            Write-Host "Kod imzalama sertifikasi yok (WINDOWS_CERT_PFX bos) -> imzasiz derleme."
+            "args=" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            exit 0
+          }
+
+          $pfxPath = Join-Path $env:RUNNER_TEMP "mineforge-signing.pfx"
+          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX))
+          $secure = ConvertTo-SecureString $env:WINDOWS_CERT_PASSWORD -AsPlainText -Force
+          $cert = Import-PfxCertificate -FilePath $pfxPath -CertStoreLocation Cert:\CurrentUser\My -Password $secure
+          Remove-Item -LiteralPath $pfxPath -Force
+
+          $thumbprint = $cert.Thumbprint
+          Write-Host "Sertifika ice aktarildi: $($cert.Subject) ($thumbprint)"
+
+          $config = @{
+            bundle = @{
+              windows = @{
+                certificateThumbprint = $thumbprint
+                digestAlgorithm       = "sha256"
+                timestampUrl          = "http://timestamp.digicert.com"
+              }
+            }
+          }
+          $config | ConvertTo-Json -Depth 5 | Set-Content -Path signing-config.json -Encoding utf8
+
+          "args=--config signing-config.json" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
       # Tauri eklentileri için gerekli NSIS/MSI paketleme yapılır.
       # `createUpdaterArtifacts: true` olduğundan .sig dosyaları da üretilir.
       - name: Tauri derlemesi ve taslak sürüm
@@ -77,13 +139,7 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "MineForge ${{ github.ref_name }}"
-          releaseBody: |
-            ## MineForge ${{ github.ref_name }}
-
-            Windows için otomatik kurulum paketleri (NSIS `.exe` ve MSI) eklenmiştir.
-
-            - Kurulum: `MineForge_<sürüm>_x64-setup.exe`
-            - Otomatik güncelleme: uygulama içi **Ayarlar → Güncellemeler** ekranı
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: true
           prerelease: false
-          args: --target x86_64-pc-windows-msvc --bundles nsis,msi
+          args: --target x86_64-pc-windows-msvc --bundles nsis,msi ${{ steps.signing.outputs.args }}

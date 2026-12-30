@@ -393,6 +393,39 @@ Gerçek yayın için kalan adımlar:
 
 **İzinler:** `capabilities/default.json` içinde `updater:default` bulunur.
 
+### Kod imzalama (Authenticode — opsiyonel, ADIM 13)
+
+Windows SmartScreen'in **"bilinmeyen yayıncı"** uyarısını kaldırmak için paketler bir
+*code signing* sertifikasıyla imzalanır. Sertifika **yıllık ücretli ve kimlik doğrulaması
+gerektirir** (EV veya OV; dış bağımlılık).
+
+Altyapı hazırdır — sertifika yoksa derleme **imzasız** devam eder, hiçbir şey kırılmaz:
+
+| Yer | Ayar |
+| --- | --- |
+| `src-tauri/tauri.conf.json → bundle.windows` | `digestAlgorithm: "sha256"`, `timestampUrl: "http://timestamp.digicert.com"` (parmak izi **yazılmaz** — CI'dan gelir) |
+| `.github/workflows/release.yml` → **"Kod imzalama sertifikası (opsiyonel)"** | `WINDOWS_CERT_PFX` varsa `.pfx`'i içe aktarır, parmak izini `--config signing-config.json` ile `tauri build`'e geçirir |
+| GitHub Secrets | `WINDOWS_CERT_PFX` (.pfx'in **base64** hali) · `WINDOWS_CERT_PASSWORD` (.pfx parolası) |
+
+**Sertifika alındığında yapılacaklar (3 adım):**
+
+```powershell
+# 1) .pfx dosyasını base64'e çevir
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\path\mineforge-signing.pfx")) > cert.b64
+# 2) GitHub → Settings → Secrets and variables → Actions:
+#      WINDOWS_CERT_PFX      = cert.b64 içeriği
+#      WINDOWS_CERT_PASSWORD = .pfx parolası
+# 3) Yeni bir sürüm çıkar (tag push) → release.yml imzalı paket üretir
+.\scripts\bump-version.ps1 patch
+```
+
+Doğrulama: kurulum `.exe` → **Özellikler → Dijital İmzalar** sekmesi (veya
+`Get-AuthenticodeSignature MineForge_0.1.9_x64-setup.exe` → `Status: Valid`).
+
+> Yerel imzalı derleme için `.pfx`'i kullanıcı deposuna aktarıp
+> `tauri.conf.json → bundle.windows.certificateThumbprint` alanına parmak izini
+> yazabilir ya da `npx tauri build --config signing-config.json` kullanabilirsiniz.
+
 ### CI / Release (`.github/workflows/`)
 
 İki ayrı iş akışı vardır:
@@ -400,7 +433,7 @@ Gerçek yayın için kalan adımlar:
 | Dosya | Tetikleyici | Ne yapar |
 |---|---|---|
 | **`ci.yml`** | her branch push'u, her PR, `workflow_dispatch` | **Kalite kapıları**: `cargo fmt --all -- --check` → `cargo check` → `cargo test --lib` → `npm run build`. Biri kırmızı olursa push/PR durur. Ayrıca `cargo audit` + `npm audit --audit-level=high` **rapor** üretir (`continue-on-error`) |
-| **`release.yml`** | `v*` tag push'u, `workflow_dispatch` | Aynı kontroller (fmt dahil) → `tauri-action` ile **Windows NSIS `.exe` + MSI** + updater `.sig`/`latest.json` derlemesi ve **taslak (draft)** GitHub Release |
+| **`release.yml`** | `v*` tag push'u, `workflow_dispatch` | Aynı kontroller (fmt dahil) → `tauri-action` ile **Windows NSIS `.exe` + MSI** + updater `.sig`/`latest.json` derlemesi ve **taslak (draft)** GitHub Release. Sürüm gövdesi `scripts/release-notes.ps1` ile **CHANGELOG.md'den** üretilir; sertifika secret'ı varsa paketler imzalanır |
 
 ```powershell
 # release tetikleme (normalde scripts/bump-version.ps1 yapar)
@@ -408,7 +441,7 @@ git tag v0.1.1
 git push origin v0.1.1
 ```
 
-**CI adımları (`ci.yml`):** Node 20 + Rust stable (`rustfmt` bileşeni) kurulum →
+**CI adımları (`ci.yml`):** Node 22 + Rust stable (`rustfmt` bileşeni) kurulum →
 `npm ci` → `cargo fmt --all -- --check` → `cargo check` → `cargo test --lib` →
 `npm run build` → `cargo audit` → `npm audit --audit-level=high`.
 `concurrency` grubu sayesinde aynı branch'te eski koşu iptal edilir.
