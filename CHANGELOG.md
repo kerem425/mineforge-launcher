@@ -5,6 +5,40 @@ Bu proje [Semantic Versioning](https://semver.org/lang/tr/) ve
 Sürümler `vX.Y.Z` biçiminde tag'lenir; GitHub Actions bu tag'de Windows
 NSIS/MSI paketlerini üretir.
 
+## [0.1.8] — 2026-12-31
+
+### Eklenenler
+- **Toast bildirimleri (ADIM 12):** sağ altta başarı/hata/bilgi kartları
+  (`components/Toast.tsx` + `store.toasts`). Metinler **i18n anahtarı** olarak
+  tutulur → dil değişince açık toast'lar da çevrilir. Aynı anahtar tekilleşir, en
+  fazla 4 toast; 4,5 sn (hata 8 sn) sonra kendiliğinden kapanır. Kurulum, mod
+  işlemleri, hesap değiştirme, oturum yenileme ve JRE kurulumu bildirim üretir
+- **Çökme raporu okuma:** `instances_read_crash_report(instanceId)` profilindeki
+  `crash-reports/*.txt` içinden en yeni raporu bulur (ilk 20 satır + toplam satır
+  sayısı). Çökme cardında dosya adı, **"Raporu aç"** (klasörü açar) ve
+  `<details>` önizlemesi; `INSTANCE_SUB_DIRS`'e `crash-reports` eklendi
+- **`.mrpack` sürükle-bırak:** pencereye `.mrpack` bırakınca tam ekran
+  `DropOverlay` ipucu → bırakınca içe aktarma modalı açılır ve paket incelenir
+  (`getCurrentWebview().onDragDropEvent`, modal state store'a taşındı)
+- **Pencere boyutu/konumu hatırlama:** `settings.json` → `window`
+  (`WindowState { width, height, x, y, maximized }`, mantıksal piksel). Pencere
+  önce gizli açılır, kayıtlı durum uygulanır sonra gösterilir; `Resized`/`Moved`
+  800 ms debounce, kapanışta anında kayıt
+
+### Düzeltmeler
+- `lib.rs`: `Manager::get_window` Tauri 2.13'te `unstable` feature altında →
+  pencere durumu kaydı `get_webview_window(label)` ile yapılıyor
+
+### Değişenler
+- **`GameConsole` sanallaştırma:** her log satırı `content-visibility: auto` +
+  `contain-intrinsic-size: auto 1.35em` → 300 satırlık tamponda akıcı kaydırma
+  (yeni bağımlılık yok)
+- i18n: `toast.*` (13), `console.crashReport*` (2), `drop.*` (2),
+  `toast.dropUnsupported` → TR/EN parite **208/208**
+- Testler: **136 birim test** (5 yeni: çökme raporu özeti, 20 satır sınırı,
+  `crash-reports` alt klasörü, `WindowState::normalized`, JSON camelCase)
+- Doküman: `README.md` → `settings.json` `window` alanı; `ADIMLAR.md` → ADIM 12
+
 ## [0.1.7] — 2026-12-30
 
 ### Eklenenler
@@ -301,6 +335,7 @@ NSIS/MSI paketlerini üretir.
 - Cilt önizleme (sürükle-döndür), TR/EN i18n (273 anahtar), Tauri updater, GitHub Actions release iş akışı.
 - 104 birim testi + canlı doğrulama testleri; gerçek WebView2 E2E testi.
 
+[0.1.8]: https://github.com/kerem425/mineforge-launcher/releases/tag/v0.1.8
 [0.1.7]: https://github.com/kerem425/mineforge-launcher/releases/tag/v0.1.7
 [0.1.6]: https://github.com/kerem425/mineforge-launcher/releases/tag/v0.1.6
 [0.1.5]: https://github.com/kerem425/mineforge-launcher/releases/tag/v0.1.5
