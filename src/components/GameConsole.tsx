@@ -267,6 +267,14 @@ export default function GameConsole() {
               <div
                 key={`${line.timestamp}-${index}`}
                 className={line.stream === "stderr" ? "text-red-300/90" : "text-slate-300"}
+                // Sanallaştırma (ADIM 12): ekranda olmayan satırların düzeni
+                // atlanır (`content-visibility: auto`) → 300 satırlık tamponda
+                // uzun loglarda kaydırma akıcı kalır; satır yüksekliği önceden
+                // bilindiği için scrollbar zıplamaz (bağımlılık eklenmedi).
+                style={{
+                  contentVisibility: "auto",
+                  containIntrinsicSize: "auto 1.35em",
+                }}
               >
                 <span className="mr-2 text-slate-600 select-none">
                   {formatTime(line.timestamp, language)}
