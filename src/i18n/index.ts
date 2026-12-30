@@ -131,6 +131,14 @@ const tr: Dict = {
   "settings.language.desc": "Arayüz dili — anında uygulanır ve kalıcı kaydedilir",
   "settings.language.tr": "Türkçe",
   "settings.language.en": "English",
+  "settings.tray.title": "Sistem tepsisi",
+  "settings.tray.desc": "Pencereyi kapattığınızda arka planda çalışmaya devam et",
+  "settings.tray.on": "Açık",
+  "settings.tray.off": "Kapalı",
+  "settings.tray.hintOn":
+    "Pencere kapatıldığında uygulama sonlanmaz, tepside kalır. Simgeye tıklayarak veya menüdeki \"MineForge'u Aç\" ile geri getirin; \"Çıkış\" uygulamayı kapatır.",
+  "settings.tray.hintOff":
+    "Tepsi simgesi gösterilmez ve pencereyi kapatmak (X) uygulamayı sonlandırır.",
   "settings.memory.title": "Bellek (RAM)",
   "settings.memory.desc": "Oyun JVM'ine ayrılacak maksimum bellek",
   "settings.memory.hint": "Yeni oluşturulan profiller bu değerle başlar.",
@@ -562,6 +570,13 @@ const en: Dict = {
   "settings.language.desc": "Interface language — applied instantly and saved",
   "settings.language.tr": "Türkçe",
   "settings.language.en": "English",
+  "settings.tray.title": "System tray",
+  "settings.tray.desc": "Keep running in the background when the window is closed",
+  "settings.tray.on": "On",
+  "settings.tray.off": "Off",
+  "settings.tray.hintOn":
+    "Closing the window keeps the app in the tray. Click the icon or choose \"Open MineForge\" to bring it back; \"Quit\" exits the app.",
+  "settings.tray.hintOff": "No tray icon is shown and closing the window (X) exits the app.",
   "settings.memory.title": "Memory (RAM)",
   "settings.memory.desc": "Maximum memory allocated to the game JVM",
   "settings.memory.hint": "Newly created profiles start with this value.",

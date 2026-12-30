@@ -25,6 +25,12 @@ pub const DEFAULT_LANGUAGE: &str = "tr";
 /// Varsayılan açılış sayfası (`home` | `mods` | `settings`).
 pub const DEFAULT_LAST_PAGE: &str = "home";
 
+/// Sistem tepsisi (tray) varsayılanı — açık.
+///
+/// Kapatıldığında tray simgesi gösterilmez ve pencereyi kapatmak uygulamayı
+/// sonlandırır (bkz. `tray.rs`).
+pub const DEFAULT_TRAY_ENABLED: bool = true;
+
 /// Pencere boyutu/konumu için güvenli aralıklar (mantıksal piksel).
 pub const MIN_WINDOW_SIZE: u32 = 640;
 pub const MAX_WINDOW_SIZE: u32 = 16_384;
@@ -90,6 +96,8 @@ pub struct LauncherSettings {
     pub microsoft_client_id: String,
     /// Son kapanıştaki pencere boyutu/konumu (yoksa varsayılan 1280x820).
     pub window: Option<WindowState>,
+    /// Sistem tepsisi simgesi açık mı? (`true`: kapatınca tepside kalır)
+    pub tray_enabled: bool,
 }
 
 impl Default for LauncherSettings {
@@ -101,6 +109,7 @@ impl Default for LauncherSettings {
             last_page: DEFAULT_LAST_PAGE.to_string(),
             microsoft_client_id: String::new(),
             window: None,
+            tray_enabled: DEFAULT_TRAY_ENABLED,
         }
     }
 }
@@ -138,6 +147,7 @@ impl LauncherSettings {
             // yapılır (kullanıcıya anlaşılır Türkçe hata verilebilsin).
             microsoft_client_id: self.microsoft_client_id.trim().to_string(),
             window: self.window.as_ref().map(WindowState::normalized),
+            tray_enabled: self.tray_enabled,
         }
     }
 }
@@ -155,6 +165,8 @@ pub struct SettingsPatch {
     pub microsoft_client_id: Option<String>,
     /// Pencere durumu (`None` = korunur).
     pub window: Option<WindowState>,
+    /// Sistem tepsisi (`None` = korunur).
+    pub tray_enabled: Option<bool>,
 }
 
 impl SettingsPatch {
@@ -179,6 +191,7 @@ impl SettingsPatch {
                 .clone()
                 .unwrap_or_else(|| base.microsoft_client_id.clone()),
             window: self.window.clone().or_else(|| base.window.clone()),
+            tray_enabled: self.tray_enabled.unwrap_or(base.tray_enabled),
         }
     }
 }
@@ -377,6 +390,34 @@ mod tests {
             ..SettingsPatch::default()
         };
         assert_eq!(other.apply(&merged).window, merged.window);
+    }
+
+    #[test]
+    fn tray_ayari_varsayilan_acik_ve_yamayla_degisir() {
+        let base = LauncherSettings::default();
+        assert!(base.tray_enabled, "tray varsayilan olarak acik olmali");
+
+        // Eski settings.json'da alan yoksa varsayilan (acik) kullanilir.
+        let parsed: LauncherSettings =
+            serde_json::from_str("{\"memoryMb\": 2048}").expect("ayristirma");
+        assert!(parsed.tray_enabled);
+
+        // Yama ile kapatilir; baska yamalarda korunur.
+        let off = SettingsPatch {
+            tray_enabled: Some(false),
+            ..SettingsPatch::default()
+        };
+        let closed = off.apply(&base).normalized();
+        assert!(!closed.tray_enabled);
+
+        let other = SettingsPatch {
+            memory_mb: Some(2048),
+            ..SettingsPatch::default()
+        };
+        assert!(!other.apply(&closed).tray_enabled);
+
+        let json = serde_json::to_string(&closed).expect("serilestirme");
+        assert!(json.contains("\"trayEnabled\":false"));
     }
 
     #[test]

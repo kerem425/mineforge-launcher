@@ -48,6 +48,13 @@ export interface LauncherSettings {
   microsoftClientId: string;
   /** Son kapanıştaki pencere boyutu/konumu (mantıksal piksel). */
   window?: WindowState | null;
+  /**
+   * Sistem tepsisi (tray) simgesi açık mı?
+   *
+   * Açıkken pencereyi kapatmak uygulamayı sonlandırmaz, tepside çalışmaya
+   * devam eder; simgeden geri açılır (bkz. `src-tauri/src/tray.rs`).
+   */
+  trayEnabled: boolean;
 }
 
 /**

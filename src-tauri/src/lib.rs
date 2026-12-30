@@ -8,6 +8,7 @@ pub mod commands;
 pub mod error;
 pub mod launch_plan;
 pub mod models;
+pub mod tray;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -28,6 +29,11 @@ pub struct AppState {
     pub installs: Mutex<HashMap<String, Arc<AtomicBool>>>,
     /// Pencere durumu yazımı için debounce bayrağı (`save_window_state_debounced`).
     pub window_save_pending: AtomicBool,
+    /// Sistem tepsisi açık mı? (`settings.json` → `trayEnabled`)
+    ///
+    /// Kapatma olayı senkron çalıştığı için dosyadan okuyamayız; ayar her
+    /// değiştiğinde bu bayrak güncellenir (bkz. `tray::apply` çağrıları).
+    pub tray_enabled: AtomicBool,
 }
 
 impl AppState {
@@ -42,6 +48,7 @@ impl AppState {
             http,
             installs: Mutex::new(HashMap::new()),
             window_save_pending: AtomicBool::new(false),
+            tray_enabled: AtomicBool::new(models::settings::DEFAULT_TRAY_ENABLED),
         }
     }
 }
@@ -97,11 +104,20 @@ fn create_main_window(app: &tauri::App) -> tauri::Result<()> {
 
     // Kayıtlı boyut/konum asenkron okunur: `setup` içinde bloklamıyoruz.
     tauri::async_runtime::spawn(async move {
-        if let Ok(loaded) = settings::load_settings(&handle).await {
-            if let Some(state) = loaded.window {
-                apply_window_state(&window, &state);
-            }
+        let loaded = settings::load_settings(&handle).await.unwrap_or_default();
+
+        if let Some(state) = loaded.window.clone() {
+            apply_window_state(&window, &state);
         }
+
+        // Sistem tepsisi (ayar: `trayEnabled`) — pencere gösterilmeden önce
+        // kurulur ki "kapatınca tepside kalsın" davranışı ilk andan itibaren
+        // çalışsın.
+        handle
+            .state::<AppState>()
+            .tray_enabled
+            .store(loaded.tray_enabled, Ordering::SeqCst);
+        tray::apply(&handle, &loaded);
 
         let _ = window.show();
     });
@@ -190,7 +206,20 @@ pub fn run() {
             tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Moved(_) => {
                 save_window_state_debounced(window.app_handle().clone());
             }
-            tauri::WindowEvent::CloseRequested { .. } => {
+            tauri::WindowEvent::CloseRequested { api, .. } => {
+                // Sistem tepsisi açıksa pencere kapatılmaz: gizlenir, uygulama
+                // tepside çalışmaya devam eder (Ayarlar → Sistem tepsisi).
+                let tray_enabled = window
+                    .app_handle()
+                    .state::<AppState>()
+                    .tray_enabled
+                    .load(Ordering::SeqCst);
+
+                if tray_enabled {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+
                 // `on_window_event` `&Window` verir; durumu kaydetmek için
                 // `WebviewWindow` elde edilir (`get_window` unstable feature'da).
                 let app = window.app_handle().clone();

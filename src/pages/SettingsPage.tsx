@@ -7,6 +7,7 @@ import {
   KeyRound,
   LoaderCircle,
   MemoryStick,
+  Minimize2,
   RefreshCw,
   Sparkles,
 } from "lucide-react";
@@ -64,6 +65,9 @@ export default function SettingsPage() {
 
   const microsoftClientId = useLauncherStore((state) => state.microsoftClientId);
   const setMicrosoftClientId = useLauncherStore((state) => state.setMicrosoftClientId);
+
+  const trayEnabled = useLauncherStore((state) => state.trayEnabled);
+  const setTrayEnabled = useLauncherStore((state) => state.setTrayEnabled);
   const [clientIdDraft, setClientIdDraft] = useState(microsoftClientId);
 
   // Kayıtlı değer (bootstrap) sonradan gelirse taslağı senkronla.
@@ -157,6 +161,52 @@ export default function SettingsPage() {
             );
           })}
         </div>
+      </section>
+
+      {/* Sistem tepsisi (tray) */}
+      <section className="rounded-2xl border border-white/5 bg-white/[0.03] p-6">
+        <div className="flex items-center gap-3">
+          <div className="grid size-10 place-items-center rounded-xl bg-sky-500/15 text-sky-300">
+            <Minimize2 className="size-5" />
+          </div>
+          <div className="min-w-0">
+            <h2 className="text-base font-semibold">{t("settings.tray.title")}</h2>
+            <p className="text-xs text-slate-500">{t("settings.tray.desc")}</p>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={trayEnabled}
+            aria-label={t("settings.tray.title")}
+            onClick={() => setTrayEnabled(!trayEnabled)}
+            className={[
+              "ml-auto flex items-center gap-2 rounded-lg border px-3 py-1.5 text-[11px] font-medium transition-colors",
+              trayEnabled
+                ? "border-forge-500/50 bg-forge-500/10 text-forge-300"
+                : "border-white/10 text-slate-400 hover:text-slate-200",
+            ].join(" ")}
+          >
+            <span
+              className={[
+                "relative h-4 w-7 rounded-full transition-colors",
+                trayEnabled ? "bg-forge-500/70" : "bg-slate-700",
+              ].join(" ")}
+            >
+              <span
+                className={[
+                  "absolute top-0.5 size-3 rounded-full bg-white transition-all",
+                  trayEnabled ? "left-3.5" : "left-0.5",
+                ].join(" ")}
+              />
+            </span>
+            {trayEnabled ? t("settings.tray.on") : t("settings.tray.off")}
+          </button>
+        </div>
+
+        <p className="mt-4 rounded-lg bg-slate-950/40 px-3 py-2 text-[11px] leading-relaxed text-slate-500">
+          {trayEnabled ? t("settings.tray.hintOn") : t("settings.tray.hintOff")}
+        </p>
       </section>
 
       {/* Microsoft hesabı (Azure uygulama kimliği) */}

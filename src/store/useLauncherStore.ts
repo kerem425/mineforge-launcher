@@ -293,6 +293,9 @@ interface LauncherState {
   /** Microsoft girişi için Azure istemci kimliği (Ayarlar'dan girilir). */
   microsoftClientId: string;
   setMicrosoftClientId: (microsoftClientId: string) => void;
+  /** Sistem tepsisi (tray) açık mı? (Ayarlar → Sistem tepsisi) */
+  trayEnabled: boolean;
+  setTrayEnabled: (enabled: boolean) => void;
 
   /**
    * Uygulama sürümü. Tauri içinde `getVersion()` ile asıl kaynaktan
@@ -1300,6 +1303,7 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
   memoryMb: 4096,
   downloadConcurrency: 8,
   microsoftClientId: "",
+  trayEnabled: true,
   appVersion: __APP_VERSION__,
   settingsLoaded: false,
 
@@ -1318,6 +1322,7 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
         language: settings.language,
         microsoftClientId: settings.microsoftClientId ?? "",
         downloadConcurrency: settings.downloadConcurrency,
+        trayEnabled: settings.trayEnabled ?? true,
         settingsLoaded: true,
         // Kayıtlı sayfa geçerliyse açılışta ona dön.
         activePage: settings.lastPage ?? state.activePage,
@@ -1350,6 +1355,17 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
     queueSettingsPatch({ microsoftClientId: trimmed }, (err) =>
       set({ error: toErrorMessage(err) }),
     );
+  },
+
+  /**
+   * Sistem tepsisini açar/kapatır (kalıcı).
+   *
+   * Rust tarafı `settings_update` içinde anında uygular: simge eklenir veya
+   * kaldırılır, pencere kapatma davranışı buna göre değişir.
+   */
+  setTrayEnabled: (trayEnabled) => {
+    set({ trayEnabled });
+    queueSettingsPatch({ trayEnabled }, (err) => set({ error: toErrorMessage(err) }));
   },
 
   /**

@@ -163,8 +163,16 @@ pub async fn settings_get(app: AppHandle) -> AppResult<LauncherSettings> {
 #[tauri::command]
 pub async fn settings_update(app: AppHandle, patch: SettingsPatch) -> AppResult<LauncherSettings> {
     let path = settings_path(&app)?;
+    let updated = update_settings_file(&path, &patch).await?;
 
-    update_settings_file(&path, &patch).await
+    // Tray ayarı ve arayüz dili anında uygulanır: simge eklenir/kaldırılır,
+    // menü etiketleri yeni dile göre yeniden üretilir (bkz. `tray::apply`).
+    app.state::<crate::AppState>()
+        .tray_enabled
+        .store(updated.tray_enabled, std::sync::atomic::Ordering::SeqCst);
+    crate::tray::apply(&app, &updated);
+
+    Ok(updated)
 }
 
 #[cfg(test)]
@@ -325,6 +333,7 @@ mod tests {
             last_page: "bilinmeyen".to_string(),
             microsoft_client_id: "  abc  ".to_string(),
             window: None,
+            tray_enabled: true,
         };
 
         write_settings_file(&path, &dirty).await.expect("yazma");
