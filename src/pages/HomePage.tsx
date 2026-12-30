@@ -46,8 +46,11 @@ function StatCard({ label, value, hint, icon: Icon }: StatCardProps) {
 export default function HomePage() {
   const t = useT();
   const [isPickerOpen, setIsPickerOpen] = useState(false);
-  const [isMrpackOpen, setIsMrpackOpen] = useState(false);
   const [settingsInstance, setSettingsInstance] = useState<Instance | null>(null);
+
+  // Mod paketi modalı store'da: pencereye `.mrpack` sürüklenince de açılır.
+  const isMrpackOpen = useLauncherStore((state) => state.isMrpackModalOpen);
+  const setMrpackModalOpen = useLauncherStore((state) => state.setMrpackModalOpen);
 
   const account = useLauncherStore((state) => state.account);
   const language = useLauncherStore((state) => state.language);
@@ -126,7 +129,7 @@ export default function HomePage() {
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setIsMrpackOpen(true)}
+                onClick={() => setMrpackModalOpen(true)}
                 title={t("home.importPackTitle")}
                 className="flex items-center gap-2 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:border-forge-500/40 hover:text-forge-300"
               >
@@ -353,7 +356,7 @@ export default function HomePage() {
 
       <VersionPickerModal open={isPickerOpen} onClose={() => setIsPickerOpen(false)} />
 
-      <MrpackImportModal open={isMrpackOpen} onClose={() => setIsMrpackOpen(false)} />
+      <MrpackImportModal open={isMrpackOpen} onClose={() => setMrpackModalOpen(false)} />
 
       <InstanceSettingsModal
         instance={settingsInstance}

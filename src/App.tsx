@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import DropOverlay from "@/components/DropOverlay";
 import ErrorBanner from "@/components/ErrorBanner";
 import Sidebar from "@/components/Sidebar";
 import ToastHost from "@/components/Toast";
@@ -43,6 +44,9 @@ export default function App() {
 
       {/* Sağ altta kısa bildirimler (başarı/hata/bilgi) */}
       <ToastHost />
+
+      {/* Pencereye .mrpack bırakılırken tam ekran ipucu */}
+      <DropOverlay />
     </div>
   );
 }

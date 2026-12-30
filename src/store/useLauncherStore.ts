@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type {
   Account,
   CrashReport,
@@ -193,6 +194,15 @@ interface LauncherState {
   importMrpack: (mrpackPath: string, instanceName?: string | null) => Promise<void>;
   clearMrpackState: () => void;
 
+  /* Sürükle-bırak (pencereye dosya bırakma) — ADIM 12 */
+  /** Pencerenin üzerinde dosya sürükleniyor mu? (tam ekran overlay) */
+  draggingFiles: boolean;
+  /** Mod paketi içe aktarma modalı açık mı? (HomePage bunu okur) */
+  isMrpackModalOpen: boolean;
+  setMrpackModalOpen: (open: boolean) => void;
+  /** Bırakılan dosya yollarını işler: `.mrpack` ise modalı açar ve inceler. */
+  handleDroppedFiles: (paths: string[]) => Promise<void>;
+
   /* Modrinth modpack sürümünden kurulum (proje oluştur + kur) */
   isInstallingModpack: boolean;
   installModpackVersion: (
@@ -336,6 +346,13 @@ const toErrorMessage = (err: unknown): string => {
  * modül seviyesinde tutulur).
  */
 let installUnlisten: UnlistenFn | null = null;
+
+/**
+ * Pencereye dosya sürükle-bırak dinleyicisi (`onDragDropEvent`) — tek sefer
+ * kurulur. Tauri v2 WebView2'de HTML5 drop olaylarını devralır; dosya yolları
+ * bu olayla gelir (bkz. `handleDroppedFiles`).
+ */
+let dragDropUnlisten: UnlistenFn | null = null;
 
 /** `java://progress` (otomatik JRE kurulumu) dinleyicisi — tek sefer kurulur. */
 let javaUnlisten: UnlistenFn | null = null;
@@ -1124,6 +1141,24 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       mrpackImportTaskId: null,
     }),
 
+  /* ------------------------ Sürükle-bırak (.mrpack) ---------------------- */
+  draggingFiles: false,
+  isMrpackModalOpen: false,
+  setMrpackModalOpen: (open) => set({ isMrpackModalOpen: open }),
+
+  handleDroppedFiles: async (paths) => {
+    // Yalnızca `.mrpack` kabul edilir (çoklu bırakmada ilki seçilir).
+    const mrpack = paths.find((path) => path.toLowerCase().endsWith(".mrpack"));
+
+    if (!mrpack) {
+      get().pushToast({ kind: "info", key: "toast.dropUnsupported" });
+      return;
+    }
+
+    set({ isMrpackModalOpen: true });
+    await get().inspectMrpack(mrpack);
+  },
+
   /* ------------------ Modrinth modpack sürümünden kurulum ----------------- */
   isInstallingModpack: false,
 
@@ -1803,6 +1838,30 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
         useLauncherStore.setState({ loaderProgress: event.payload });
       },
     );
+
+    // Pencereye dosya bırakma (sürükle-bırak): `.mrpack` → içe aktarma modalı.
+    //
+    // Tauri v2 WebView2'de HTML5 drop olaylarını devralır; dosya yolları bu
+    // olaydan gelir. `over` olayları üst üste geldiği için yalnızca `enter`
+    // ve `drop` durumu değiştirir.
+    dragDropUnlisten = await getCurrentWebview().onDragDropEvent((event) => {
+      const payload = event.payload;
+
+      if (payload.type === "enter") {
+        useLauncherStore.setState({ draggingFiles: true });
+        return;
+      }
+
+      if (payload.type === "leave") {
+        useLauncherStore.setState({ draggingFiles: false });
+        return;
+      }
+
+      if (payload.type === "drop") {
+        useLauncherStore.setState({ draggingFiles: false });
+        void useLauncherStore.getState().handleDroppedFiles(payload.paths);
+      }
+    });
   },
 
   detachListeners: () => {
@@ -1832,6 +1891,9 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
 
     loaderProgressUnlisten?.();
     loaderProgressUnlisten = null;
+
+    dragDropUnlisten?.();
+    dragDropUnlisten = null;
   },
 
   /* ----------------------------- Genel durum ----------------------------- */

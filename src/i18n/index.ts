@@ -441,6 +441,11 @@ const tr: Dict = {
   "toast.mrpackExported": "Mod paketi dışa aktarıldı",
   "toast.loaderInstalled": "{loader} kuruldu",
   "toast.copied": "Panoya kopyalandı",
+  "toast.dropUnsupported": "Yalnızca .mrpack dosyaları içe aktarılabilir",
+
+  /* ----------------------------- Sürükle-bırak ---------------------------- */
+  "drop.title": "Mod paketini bırakın",
+  "drop.hint": ".mrpack dosyası yeni bir profil olarak içe aktarılacak.",
 };
 
 const en: Dict = {
@@ -866,6 +871,11 @@ const en: Dict = {
   "toast.mrpackExported": "Modpack exported",
   "toast.loaderInstalled": "{loader} installed",
   "toast.copied": "Copied to clipboard",
+  "toast.dropUnsupported": "Only .mrpack files can be imported",
+
+  /* ---------------------------------- Drop -------------------------------- */
+  "drop.title": "Drop the modpack",
+  "drop.hint": "The .mrpack file will be imported as a new profile.",
 };
 
 /* ------------------------------ Translate API ---------------------------- */
