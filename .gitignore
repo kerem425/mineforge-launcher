@@ -65,3 +65,6 @@ src-tauri/target/release/bundle/
 .playwright-mcp/
 mineforge-home.png
 *-check.png
+
+# Arayuz referans gorseli (yerel tasarim referansi - repoya girmez)
+ui.jpg
