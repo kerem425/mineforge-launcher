@@ -503,7 +503,8 @@ geçmez; port 9222 dışında bir değer verilebilir).
 
 Senaryolar: ① ana sayfa render ② dil TR↔EN + `localStorage` ③ "Sürüm ekle"
 modalı + manifest listesi ④ `SkinPreview` sürükleme (açı değişir) ⑤ güncelleme
-kontrolü uygulamayı çökertmiyor. Hepsi geçerse `smoke.ps1` **0** döner.
+kontrolü uygulamayı çökertmiyor ⑥ **Sistem tepsisi anahtarı** (`aria-checked`
+değişir, sonra eski duruma geri alınır). Hepsi geçerse `smoke.ps1` **0** döner.
 
 CI: `.github/workflows/smoke.yml` (`workflow_dispatch` — elle tetiklenir; release
 derlemesi + gerçek pencere gerektirir).

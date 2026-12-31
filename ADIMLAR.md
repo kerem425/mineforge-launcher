@@ -815,6 +815,21 @@ işlevsellik ve E2E seçicileri korunur.
 222/222 ✔ · Playwright ile Kütüphane / Modlar / Ayarlar ekran görüntüleri
 alındı (ray etiketi taşması ve 3x "Sürüm ekle" tekrarı bu turda düzeltildi).
 
+### ADIM 16b — Arayüz rötuşları (`feat/ui-polish`, v0.1.12'ye)
+
+- [x] **`HeroArt` (`components/HeroArt.tsx`)**: hero kartı için **satır içi SVG**
+      izometrik küpler (Mojang görseli yok, harici istek yok → CSP değişmedi).
+      `lg:block` + soldan maskeli (`mask-image`) → metinle çakışmaz; 2 iterasyonla
+      boyut/opaklık ayarlandı (115% → 82%, 90% → 70%).
+- [x] **Violet yüzey tokenları**: `surface-900/800/700` → `#0a0715 / #120d24 /
+      #1a1430` (modallar `bg-surface-800` kullanıyor → yeni paletle uyumlu).
+- [x] **Odak halkaları** mor: `focus:border-forge-500/60` + `focus:ring-forge-500/20`
+      → `brand-500` (6 dosya: VersionPicker/MrpackImport/InstanceSettings/
+      OfflineLogin/ModsPage/SettingsPage).
+- [x] **E2E `06-tray-switch.js`**: Ayarlar → Sistem tepsisi anahtarı
+      (`button[role=switch]`) tıklanır, `aria-checked` değişimi doğrulanır ve
+      anahtar eski durumuna geri alınır. `smoke.ps1` → **6 senaryo**.
+
 ---
 
 ## 📝 Yapılan Adımların Günlüğü
