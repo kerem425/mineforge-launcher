@@ -25,7 +25,15 @@ on:
   push:
     tags:
       - "v*"
+  # Manuel tetikleme: `github.ref_name` bir DAL adıdır (ör. `main`) →
+  # `tagName: main` ile yanlış etiketli bir taslak sürüm oluşmaması için
+  # etiket burada zorunlu olarak istenir ve aşağıdaki adımda doğrulanır.
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Sürüm etiketi (vX.Y.Z) — manuel tetiklemede zorunlu"
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -38,6 +46,25 @@ jobs:
     steps:
       - name: Depoyu al
         uses: actions/checkout@v7
+
+      # Güvenlik / bütünlük: sürüm etiketi `vX.Y.Z` biçiminde olmalı.
+      # Tag push'unda `github.ref_name` zaten etikettir; `workflow_dispatch`'te
+      # `inputs.tag` kullanılır. Böylece `tagName: main` gibi yanlış bir etiketle
+      # taslak sürüm oluşamaz.
+      - name: Sürüm etiketi denetimi
+        id: guard
+        shell: pwsh
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          $tag = if ($env:GITHUB_EVENT_NAME -eq "workflow_dispatch") { "$env:INPUT_TAG" } else { "$env:GITHUB_REF_NAME" }
+          $tag = $tag.Trim()
+          if ($tag -notmatch '^v\d+\.\d+\.\d+$') {
+            Write-Host "::error::Gecersiz surum etiketi: '$tag'. Beklenen bicim: vX.Y.Z (ornek: v0.1.10). workflow_dispatch icin 'tag' girdisini doldurun."
+            exit 1
+          }
+          Write-Host "Surum etiketi: $tag"
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - name: Node.js kur
         uses: actions/setup-node@v7
@@ -72,13 +99,12 @@ jobs:
         run: npm run build
 
       # ADIM 14 — sürüm gövdesi CHANGELOG.md'den üretilir (`scripts/release-notes.ps1`).
-      # Tag olmadığında (workflow_dispatch) `github.ref_name` bir dal adıdır →
-      # betik genel bir gövde yazar, iş akışı kırılmaz.
+      # Etiket yukarıdaki guard adımından gelir (vX.Y.Z doğrulanmış).
       - name: Sürüm notları (CHANGELOG.md)
         id: notes
         shell: pwsh
         run: |
-          ./scripts/release-notes.ps1 "${{ github.ref_name }}" -OutFile release-notes.md
+          ./scripts/release-notes.ps1 "${{ steps.guard.outputs.tag }}" -OutFile release-notes.md
           $body = (Get-Content release-notes.md -Raw) -replace "`r`n", "`n"
           # Çok satırlı değer GITHUB_OUTPUT'a heredoc biçimiyle yazılır.
           $delimiter = "MF_NOTES_EOF"
@@ -137,8 +163,8 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: "MineForge ${{ github.ref_name }}"
+          tagName: ${{ steps.guard.outputs.tag }}
+          releaseName: "MineForge ${{ steps.guard.outputs.tag }}"
           releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: true
           prerelease: false

@@ -322,6 +322,7 @@ if ($DryRun) {
     Write-Host $section
     Info "Calistirilacak komutlar:"
     Write-Host "  npm run build"
+    Write-Host "  cargo fmt --all -- --check"
     Write-Host "  cargo check"
     Write-Host "  cargo test --lib"
     Write-Host "  git add ... / git commit (chore(release): v$target surum yukseltmesi)"
@@ -409,6 +410,7 @@ if (-not $SkipVerify) {
     if (Test-Path $cargoBin) { $env:Path = "$cargoBin;$env:Path" }
 
     Invoke-Verify "npm run build" "npm run build" $root
+    Invoke-Verify "cargo fmt --all -- --check" "cargo fmt --all -- --check" (Join-Path $root "src-tauri")
     Invoke-Verify "cargo check" "cargo check" (Join-Path $root "src-tauri")
     Invoke-Verify "cargo test --lib" "cargo test --lib" (Join-Path $root "src-tauri")
 }
