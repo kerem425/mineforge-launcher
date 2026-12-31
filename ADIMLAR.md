@@ -783,6 +783,40 @@ dilim-kurtarma testleri.
 
 ---
 
+## ADIM 16 — Arayüz yenileme (violet cam kabuk)  ·  [x] P2
+
+**Hedef:** Referans tasarımdaki (`ui.jpg`) koyu-mor / cam panel diline geçmek;
+işlevsellik ve E2E seçicileri korunur.
+
+- [x] **Tema tokenları** (`index.css`): yeni `brand-*` (violet) paleti +
+      `mf-shell` (yüzen cam kabuk), `mf-panel`, `mf-hero` (mor ışıma + ızgara
+      dokusu), `mf-thumb`, `mf-rail-active`, `animate-glow-pulse`. Body arka
+      planı mor/indigo radyal ışımalara çevrildi (yeşil `forge-*` yalnız CTA).
+- [x] **Kabuk** (`App.tsx`): pencere içinde `p-3` boşluklu yüzen cam panel;
+      sol ray + üst bar + kaydırılan içerik.
+- [x] **Slim gezinme rayı** (`components/Sidebar.tsx`): 104px ikon rayı, aktif
+      öğede mor ışık çubuğu (`mf-rail-active`), Ayarlar alta sabit, hesap
+      baş harfleri + çıkış. **Etiketler görünür kalır** (`aside nav button`
+      metni E2E senaryoları için korunur).
+- [x] **Yeni üst bar** (`components/TopBar.tsx`): sayfa kırıntısı, durum
+      pill'leri (profil / Java / hesap), güncelleme varsa "Güncelleme var"
+      rozeti, sürüm çipi; `data-tauri-drag-region` sürükleme alanı.
+- [x] **HomePage yeniden düzenlendi:** hero kartı (en son oynanan/çalışan
+      profil, `OYNA <sürüm>` yeşil CTA + ayarlar yuvarlak düğmesi, istatistik
+      çipleri), sağda cilt önizleme + hesap kartı ("Profili Yönet" mor düğme),
+      4'lü **Hızlı işlemler** kartı, kütüphane + oturum/hesap/hesap listesi.
+      Tekrarlanan "Sürüm ekle" düğmeleri kaldırıldı (hızlı işlem kartı).
+- [x] **Diğer sayfalar:** ModsPage/SettingsPage kicker rengi `brand-300`,
+      InstanceCard hover vurguları mor.
+- [x] **i18n:** 16 yeni anahtar (TR/EN parite **222/222**): `topbar.*`,
+      `home.hero.*`, `home.quick.*`, `home.account.manage`.
+
+**Doğrulama:** `npm run build` ✔ (css 53.23 kB / js 435.67 kB) · i18n parite
+222/222 ✔ · Playwright ile Kütüphane / Modlar / Ayarlar ekran görüntüleri
+alındı (ray etiketi taşması ve 3x "Sürüm ekle" tekrarı bu turda düzeltildi).
+
+---
+
 ## 📝 Yapılan Adımların Günlüğü
 
 | Tarih | Adım | Commit | Not |

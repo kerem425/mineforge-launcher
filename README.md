@@ -90,12 +90,13 @@ minecraft launcher/
 │
 ├── src/                         # ⬅️ ARAYÜZ
 │   ├── main.tsx                 # React kökü
-│   ├── App.tsx                  # Sayfa yönlendirme iskeleti
-│   ├── index.css                # Tailwind v4 + tema tokenları
-│   ├── components/              # Sidebar, InstanceCard, VersionPickerModal,
-│   │                            #   InstanceSettingsModal, GameConsole,
-│   │                            #   InstalledModsPanel, MrpackImportModal,
-│   │                            #   MicrosoftLoginCard, SkinPreview, ...
+│   ├── App.tsx                  # Cam kabuk: ray + üst bar + sayfa içeriği
+│   ├── index.css                # Tailwind v4 + tema tokenları (brand/forge)
+│   ├── components/              # Sidebar (ray), TopBar, InstanceCard,
+│   │                            #   VersionPickerModal, InstanceSettingsModal,
+│   │                            #   GameConsole, InstalledModsPanel,
+│   │                            #   MrpackImportModal, MicrosoftLoginCard,
+│   │                            #   SkinPreview, Toast, DropOverlay...
 │   ├── i18n/                    # TR/EN sözlükleri + translate() + useT()
 │   ├── pages/                   # HomePage, ModsPage, SettingsPage
 │   ├── store/                   # useLauncherStore (Zustand)
