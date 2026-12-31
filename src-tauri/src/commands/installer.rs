@@ -35,6 +35,13 @@ const MAX_ATTEMPTS: u32 = 3;
 const EMIT_INTERVAL: Duration = Duration::from_millis(120);
 pub const PROGRESS_EVENT: &str = "install://progress";
 
+/// Zip çıkarımında izin verilen **toplam açılmış** boyut (zip-bomb koruması).
+///
+/// `natives` jar'ları ve `.mrpack` `overrides/` dosyaları için geçerlidir.
+/// 512 MiB meşru bir kurulumun çok üzerindedir; bozuk/kötü niyetli bir arşivin
+/// diski doldurmasını engeller.
+pub(crate) const MAX_EXTRACTED_BYTES: u64 = 512 * 1024 * 1024;
+
 /* ------------------------------- Yardımcılar ----------------------------- */
 
 /// Kurulum kök dizini: `<app_data_dir>/minecraft`.
@@ -225,7 +232,10 @@ fn stage_message(stage: InstallStage) -> &'static str {
 /* -------------------------------- İptal --------------------------------- */
 
 /// İptal bayrağını kaydeder (aynı görev için yeniden kurulum eskisini ezer).
-fn register_cancel(state: &AppState, task_id: &str) -> Arc<AtomicBool> {
+///
+/// `pub(crate)`: `loader::install_jar_installer` (Forge/NeoForge yükleyicisi)
+/// de aynı iptal altyapısını kullanır (`installer_cancel_install` ile iptal).
+pub(crate) fn register_cancel(state: &AppState, task_id: &str) -> Arc<AtomicBool> {
     let flag = Arc::new(AtomicBool::new(false));
 
     if let Ok(mut map) = state.installs.lock() {
@@ -235,7 +245,8 @@ fn register_cancel(state: &AppState, task_id: &str) -> Arc<AtomicBool> {
     flag
 }
 
-fn clear_cancel(state: &AppState, task_id: &str) {
+/// İptal kaydını haritadan siler (`pub(crate)` — bkz. `register_cancel`).
+pub(crate) fn clear_cancel(state: &AppState, task_id: &str) {
     if let Ok(mut map) = state.installs.lock() {
         map.remove(task_id);
     }
@@ -445,6 +456,16 @@ pub async fn extract_natives_to_dir(
     jars: Vec<(PathBuf, Option<ExtractRules>)>,
     dest: PathBuf,
 ) -> AppResult<u64> {
+    extract_natives_to_dir_with_limit(jars, dest, MAX_EXTRACTED_BYTES).await
+}
+
+/// `extract_natives_to_dir` ile aynı iş; `max_bytes` toplam açılmış boyut
+/// sınırıdır (testlerde düşük değerle doğrulanabilir).
+async fn extract_natives_to_dir_with_limit(
+    jars: Vec<(PathBuf, Option<ExtractRules>)>,
+    dest: PathBuf,
+    max_bytes: u64,
+) -> AppResult<u64> {
     tokio::fs::create_dir_all(&dest).await?;
 
     if jars.is_empty() {
@@ -456,6 +477,7 @@ pub async fn extract_natives_to_dir(
         use zip::ZipArchive;
 
         let mut total: u64 = 0;
+        let mut total_bytes: u64 = 0;
 
         for (jar, rules) in jars {
             let Ok(file) = std::fs::File::open(&jar) else {
@@ -498,7 +520,21 @@ pub async fn extract_natives_to_dir(
                 let target = dest.join(file_name);
 
                 if let Ok(mut out) = std::fs::File::create(&target) {
-                    if copy(&mut entry, &mut out).is_ok() {
+                    if let Ok(copied) = copy(&mut entry, &mut out) {
+                        total_bytes += copied;
+
+                        // Güvenlik: toplam açılmış boyut sınırı (zip-bomb).
+                        // Başlıktaki boyut sahte olabileceği için gerçek
+                        // kopyalanan bayt sayılır.
+                        if total_bytes > max_bytes {
+                            drop(out);
+                            let _ = std::fs::remove_file(&target);
+
+                            return Err(AppError::Other(format!(
+                                "Arşiv boyut sınırı aşıldı ({max_bytes} bayt): natives çıkarımı durduruldu."
+                            )));
+                        }
+
                         total += 1;
                     }
                 }
@@ -1078,6 +1114,7 @@ fn extract_mrpack_overrides(archive: &Path, dest: &Path) -> AppResult<u64> {
         .map_err(|err| AppError::Config(format!("Paket açılamadı: {err}")))?;
 
     let mut copied: u64 = 0;
+    let mut total_bytes: u64 = 0;
 
     for index in 0..zip.len() {
         let Ok(mut entry) = zip.by_index(index) else {
@@ -1116,7 +1153,19 @@ fn extract_mrpack_overrides(archive: &Path, dest: &Path) -> AppResult<u64> {
         }
 
         let mut out = std::fs::File::create(&target)?;
-        copy(&mut entry, &mut out)?;
+        let written = copy(&mut entry, &mut out)?;
+        total_bytes += written;
+
+        // Güvenlik: toplam açılmış boyut sınırı (zip-bomb).
+        if total_bytes > MAX_EXTRACTED_BYTES {
+            drop(out);
+            let _ = std::fs::remove_file(&target);
+
+            return Err(AppError::Other(format!(
+                "Paket boyut sınırı aşıldı ({MAX_EXTRACTED_BYTES} bayt): overrides kopyalama durduruldu."
+            )));
+        }
+
         copied += 1;
     }
 
@@ -2044,6 +2093,53 @@ mod tests {
         // LWJGL 2'nin 64-bit ikilisi (`lwjgl64.dll`) da kabul edilir.
         std::fs::write(other.join("lwjgl64.dll"), b"x").expect("dosya");
         assert!(natives_ready(&other).await);
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test]
+    async fn natives_cikarimi_toplam_boyut_sinirini_uygular() {
+        use std::io::Write;
+
+        let base = std::env::temp_dir().join(format!(
+            "mineforge-natives-limit-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&base).expect("geçici dizin");
+
+        let jar_path = base.join("natives-windows.jar");
+        {
+            let file = std::fs::File::create(&jar_path).expect("jar oluşturulamadı");
+            let mut writer = zip::ZipWriter::new(file);
+            let options: zip::write::SimpleFileOptions = Default::default();
+
+            writer
+                .start_file("windows/x64/lwjgl.dll", options)
+                .expect("lwjgl.dll yazılamadı");
+            writer.write_all(b"LWJGL-X64").expect("içerik"); // 9 bayt
+
+            writer
+                .start_file("windows/x64/freetype.dll", options)
+                .expect("freetype.dll yazılamadı");
+            writer.write_all(b"FREETYPE").expect("içerik"); // 8 bayt
+
+            writer.finish().expect("zip kapatılamadı");
+        }
+
+        let natives = base.join("natives");
+
+        // 10 baytlık sınır: ilk dosya (9) geçer, ikinciyle toplam 17 olur → hata.
+        let err = extract_natives_to_dir_with_limit(vec![(jar_path, None)], natives.clone(), 10)
+            .await
+            .expect_err("boyut sınırı aşılmalı");
+
+        let message = err.to_string();
+        assert!(
+            message.contains("boyut sınırı"),
+            "beklenen mesaj: {message}"
+        );
+        // Sınırı aşan dosya diskte kalmamalı.
+        assert!(!natives.join("freetype.dll").exists());
 
         let _ = std::fs::remove_dir_all(&base);
     }
