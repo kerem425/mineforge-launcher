@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import GameConsole from "@/components/GameConsole";
+import HeroArt from "@/components/HeroArt";
 import InstanceCard from "@/components/InstanceCard";
 import InstanceSettingsModal from "@/components/InstanceSettingsModal";
 import LoaderProgressCard from "@/components/LoaderProgressCard";
@@ -160,7 +161,7 @@ export default function HomePage() {
       {/* Üst sıra: hero + hesap kartı */}
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_310px]">
         <section className="mf-hero relative flex min-h-[272px] flex-col overflow-hidden rounded-[22px] p-7">
-          <Boxes className="pointer-events-none absolute -right-8 -bottom-10 size-56 text-white/[0.05]" />
+          <HeroArt />
 
           <div className="relative z-10 flex flex-1 flex-col gap-3">
             <div className="flex flex-wrap items-center gap-2">

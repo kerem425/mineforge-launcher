@@ -39,7 +39,7 @@ export default function OfflineLoginCard() {
             maxLength={16}
             autoComplete="off"
             spellCheck={false}
-            className="w-full rounded-lg border border-white/10 bg-slate-950/60 px-3 py-2 text-sm text-slate-100 outline-none transition-colors placeholder:text-slate-600 focus:border-forge-500/60 focus:ring-2 focus:ring-forge-500/20"
+            className="w-full rounded-lg border border-white/10 bg-slate-950/60 px-3 py-2 text-sm text-slate-100 outline-none transition-colors placeholder:text-slate-600 focus:border-brand-500/60 focus:ring-2 focus:ring-brand-500/20"
           />
           <p className="mt-1.5 text-[11px] text-slate-600">
             {t("offline.uuidHintBefore")}{" "}

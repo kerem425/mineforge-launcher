@@ -194,7 +194,7 @@ export default function ModsPage() {
             <select
               value={profileId}
               onChange={(event) => handleProfileChange(event.target.value)}
-              className="ml-auto rounded-lg border border-white/10 bg-slate-950/60 px-3 py-2 text-xs text-slate-100 outline-none transition-colors focus:border-forge-500/60 focus:ring-2 focus:ring-forge-500/20"
+              className="ml-auto rounded-lg border border-white/10 bg-slate-950/60 px-3 py-2 text-xs text-slate-100 outline-none transition-colors focus:border-brand-500/60 focus:ring-2 focus:ring-brand-500/20"
             >
               {instances.map((instance) => (
                 <option key={instance.id} value={instance.id}>
@@ -269,7 +269,7 @@ export default function ModsPage() {
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder={t("mods.searchPlaceholder")}
-            className="w-full rounded-lg border border-white/10 bg-slate-950/60 py-2.5 pr-3 pl-9 text-sm text-slate-100 outline-none transition-colors placeholder:text-slate-600 focus:border-forge-500/60 focus:ring-2 focus:ring-forge-500/20"
+            className="w-full rounded-lg border border-white/10 bg-slate-950/60 py-2.5 pr-3 pl-9 text-sm text-slate-100 outline-none transition-colors placeholder:text-slate-600 focus:border-brand-500/60 focus:ring-2 focus:ring-brand-500/20"
           />
         </div>
         <button
