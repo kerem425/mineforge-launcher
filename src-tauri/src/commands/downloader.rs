@@ -11,17 +11,47 @@ use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use sha1::{Digest, Sha1};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter};
 use tokio::io::AsyncWriteExt;
 
 use crate::error::{AppError, AppResult};
-use crate::models::{DownloadProgress, DownloadResult, Sha1Check};
-use crate::AppState;
+use crate::models::{DownloadProgress, DownloadResult};
 
 const PROGRESS_EVENT: &str = "download://progress";
 const EMIT_INTERVAL: Duration = Duration::from_millis(120);
 /// Hash okuma parçası: 1 MiB (bellek dostu).
 const HASH_CHUNK: usize = 1024 * 1024;
+
+/// `.part` dosyası için RAII koruyucu.
+///
+/// İndirme hata ile sonlanır, görev iptal edilir ya da işlev erken dönerse
+/// `Drop` yarım kalan `.part` dosyasını siler → diskte çöp dosya kalmaz.
+/// Hedefe taşıma (`rename`) başarılı olduğunda `keep()` çağrılır ve dosya
+/// korunur.
+struct PartFile {
+    path: PathBuf,
+    keep: bool,
+}
+
+impl PartFile {
+    fn new(path: PathBuf) -> Self {
+        Self { path, keep: false }
+    }
+
+    /// Dosya hedefe taşındı; `Drop` silmemeli.
+    fn keep(mut self) {
+        self.keep = true;
+    }
+}
+
+impl Drop for PartFile {
+    fn drop(&mut self) {
+        if !self.keep {
+            // `Drop` senkron: silme tek syscall, async ctx gerektirmez.
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
 
 fn file_name_of(path: &Path) -> String {
     path.file_name()
@@ -188,7 +218,11 @@ async fn download_internal(
         PathBuf::from(os)
     };
 
-    let mut file = tokio::fs::File::create(&part_path).await?;
+    // Hata / iptal / erken dönüş durumunda `.part` dosyası `Drop` ile silinir.
+    // Başarılı `rename` sonrası `keep()` çağrılarak korunur.
+    let part = PartFile::new(part_path.clone());
+
+    let mut file = tokio::fs::File::create(&part.path).await?;
     let mut stream = response.bytes_stream();
     let mut hasher = Sha1::new();
 
@@ -228,8 +262,7 @@ async fn download_internal(
     // --- Doğrulama ---
     if let Some(expected) = expected_sha1 {
         if !actual_sha1.eq_ignore_ascii_case(expected) {
-            let _ = tokio::fs::remove_file(&part_path).await;
-
+            // `.part` dosyası `PartFile` guard'ı tarafından silinir (Drop).
             return Err(AppError::Sha1Mismatch {
                 path: dest.to_string_lossy().to_string(),
                 expected: expected.to_string(),
@@ -238,7 +271,8 @@ async fn download_internal(
         }
     }
 
-    tokio::fs::rename(&part_path, dest).await?;
+    tokio::fs::rename(&part.path, dest).await?;
+    part.keep();
 
     if emit_progress {
         emit(
@@ -262,49 +296,91 @@ async fn download_internal(
     })
 }
 
-/// Frontend'den çağrılabilen indirme komutu.
-///
-/// Tüm iş `download_file_verified` içinde; burada yalnızca parametreler
-/// Rust tiplerine çevrilir.
-#[tauri::command]
-pub async fn downloader_download_file(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    url: String,
-    dest_path: String,
-    expected_sha1: Option<String>,
-    task_id: Option<String>,
-) -> AppResult<DownloadResult> {
-    let dest = PathBuf::from(&dest_path);
-    let task_id = task_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+/* ------------------------------- Güvenlik -------------------------------- */
+//
+// Not: Bu modül **JS'e açık genel amaçlı indirme/doğrulama komutu sunmaz**
+// (`downloader_download_file` / `downloader_verify_sha1` kaldırıldı — 0.1.10).
+// WebView tarafından çağrılabilen bir komut, URL ve hedef yolu serbestçe kabul
+// ettiğinde (host allowlist yok, `app_data_dir` hapsi yok) rastgele dosya
+// yazma/okuma yüzeyi oluşturur. Tüm indirmeler artık komut katmanından değil,
+// Rust içindeki `download_file_verified` / `download_file_verified_quiet`
+// çağrılarından geçer (installer, loader, modrinth, versions detail).
 
-    download_file_verified(
-        &app,
-        &state.http,
-        &url,
-        &dest,
-        expected_sha1.as_deref(),
-        &task_id,
-    )
-    .await
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-/// Var olan bir dosyanın SHA1'ini beklenen değerle karşılaştırır.
-#[tauri::command]
-pub async fn downloader_verify_sha1(path: String, expected: String) -> AppResult<Sha1Check> {
-    let file_path = PathBuf::from(&path);
-
-    if !tokio::fs::try_exists(&file_path).await.unwrap_or(false) {
-        return Err(AppError::NotFound(path));
+    fn temp_dir() -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "mineforge-downloader-test-{}",
+            uuid::Uuid::new_v4()
+        ))
     }
 
-    let actual = hash_file_sha1(&file_path).await?;
-    let matches = actual.eq_ignore_ascii_case(&expected);
+    #[test]
+    fn part_dosyasi_drop_ile_silinir() {
+        let dir = temp_dir();
+        std::fs::create_dir_all(&dir).expect("dizin");
+        let path = dir.join("yarim.bin.part");
+        std::fs::write(&path, b"yarim icerik").expect("yazma");
+        assert!(path.exists());
 
-    Ok(Sha1Check {
-        path,
-        expected,
-        actual,
-        matches,
-    })
+        {
+            let _guard = PartFile::new(path.clone());
+            // Guard kapsamından çıkınca (Drop) dosya silinir.
+        }
+
+        assert!(!path.exists(), "hata yolunda .part dosyasi kalmamali");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn part_dosyasi_keep_sonrasi_korunur() {
+        let dir = temp_dir();
+        std::fs::create_dir_all(&dir).expect("dizin");
+        let path = dir.join("tamam.bin.part");
+        std::fs::write(&path, b"tamam").expect("yazma");
+
+        let guard = PartFile::new(path.clone());
+        guard.keep();
+
+        assert!(path.exists(), "keep() sonrasi dosya korunmali");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn hash_file_sha1_dosyayi_dogru_ozetler() {
+        let dir = temp_dir();
+        tokio::fs::create_dir_all(&dir).await.expect("dizin");
+        let path = dir.join("abc.txt");
+        tokio::fs::write(&path, b"abc").await.expect("yazma");
+
+        let hash = hash_file_sha1(&path).await.expect("hash");
+
+        // "abc" içeriğinin bilinen SHA1 değeri.
+        assert_eq!(hash, "a9993e364706816aba3e25717850c26c9cd0d89d");
+        let _ = tokio::fs::remove_dir_all(&dir).await;
+    }
+
+    #[tokio::test]
+    async fn file_sha1_matches_eslesmeyi_ve_dosya_yoklugunu_raporlar() {
+        let dir = temp_dir();
+        tokio::fs::create_dir_all(&dir).await.expect("dizin");
+        let path = dir.join("abc.txt");
+        tokio::fs::write(&path, b"abc").await.expect("yazma");
+
+        assert!(file_sha1_matches(&path, "a9993e364706816aba3e25717850c26c9cd0d89d").await);
+        // Büyük harfli/yanlış özet eşleşmemeli.
+        assert!(!file_sha1_matches(&path, "0000000000000000000000000000000000000000").await);
+        // Dosya yoksa eşleşme yok.
+        assert!(
+            !file_sha1_matches(
+                &dir.join("yok.txt"),
+                "a9993e364706816aba3e25717850c26c9cd0d89d"
+            )
+            .await
+        );
+
+        let _ = tokio::fs::remove_dir_all(&dir).await;
+    }
 }

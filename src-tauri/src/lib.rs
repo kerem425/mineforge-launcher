@@ -18,8 +18,7 @@ use tauri::Manager;
 
 use crate::models::WindowState;
 use commands::{
-    auth, downloader, installer, instances, java, launcher, loader, modrinth, settings, updater,
-    versions,
+    auth, installer, instances, java, launcher, loader, modrinth, settings, updater, versions,
 };
 
 /// Uygulama durumu: paylaşılan HTTP istemcisi + aktif kurulum iptal bayrakları.
@@ -244,9 +243,8 @@ pub fn run() {
             auth::auth_list_accounts,
             auth::auth_switch_account,
             auth::auth_remove_account,
-            // downloader
-            downloader::downloader_download_file,
-            downloader::downloader_verify_sha1,
+            // downloader — JS'e açık genel indirme/doğrulama komutu YOK (0.1.10);
+            // indirmeler yalnızca Rust içinden `download_file_verified*` ile yapılır.
             // java
             java::java_detect_installations,
             java::java_install_runtime,

@@ -23,12 +23,3 @@ pub struct DownloadResult {
     pub bytes: u64,
     pub sha1: String,
 }
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Sha1Check {
-    pub path: String,
-    pub expected: String,
-    pub actual: String,
-    pub matches: bool,
-}

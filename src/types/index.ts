@@ -201,13 +201,6 @@ export interface DownloadResult {
   sha1: string;
 }
 
-export interface Sha1Check {
-  path: string;
-  expected: string;
-  actual: string;
-  matches: boolean;
-}
-
 /* ------------------------------- Modrinth -------------------------------- */
 
 export interface ModrinthProject {

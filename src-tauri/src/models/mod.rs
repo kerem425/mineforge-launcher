@@ -19,7 +19,7 @@ pub mod version;
 pub mod version_detail;
 
 pub use account::{Account, AccountStore, AccountType, MsDeviceCode, MsPollStatus, TokenStorage};
-pub use download::{DownloadProgress, DownloadResult, Sha1Check};
+pub use download::{DownloadProgress, DownloadResult};
 pub use install::{InstallProgress, InstallResult, InstallStage};
 pub use instance::{CrashReport, Instance, InstanceStore, LoaderKind, INSTANCE_SUB_DIRS};
 pub use java::{JavaInstallProgress, JavaInstallResult, JavaInstallStage, JavaInstallation};
