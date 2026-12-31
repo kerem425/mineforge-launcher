@@ -133,7 +133,7 @@ minecraft launcher/
         │                        #   argüman üretimi → LaunchRequest
         └── models/
             ├── account.rs       # Account, AccountType, offline UUID
-            ├── download.rs      # DownloadProgress/Result, Sha1Check
+            ├── download.rs      # DownloadProgress/Result
             ├── install.rs       # InstallStage/Progress/Result
             ├── instance.rs      # Instance, InstanceStore, izole alt klasörler
             ├── java.rs          # JavaInstallation, required_major(),
@@ -168,8 +168,6 @@ Rust parametreleri `snake_case`, JS tarafı `camelCase` gönderir (Tauri otomati
 | `auth_list_accounts` | — | `Account[]` |
 | `auth_switch_account` | `accountId` | `Account` |
 | `auth_remove_account` | `accountId` | `Account \| null` |
-| `downloader_download_file` | `url`, `destPath`, `expectedSha1?`, `taskId?` | `DownloadResult` |
-| `downloader_verify_sha1` | `path`, `expected` | `Sha1Check` |
 | `java_detect_installations` | — | `JavaInstallation[]` |
 | `java_install_runtime` | `majorVersion` | `JavaInstallResult` |
 | `java_get_runtime` | `majorVersion` | `JavaInstallation \| null` |
@@ -204,6 +202,12 @@ Rust parametreleri `snake_case`, JS tarafı `camelCase` gönderir (Tauri otomati
 | `updater_install` | — | `UpdaterStatus` |
 | `settings_get` | — | `LauncherSettings` |
 | `settings_update` | `patch: { memoryMb?, language?, downloadConcurrency?, lastPage? }` | `LauncherSettings` |
+
+> **Not (0.1.10 — güvenlik):** `downloader_download_file` ve `downloader_verify_sha1`
+> komutları **kaldırıldı**. JS'e açık, URL/hedef yolu serbest kabul eden genel bir
+> indirme yüzeyi WebView'e rastgele dosya yazma/okuma imkânı veriyordu ve JS'te hiç
+> kullanılmıyordu. Tüm indirmeler Rust içinden `download_file_verified*` ile yapılır
+> (SHA1 doğrulamalı, `.part` → atomik `rename`).
 
 ### Event'ler
 
@@ -251,8 +255,11 @@ Azure Portal'da uygulama: *Kimlik doğrulama → Genel istemci akışlarına izi
 Token'lar **OS keyring**'inde **hesap başına ayrı girdide** saklanır
 (`com.mineforge.launcher` / `microsoft-tokens-<account.id>`): Windows Credential Manager,
 macOS Keychain veya Linux Secret Service. Keyring kullanılamazsa
-`app_config_dir/tokens.fallback.<account.id>.json` dosyasına (Unix'te `0600` izinleriyle)
-yazılır ve hesap `tokenStorage: "file"` olarak işaretlenip arayüzde uyarı gösterilir.
+`app_config_dir/tokens.fallback.<account.id>.json` dosyasına yazılır ve hesap
+`tokenStorage: "file"` olarak işaretlenip arayüzde uyarı gösterilir. Dosyanın izinleri
+hemen kısıtlanır: **Unix'te `0600`**, **Windows'ta kullanıcı-only ACL**
+(`icacls /inheritance:r /grant:r "<kullanici>:(F)"` — miras alınan izinler kaldırılır);
+bu geri dönüşe düşüldüğünde stderr'e uyarı yazılır (token içeriği **asla loglanmaz**).
 **`accounts.json` dosyası hiçbir zaman** `access_token` / `refresh_token` içermez (yalnızca
 `Account::redacted()` kopyaları).
 

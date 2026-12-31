@@ -745,6 +745,44 @@ commit varsa üretilen notlara düşüyor.
 
 ---
 
+## ADIM 15 — Güvenlik sıkılaştırması (v0.1.10)  ·  [x] P1
+
+**Hedef:** Teknik denetim raporundaki güvenlik/bütünlük bulgularını kapatmak
+(`fix/security-hardening` dalı).
+
+- [x] **Kullanılmayan genel indirme komutları kaldırıldı** (`lib.rs`,
+      `downloader.rs`): `downloader_download_file` / `downloader_verify_sha1`
+      JS'te hiç çağrılmıyordu ve URL + hedef yolu serbest kabul ediyordu
+      (WebView'e rastgele dosya yazma/okuma yüzeyi). Artık indirmeler yalnızca
+      Rust içinden `download_file_verified*` ile yapılır; `Sha1Check`
+      modeli/tipi kaldırıldı.
+- [x] **`.part` temizliği** (`downloader.rs`): RAII `PartFile` guard'ı — hata /
+      iptal / erken dönüşte `Drop` yarım dosyayı siler; başarılı `rename`
+      sonrası `keep()` çağrılır.
+- [x] **Token dosyası ACL'i** (`auth.rs`): Windows'ta `icacls /inheritance:r
+      /grant:r "<kullanici>:(F)"` (Unix'te `0600`). Keyring'e yazılamayınca
+      stderr'e uyarı düşer; **token içeriği loglanmaz**.
+- [x] **`mask_command`** (`launcher.rs`): `--accessToken=...`,
+      `--clientToken=...` ve `--session=...` birleşik biçimler de maskelenir.
+- [x] **Zip-bomb koruması** (`installer.rs`): `MAX_EXTRACTED_BYTES = 512 MiB`;
+      natives çıkarma + `.mrpack` overrides kopyalama **gerçek kopyalanan baytı**
+      sayar (başlıktaki boyut sahte olabilir).
+- [x] **Forge/NeoForge yükleyicisi** (`loader.rs`): `wait_child_guarded` —
+      15 dk zaman aşımı + `AtomicBool` iptal (aynı `task_id`
+      `installer_cancel_install` ile iptal edilebilir); `CancelCleanup` kaydı
+      hata yollarında da temizler.
+- [x] **CI/sürüm hattı**: `release.yml` → `workflow_dispatch` için zorunlu
+      `tag` girdisi + "Sürüm etiketi denetimi" (`vX.Y.Z`); `bump-version.ps1`
+      doğrulamasına `cargo fmt --all -- --check` eklendi.
+
+**Testler:** 11 yeni birim testi → toplam **148** (`cargo test --lib`).
+`downloader.rs`'in ilk testleri (`PartFile` drop/keep, SHA1 yardımcıları);
+`auth.rs` ACL testi (Windows'ta `icacls` çıktısı), `launcher.rs` maskeleme
+testleri, `installer.rs` boyut sınırı testi, `loader.rs` zaman aşımı / iptal /
+dilim-kurtarma testleri.
+
+---
+
 ## 📝 Yapılan Adımların Günlüğü
 
 | Tarih | Adım | Commit | Not |
