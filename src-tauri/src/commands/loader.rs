@@ -14,7 +14,7 @@
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -628,6 +628,68 @@ fn installer_cache_dir(app: &AppHandle) -> AppResult<PathBuf> {
     Ok(dir.join("loaders"))
 }
 
+/// Forge/NeoForge resmî yükleyicisi için üst süre (15 dakika).
+///
+/// Yükleyici ağ ya da Java tarafında takılırsa kurulum sonsuza kadar asılı
+/// kalmasın diye `wait_child_guarded` bu süreyi aşınca süreci öldürür.
+const INSTALLER_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+
+/// İptal kaydını blok sonunda temizler (hata yolları dahil).
+struct CancelCleanup<'a> {
+    state: &'a AppState,
+    task_id: String,
+}
+
+impl Drop for CancelCleanup<'_> {
+    fn drop(&mut self) {
+        installer::clear_cancel(self.state, &self.task_id);
+    }
+}
+
+/// Çocuk süreci bekler; iptal bayrağı veya zaman aşımında süreci öldürür.
+///
+/// 250 ms'lik dilimlerle beklenir; her dilimde iptal bayrağı ve üst süre
+/// denetlenir. `cancel` `None` ise yalnızca zaman aşımı uygulanır.
+async fn wait_child_guarded(
+    child: &mut tokio::process::Child,
+    cancel: Option<&Arc<AtomicBool>>,
+    timeout: Duration,
+) -> AppResult<std::process::ExitStatus> {
+    let deadline = tokio::time::Instant::now() + timeout;
+
+    loop {
+        if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+            let _ = child.kill().await;
+            return Err(AppError::Process(
+                "Yükleyici kurulumu iptal edildi.".to_string(),
+            ));
+        }
+
+        let now = tokio::time::Instant::now();
+
+        if now >= deadline {
+            let _ = child.kill().await;
+            return Err(AppError::Process(format!(
+                "Yükleyici kurulumu zaman aşımına uğradı ({} dakika). Ağ bağlantınızı kontrol edip tekrar deneyin.",
+                timeout.as_secs() / 60
+            )));
+        }
+
+        let slice = deadline
+            .saturating_duration_since(now)
+            .min(Duration::from_millis(250));
+
+        match tokio::time::timeout(slice, child.wait()).await {
+            Ok(status) => {
+                return status.map_err(|err| {
+                    AppError::Process(format!("Yükleyici beklenirken hata: {err}"))
+                });
+            }
+            Err(_) => continue,
+        }
+    }
+}
+
 /// `.sha1` dosyasını indirir; 40 haneli hex değilse `None` döner (doğrulama atlanır).
 async fn fetch_expected_sha1(http: &reqwest::Client, url: &str) -> Option<String> {
     let response = http.get(url).send().await.ok()?;
@@ -882,6 +944,18 @@ async fn install_jar_installer(
     let mut tail: VecDeque<String> = VecDeque::new();
     let mut reader_open = true;
 
+    // İptal + zaman aşımı koruması: yükleyici ağ/Java takılmasında sonsuza
+    // kadar asılı kalmasın. Aynı `task_id` `installer_cancel_install` ile
+    // iptal edilebilir; kayıt blok sonunda `CancelCleanup` ile temizlenir.
+    let cancel = installer::register_cancel(state, &reporter.task_id);
+    let _cancel_cleanup = CancelCleanup {
+        state,
+        task_id: reporter.task_id.clone(),
+    };
+
+    let wait = wait_child_guarded(&mut child, Some(&cancel), INSTALLER_TIMEOUT);
+    tokio::pin!(wait);
+
     let status = loop {
         tokio::select! {
             line = rx.recv(), if reader_open => {
@@ -903,7 +977,7 @@ async fn install_jar_installer(
                     None => reader_open = false,
                 }
             }
-            result = child.wait() => break result,
+            result = &mut wait => break result?,
         }
     };
 
@@ -914,9 +988,6 @@ async fn install_jar_installer(
     if let Some(handle) = stderr_task {
         let _ = handle.await;
     }
-
-    let status = status
-        .map_err(|err| AppError::Process(format!("{label} yükleyicisi beklenirken hata: {err}")))?;
 
     if !status.success() {
         let detail = tail
@@ -1764,5 +1835,73 @@ mod tests {
             .libraries
             .iter()
             .any(|library| library.url.as_deref() == Some("https://maven.fabricmc.net/")));
+    }
+
+    /* ------------------- Yükleyici süreç koruması (timeout/iptal) --------- */
+
+    /// Uzun süren bir süreç başlatır (platformdan bağımsız test yardımcısı).
+    fn uzun_surec() -> tokio::process::Command {
+        #[cfg(windows)]
+        {
+            let mut cmd = tokio::process::Command::new("cmd");
+            cmd.args(["/c", "ping", "-n", "20", "127.0.0.1"]);
+            cmd.stdout(Stdio::null()).stderr(Stdio::null());
+            cmd
+        }
+
+        #[cfg(not(windows))]
+        {
+            let mut cmd = tokio::process::Command::new("sleep");
+            cmd.arg("20");
+            cmd
+        }
+    }
+
+    #[tokio::test]
+    async fn yukleyici_zaman_asiminda_oldurulur() {
+        let mut child = uzun_surec().spawn().expect("süreç başlatılamadı");
+
+        let err = wait_child_guarded(&mut child, None, Duration::from_millis(300))
+            .await
+            .expect_err("zaman aşımı bekleniyordu");
+
+        assert!(err.to_string().contains("zaman aşımı"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn yukleyici_iptal_bayragiyla_durdurulur() {
+        let mut child = uzun_surec().spawn().expect("süreç başlatılamadı");
+        let cancel = Arc::new(AtomicBool::new(true));
+
+        let err = wait_child_guarded(&mut child, Some(&cancel), Duration::from_secs(30))
+            .await
+            .expect_err("iptal bekleniyordu");
+
+        assert!(err.to_string().contains("iptal"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn yukleyici_normal_cikista_dilim_kesintileri_sonucu_kaybetmez() {
+        // Süreç ~1 sn sürer → 250 ms'lik bekleme dilimleri kesintiye uğrar;
+        // çıkış durumu yine de kaybolmadan dönmelidir (dilim iptali sonrası
+        // kurtarma).
+        #[cfg(windows)]
+        let mut cmd = {
+            let mut c = tokio::process::Command::new("cmd");
+            c.args(["/c", "ping", "-n", "2", "127.0.0.1"]);
+            c.stdout(Stdio::null()).stderr(Stdio::null());
+            c
+        };
+
+        #[cfg(not(windows))]
+        let mut cmd = tokio::process::Command::new("true");
+
+        let mut child = cmd.spawn().expect("süreç başlatılamadı");
+
+        let status = wait_child_guarded(&mut child, None, Duration::from_secs(30))
+            .await
+            .expect("normal çıkış");
+
+        assert!(status.success(), "beklenen başarılı çıkış");
     }
 }
