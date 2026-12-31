@@ -195,6 +195,7 @@ try {
     }
 
     [void](Test-Scenario -Name "Guncelleme kontrolu (uygulama ayakta)" -File "05-updater.js")
+    [void](Test-Scenario -Name "Sistem tepsisi anahtari" -File "06-tray-switch.js")
 
     Write-Host ""
     Write-Host ("Sonuc: {0} gecti, {1} basarisiz" -f $passed, $failed) -ForegroundColor Cyan
