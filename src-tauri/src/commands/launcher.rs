@@ -25,7 +25,13 @@ fn classpath_separator() -> &'static str {
     }
 }
 
+/// Log/teşhis için komut satırında hassas değerler içeren bayraklar.
+const SENSITIVE_FLAGS: [&str; 3] = ["--accessToken", "--clientToken", "--session"];
+
 /// Access token gibi hassas değerleri log için maskeler.
+///
+/// Hem ayrık (`--accessToken <deger>`) hem birleşik (`--accessToken=<deger>`)
+/// biçimler desteklenir; legacy `--session` (`token:...`) değeri de maskelenir.
 fn mask_command(java: &Path, args: &[String]) -> String {
     let mut masked: Vec<String> = Vec::with_capacity(args.len());
     let mut hide_next = false;
@@ -37,9 +43,18 @@ fn mask_command(java: &Path, args: &[String]) -> String {
             continue;
         }
 
-        if arg == "--accessToken" || arg == "--clientToken" {
+        if SENSITIVE_FLAGS.contains(&arg.as_str()) {
             masked.push(arg.clone());
             hide_next = true;
+            continue;
+        }
+
+        // `--accessToken=<deger>` biçimi: yalnızca değer maskelenir.
+        if let Some(flag) = SENSITIVE_FLAGS
+            .iter()
+            .find(|flag| arg.starts_with(&format!("{flag}=")))
+        {
+            masked.push(format!("{flag}=***"));
             continue;
         }
 
@@ -611,6 +626,48 @@ mod tests {
 
     fn lines(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| item.to_string()).collect()
+    }
+
+    #[test]
+    fn komut_satirinda_ayrik_token_degerleri_maskelenir() {
+        let java = PathBuf::from("java");
+        let args = lines(&[
+            "--username",
+            "Steve",
+            "--accessToken",
+            "gizli-token",
+            "--clientToken",
+            "gizli-client",
+        ]);
+
+        let masked = mask_command(&java, &args);
+
+        assert!(!masked.contains("gizli-token"), "{masked}");
+        assert!(!masked.contains("gizli-client"), "{masked}");
+        assert!(masked.contains("--accessToken ***"), "{masked}");
+        assert!(masked.contains("--username Steve"), "{masked}");
+    }
+
+    #[test]
+    fn bitisik_access_token_formati_da_maskelenir() {
+        let java = PathBuf::from("java");
+        let args = lines(&[
+            "--accessToken=abc123",
+            "--clientToken=def456",
+            "--session=token:xyz",
+            "--versionName=1.21.4",
+        ]);
+
+        let masked = mask_command(&java, &args);
+
+        assert!(masked.contains("--accessToken=***"), "{masked}");
+        assert!(masked.contains("--clientToken=***"), "{masked}");
+        assert!(masked.contains("--session=***"), "{masked}");
+        // Hassas olmayan argümanlar korunur.
+        assert!(masked.contains("--versionName=1.21.4"), "{masked}");
+        assert!(!masked.contains("abc123"), "{masked}");
+        assert!(!masked.contains("def456"), "{masked}");
+        assert!(!masked.contains("xyz"), "{masked}");
     }
 
     #[test]
