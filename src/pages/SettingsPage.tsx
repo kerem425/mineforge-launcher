@@ -107,7 +107,7 @@ export default function SettingsPage() {
   return (
     <div className="animate-fade-up space-y-8">
       <header>
-        <p className="text-[11px] font-semibold uppercase tracking-[0.35em] text-forge-400">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.35em] text-brand-300">
           {t("settings.kicker")}
         </p>
         <h1 className="mt-2 text-3xl font-semibold tracking-tight">{t("settings.title")}</h1>

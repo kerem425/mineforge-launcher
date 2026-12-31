@@ -61,7 +61,7 @@ export default function InstanceCard({
   const language = useLauncherStore((state) => state.language);
 
   return (
-    <article className="group relative overflow-hidden rounded-2xl border border-white/5 bg-white/[0.03] p-5 transition-colors hover:border-forge-500/30 hover:bg-white/[0.05]">
+    <article className="group relative overflow-hidden rounded-2xl border border-white/5 bg-white/[0.03] p-5 transition-colors hover:border-brand-500/40 hover:bg-white/[0.05]">
       <div className="flex items-start justify-between gap-3">
         <div>
           <h3 className="text-base font-semibold text-slate-100">{instance.name}</h3>
@@ -120,7 +120,7 @@ export default function InstanceCard({
           type="button"
           onClick={() => onOpenFolder(instance.id)}
           title={t("card.openFolderTitle")}
-          className="rounded-lg border border-white/10 p-2 text-slate-500 transition-colors hover:border-forge-500/40 hover:text-forge-300"
+          className="rounded-lg border border-white/10 p-2 text-slate-500 transition-colors hover:border-brand-500/50 hover:text-brand-200"
         >
           <FolderOpen className="size-4" />
         </button>
@@ -129,7 +129,7 @@ export default function InstanceCard({
           type="button"
           onClick={() => onSettings(instance)}
           title={t("card.settingsTitle")}
-          className="rounded-lg border border-white/10 p-2 text-slate-500 transition-colors hover:border-forge-500/40 hover:text-forge-300"
+          className="rounded-lg border border-white/10 p-2 text-slate-500 transition-colors hover:border-brand-500/50 hover:text-brand-200"
         >
           <Settings className="size-4" />
         </button>

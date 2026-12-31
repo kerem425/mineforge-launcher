@@ -3,6 +3,7 @@ import DropOverlay from "@/components/DropOverlay";
 import ErrorBanner from "@/components/ErrorBanner";
 import Sidebar from "@/components/Sidebar";
 import ToastHost from "@/components/Toast";
+import TopBar from "@/components/TopBar";
 import HomePage from "@/pages/HomePage";
 import ModsPage from "@/pages/ModsPage";
 import SettingsPage from "@/pages/SettingsPage";
@@ -26,21 +27,25 @@ export default function App() {
   }, [language]);
 
   return (
-    <div className="flex h-full text-slate-100">
-      <Sidebar />
+    <div className="h-full p-3 text-slate-100">
+      {/* Pencere içinde yüzen cam kabuk: mor ray + üst bar + içerik */}
+      <div className="mf-shell flex h-full overflow-hidden">
+        <Sidebar />
 
-      <main className="relative flex-1 overflow-y-auto">
-        {/* Pencerenin üst kısmından sürüklenebilir alan */}
-        <div data-tauri-drag-region className="h-9 w-full shrink-0" />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <TopBar />
 
-        {error ? <ErrorBanner message={error} onClose={clearError} /> : null}
+          {error ? <ErrorBanner message={error} onClose={clearError} /> : null}
 
-        <div className="mx-auto w-full max-w-7xl px-8 pb-12">
-          {activePage === "home" && <HomePage />}
-          {activePage === "mods" && <ModsPage />}
-          {activePage === "settings" && <SettingsPage />}
+          <main className="min-h-0 flex-1 overflow-y-auto px-6 pt-5 pb-8">
+            <div className="mx-auto w-full max-w-[1180px]">
+              {activePage === "home" && <HomePage />}
+              {activePage === "mods" && <ModsPage />}
+              {activePage === "settings" && <SettingsPage />}
+            </div>
+          </main>
         </div>
-      </main>
+      </div>
 
       {/* Sağ altta kısa bildirimler (başarı/hata/bilgi) */}
       <ToastHost />

@@ -454,6 +454,24 @@ const tr: Dict = {
   /* ----------------------------- Sürükle-bırak ---------------------------- */
   "drop.title": "Mod paketini bırakın",
   "drop.hint": ".mrpack dosyası yeni bir profil olarak içe aktarılacak.",
+
+  /* ------------------------------ Yeni arayüz ----------------------------- */
+  "topbar.profiles": "{count} profil",
+  "topbar.java": "{count} Java",
+  "topbar.offline": "Çevrimdışı",
+  "topbar.guest": "Giriş yok",
+  "topbar.update": "Güncelleme var",
+  "home.hero.launch": "OYNA",
+  "home.hero.empty": "Henüz sürüm yok",
+  "home.hero.emptyHint": "İlk Minecraft sürümünüzü ekleyip hemen oynamaya başlayın.",
+  "home.hero.summary": "{name} · {memory} MB RAM · son oynama: {played}",
+  "home.hero.quickSettings": "Profil ayarları",
+  "home.quick.title": "Hızlı işlemler",
+  "home.quick.addVersionHint": "Mojang sürüm listesinden kur",
+  "home.quick.importHint": ".mrpack dosyasını içe aktar",
+  "home.quick.modsHint": "Modrinth'ten mod ara ve kur",
+  "home.quick.settingsHint": "Bellek, Java, dil, tepsi",
+  "home.account.manage": "Profili Yönet",
 };
 
 const en: Dict = {
@@ -891,6 +909,24 @@ const en: Dict = {
   /* ---------------------------------- Drop -------------------------------- */
   "drop.title": "Drop the modpack",
   "drop.hint": "The .mrpack file will be imported as a new profile.",
+
+  /* -------------------------------- New UI -------------------------------- */
+  "topbar.profiles": "{count} profiles",
+  "topbar.java": "{count} Java",
+  "topbar.offline": "Offline",
+  "topbar.guest": "Not signed in",
+  "topbar.update": "Update available",
+  "home.hero.launch": "PLAY",
+  "home.hero.empty": "No versions yet",
+  "home.hero.emptyHint": "Add your first Minecraft version and jump straight in.",
+  "home.hero.summary": "{name} · {memory} MB RAM · last played: {played}",
+  "home.hero.quickSettings": "Profile settings",
+  "home.quick.title": "Quick actions",
+  "home.quick.addVersionHint": "Install from the Mojang version list",
+  "home.quick.importHint": "Import a .mrpack file",
+  "home.quick.modsHint": "Search and install mods from Modrinth",
+  "home.quick.settingsHint": "Memory, Java, language, tray",
+  "home.account.manage": "Manage Profile",
 };
 
 /* ------------------------------ Translate API ---------------------------- */
