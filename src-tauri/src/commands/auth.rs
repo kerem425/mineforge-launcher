@@ -228,12 +228,18 @@ pub(crate) async fn save_tokens(
         }
         // Keyring yok/erişilemez: kısıtlı izinli dosyaya geri dön.
         _ => {
+            // Uyarı: token'ların kendisi asla loglanmaz; yalnızca durum bildirilir.
+            eprintln!(
+                "[uyari] Keyring'e yazilamadi; token'lar kisitli izinli dosyaya kaydedildi (tokenStorage=file)."
+            );
             write_fallback_tokens(app, account_id, &json).await?;
             Ok(TokenStorage::File)
         }
     }
 }
 
+/// Token'ları geri dönüş dosyasına yazar ve izinlerini **yalnızca mevcut
+/// kullanıcıya** kısıtlar.
 async fn write_fallback_tokens(app: &AppHandle, account_id: &str, json: &str) -> AppResult<()> {
     let path = fallback_token_file(app, account_id)?;
 
@@ -243,15 +249,91 @@ async fn write_fallback_tokens(app: &AppHandle, account_id: &str, json: &str) ->
 
     tokio::fs::write(&path, json).await?;
 
-    // Unix'te yalnızca sahibi okuyabilsin.
+    restrict_token_file_permissions(&path).await;
+
+    Ok(())
+}
+
+/// Token dosyasının izinlerini yalnızca mevcut kullanıcıya kısıtlar.
+///
+/// * **Unix:** `0600` (sahibi okur/yazar).
+/// * **Windows:** `icacls` ile kalıtım kaldırılır (`/inheritance:r`) ve
+///   yalnızca mevcut kullanıcıya tam yetki verilir (`/grant:r "<kullanici>:(F)"`).
+///   Windows'ta varsayılan (miras alınan) ACL diğer yerel kullanıcıları da
+///   kapsadığı için bu adım atlanmamalıdır.
+///
+/// Kısıtlama uygulanamazsa dosya yine de yazılmış olur; yalnızca stderr'e uyarı
+/// düşülür (token içeriği **loglanmaz**).
+async fn restrict_token_file_permissions(path: &std::path::Path) {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
 
-        let _ = tokio::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).await;
+        if let Err(err) =
+            tokio::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).await
+        {
+            eprintln!("[uyari] Token dosyasi izinleri kisitlanamadi (0600): {err}");
+        }
     }
 
-    Ok(())
+    #[cfg(windows)]
+    {
+        use std::process::Stdio;
+
+        let Some(user) = windows_user_principal() else {
+            eprintln!("[uyari] Token dosyasi ACL'i uygulanamadi: kullanici adi bulunamadi.");
+            return;
+        };
+
+        let outcome = tokio::process::Command::new("icacls")
+            .arg(path)
+            .arg("/inheritance:r")
+            .arg("/grant:r")
+            .arg(format!("{user}:(F)"))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .output()
+            .await;
+
+        match outcome {
+            Ok(output) if output.status.success() => {}
+            Ok(output) => {
+                let detail = String::from_utf8_lossy(&output.stderr);
+                eprintln!(
+                    "[uyari] Token dosyasi ACL'i uygulanamadi: {}",
+                    detail.trim()
+                );
+            }
+            Err(err) => eprintln!("[uyari] icacls calistirilamadi: {err}"),
+        }
+    }
+
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = path;
+    }
+}
+
+/// Windows'ta mevcut kullanıcıyı `DOMAIN\kullanici` (etki alanı yoksa yalnızca
+/// `kullanici`) biçiminde döndürür; `icacls` kuralında kullanılır.
+#[cfg(windows)]
+fn windows_user_principal() -> Option<String> {
+    let user = std::env::var("USERNAME").ok()?;
+    let user = user.trim();
+
+    if user.is_empty() {
+        return None;
+    }
+
+    let domain = std::env::var("USERDOMAIN").unwrap_or_default();
+    let domain = domain.trim();
+
+    Some(if domain.is_empty() {
+        user.to_string()
+    } else {
+        format!("{domain}\\{user}")
+    })
 }
 
 /// Saklanan token'ları okur: önce keyring (`microsoft-tokens-<id>`), sonra
@@ -1498,5 +1580,58 @@ mod tests {
 
         // Bozuk tarih → güvenli tarafta kal, yenilemeyi dene.
         assert!(token_needs_refresh(Some("bozuk-tarih"), now));
+    }
+
+    /// Fallback token dosyasının izinleri yalnızca mevcut kullanıcıya
+    /// kısıtlanır: Unix'te `0600`, Windows'ta kalıtım kaldırılmış ACL.
+    #[tokio::test]
+    async fn token_dosyasi_izinleri_yalnizca_kullaniciya_kisitlanir() {
+        let dir = std::env::temp_dir().join(format!("mineforge-auth-acl-{}", uuid::Uuid::new_v4()));
+        tokio::fs::create_dir_all(&dir).await.expect("dizin");
+
+        let path = dir.join("tokens.fallback.json");
+        tokio::fs::write(&path, b"{\"token\":\"x\"}")
+            .await
+            .expect("yazma");
+
+        restrict_token_file_permissions(&path).await;
+
+        // Dosya ve içerik sahibi için hâlâ erişilebilir olmalı.
+        assert_eq!(
+            tokio::fs::read(&path).await.expect("okuma"),
+            b"{\"token\":\"x\"}"
+        );
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+
+            let mode = std::fs::metadata(&path).expect("meta").permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600, "unix izinleri 0600 olmali");
+        }
+
+        #[cfg(windows)]
+        {
+            let user = std::env::var("USERNAME").expect("USERNAME");
+            let listing = tokio::process::Command::new("icacls")
+                .arg(&path)
+                .output()
+                .await
+                .expect("icacls");
+            let text = String::from_utf8_lossy(&listing.stdout).to_lowercase();
+
+            assert!(listing.status.success(), "icacls basarisiz: {text}");
+            assert!(
+                text.contains(&user.to_lowercase()),
+                "ACL mevcut kullaniciyi icermeli: {text}"
+            );
+            // `/inheritance:r` sonrası miras alınmış girdi `(I)` kalmamalı.
+            assert!(
+                !text.contains("(i)"),
+                "miras alinan ACL girdileri kalmamali: {text}"
+            );
+        }
+
+        let _ = tokio::fs::remove_dir_all(&dir).await;
     }
 }
