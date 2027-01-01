@@ -338,7 +338,7 @@ export default function HomePage() {
       {loaderProgress !== null || showConsole ? (
         <section className="space-y-4">
           <h2 className="text-[11px] font-semibold tracking-[0.28em] text-slate-500 uppercase">
-            {t("home.session")}
+            {t("home.live")}
           </h2>
           <LoaderProgressCard />
           {showConsole ? <GameConsole /> : null}
