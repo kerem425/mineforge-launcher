@@ -4,14 +4,14 @@ import {
   DownloadCloud,
   Globe,
   HardDriveDownload,
-  KeyRound,
   LoaderCircle,
   MemoryStick,
   Minimize2,
   RefreshCw,
   Sparkles,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import type { LucideIcon } from "lucide-react";
+import { useEffect } from "react";
 import { useT } from "@/i18n";
 import { javaProgressText, updaterProgressText } from "@/i18n/progress";
 import { useLauncherStore } from "@/store/useLauncherStore";
@@ -51,8 +51,44 @@ const formatBytes = (bytes: number): string => {
   return `${(bytes / 1024 ** exponent).toFixed(exponent === 0 ? 0 : 1)} ${units[exponent]}`;
 };
 
+/** Ayar kartı başlığı: ikon kutucuğu + başlık + açıklama (+ sağ aksiyon). */
+function CardHeader({
+  icon: Icon,
+  title,
+  desc,
+  children,
+}: {
+  icon: LucideIcon;
+  title: string;
+  desc: string;
+  children?: React.ReactNode;
+}) {
+  return (
+    <div className="flex items-center gap-3">
+      <div className="mf-thumb grid size-10 shrink-0 place-items-center rounded-xl">
+        <Icon className="size-[18px] text-white/90" />
+      </div>
+      <div className="min-w-0">
+        <h2 className="text-sm font-semibold text-slate-100">{title}</h2>
+        <p className="text-[11px] text-slate-500">{desc}</p>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/** Değer gösteren küçük monospace pill. */
+function ValuePill({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="ml-auto shrink-0 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 font-mono text-[11px] text-brand-200">
+      {children}
+    </span>
+  );
+}
+
 export default function SettingsPage() {
   const t = useT();
+  const appVersion = useLauncherStore((state) => state.appVersion);
 
   const memoryMb = useLauncherStore((state) => state.memoryMb);
   const setMemoryMb = useLauncherStore((state) => state.setMemoryMb);
@@ -63,24 +99,8 @@ export default function SettingsPage() {
   const language = useLauncherStore((state) => state.language);
   const setLanguage = useLauncherStore((state) => state.setLanguage);
 
-  const microsoftClientId = useLauncherStore((state) => state.microsoftClientId);
-  const setMicrosoftClientId = useLauncherStore((state) => state.setMicrosoftClientId);
-
   const trayEnabled = useLauncherStore((state) => state.trayEnabled);
   const setTrayEnabled = useLauncherStore((state) => state.setTrayEnabled);
-  const [clientIdDraft, setClientIdDraft] = useState(microsoftClientId);
-
-  // Kayıtlı değer (bootstrap) sonradan gelirse taslağı senkronla.
-  useEffect(() => {
-    setClientIdDraft(microsoftClientId);
-  }, [microsoftClientId]);
-
-  const clientIdDirty = clientIdDraft.trim() !== microsoftClientId.trim();
-  const isMsConfigured = microsoftClientId.trim().length > 0;
-
-  const saveClientId = () => {
-    setMicrosoftClientId(clientIdDraft);
-  };
 
   const javaInstallations = useLauncherStore((state) => state.javaInstallations);
   const isLoadingJava = useLauncherStore((state) => state.isLoadingJava);
@@ -105,480 +125,409 @@ export default function SettingsPage() {
   }, []);
 
   return (
-    <div className="animate-fade-up space-y-8">
-      <header>
-        <p className="text-[11px] font-semibold uppercase tracking-[0.35em] text-brand-300">
-          {t("settings.kicker")}
-        </p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight">{t("settings.title")}</h1>
-        <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-slate-400">
-          {t("settings.subtitle")}
-        </p>
+    <div className="animate-fade-up space-y-5">
+      {/* Sayfa başlığı — ana menüdeki hero dili */}
+      <header className="mf-hero relative overflow-hidden rounded-[22px] px-7 py-6">
+        <div className="relative z-10 flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="text-[11px] font-semibold tracking-[0.35em] text-brand-200/90 uppercase">
+              {t("settings.kicker")}
+            </p>
+            <h1 className="mt-2 text-3xl font-bold tracking-tight text-white">
+              {t("settings.title")}
+            </h1>
+            <p className="mt-1.5 max-w-2xl text-xs leading-relaxed text-slate-300/85">
+              {t("settings.subtitle")}
+            </p>
+          </div>
+          <span className="rounded-full border border-white/15 bg-white/10 px-3 py-1.5 font-mono text-[11px] text-brand-100 backdrop-blur">
+            v{appVersion}
+          </span>
+        </div>
       </header>
 
-      {/* Dil (i18n) */}
-      <section className="rounded-2xl border border-white/5 bg-white/[0.03] p-6">
-        <div className="flex items-center gap-3">
-          <div className="grid size-10 place-items-center rounded-xl bg-indigo-500/15 text-indigo-300">
-            <Globe className="size-5" />
-          </div>
-          <div>
-            <h2 className="text-base font-semibold">{t("settings.language.title")}</h2>
-            <p className="text-xs text-slate-500">{t("settings.language.desc")}</p>
-          </div>
-        </div>
+      <div className="grid gap-4 xl:grid-cols-2">
+        {/* Dil (i18n) */}
+        <section className="mf-panel p-6">
+          <CardHeader
+            icon={Globe}
+            title={t("settings.language.title")}
+            desc={t("settings.language.desc")}
+          />
 
-        <div className="mt-5 grid gap-2 sm:grid-cols-2">
-          {LANGUAGES.map((option) => {
-            const isActive = language === option.id;
+          <div className="mt-5 grid gap-2 sm:grid-cols-2">
+            {LANGUAGES.map((option) => {
+              const isActive = language === option.id;
 
-            return (
-              <button
-                key={option.id}
-                type="button"
-                onClick={() => setLanguage(option.id)}
-                aria-pressed={isActive}
-                className={[
-                  "flex items-center gap-3 rounded-lg border px-4 py-3 text-left transition-colors",
-                  isActive
-                    ? "border-forge-500/50 bg-forge-500/10"
-                    : "border-white/5 bg-slate-950/40 hover:border-white/15",
-                ].join(" ")}
-              >
-                <span
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  onClick={() => setLanguage(option.id)}
+                  aria-pressed={isActive}
                   className={[
-                    "rounded-md px-2 py-1 font-mono text-[11px] font-semibold",
-                    isActive ? "bg-forge-500/20 text-forge-300" : "bg-white/5 text-slate-400",
+                    "flex items-center gap-3 rounded-[14px] border px-4 py-3 text-left transition-colors",
+                    isActive
+                      ? "border-brand-500/50 bg-brand-500/10"
+                      : "border-white/5 bg-white/[0.02] hover:border-white/15",
                   ].join(" ")}
                 >
-                  {option.badge}
-                </span>
-                <span className="flex-1 text-sm font-medium text-slate-200">
-                  {t(option.labelKey)}
-                </span>
-                {isActive ? <CheckCircle2 className="size-4 text-forge-300" /> : null}
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Sistem tepsisi (tray) */}
-      <section className="rounded-2xl border border-white/5 bg-white/[0.03] p-6">
-        <div className="flex items-center gap-3">
-          <div className="grid size-10 place-items-center rounded-xl bg-sky-500/15 text-sky-300">
-            <Minimize2 className="size-5" />
+                  <span
+                    className={[
+                      "rounded-md px-2 py-1 font-mono text-[11px] font-semibold",
+                      isActive ? "bg-brand-500/25 text-brand-100" : "bg-white/5 text-slate-400",
+                    ].join(" ")}
+                  >
+                    {option.badge}
+                  </span>
+                  <span className="flex-1 text-sm font-medium text-slate-200">
+                    {t(option.labelKey)}
+                  </span>
+                  {isActive ? <CheckCircle2 className="size-4 text-brand-300" /> : null}
+                </button>
+              );
+            })}
           </div>
-          <div className="min-w-0">
-            <h2 className="text-base font-semibold">{t("settings.tray.title")}</h2>
-            <p className="text-xs text-slate-500">{t("settings.tray.desc")}</p>
-          </div>
+        </section>
 
-          <button
-            type="button"
-            role="switch"
-            aria-checked={trayEnabled}
-            aria-label={t("settings.tray.title")}
-            onClick={() => setTrayEnabled(!trayEnabled)}
-            className={[
-              "ml-auto flex items-center gap-2 rounded-lg border px-3 py-1.5 text-[11px] font-medium transition-colors",
-              trayEnabled
-                ? "border-forge-500/50 bg-forge-500/10 text-forge-300"
-                : "border-white/10 text-slate-400 hover:text-slate-200",
-            ].join(" ")}
+        {/* Sistem tepsisi (tray) */}
+        <section className="mf-panel p-6">
+          <CardHeader
+            icon={Minimize2}
+            title={t("settings.tray.title")}
+            desc={t("settings.tray.desc")}
           >
-            <span
+            <button
+              type="button"
+              role="switch"
+              aria-checked={trayEnabled}
+              aria-label={t("settings.tray.title")}
+              onClick={() => setTrayEnabled(!trayEnabled)}
               className={[
-                "relative h-4 w-7 rounded-full transition-colors",
-                trayEnabled ? "bg-forge-500/70" : "bg-slate-700",
+                "ml-auto flex shrink-0 items-center gap-2 rounded-lg border px-3 py-1.5 text-[11px] font-medium transition-colors",
+                trayEnabled
+                  ? "border-forge-500/50 bg-forge-500/10 text-forge-300"
+                  : "border-white/10 text-slate-400 hover:text-slate-200",
               ].join(" ")}
             >
               <span
                 className={[
-                  "absolute top-0.5 size-3 rounded-full bg-white transition-all",
-                  trayEnabled ? "left-3.5" : "left-0.5",
+                  "relative h-4 w-7 rounded-full transition-colors",
+                  trayEnabled ? "bg-forge-500/70" : "bg-slate-700",
                 ].join(" ")}
-              />
-            </span>
-            {trayEnabled ? t("settings.tray.on") : t("settings.tray.off")}
-          </button>
-        </div>
-
-        <p className="mt-4 rounded-lg bg-slate-950/40 px-3 py-2 text-[11px] leading-relaxed text-slate-500">
-          {trayEnabled ? t("settings.tray.hintOn") : t("settings.tray.hintOff")}
-        </p>
-      </section>
-
-      {/* Microsoft hesabı (Azure uygulama kimliği) */}
-      <section className="rounded-2xl border border-white/5 bg-white/[0.03] p-6">
-        <div className="flex items-center gap-3">
-          <div className="grid size-10 place-items-center rounded-xl bg-emerald-500/15 text-emerald-300">
-            <KeyRound className="size-5" />
-          </div>
-          <div>
-            <h2 className="text-base font-semibold">{t("settings.ms.title")}</h2>
-            <p className="text-xs text-slate-500">{t("settings.ms.desc")}</p>
-          </div>
-          <span
-            className={[
-              "ml-auto rounded-lg px-3 py-1.5 text-[11px] font-medium",
-              isMsConfigured
-                ? "bg-emerald-500/15 text-emerald-300"
-                : "bg-amber-500/15 text-amber-300",
-            ].join(" ")}
-          >
-            {isMsConfigured ? t("settings.ms.configured") : t("settings.ms.notConfigured")}
-          </span>
-        </div>
-
-        <div className="mt-5 flex flex-col gap-2 sm:flex-row">
-          <input
-            type="text"
-            value={clientIdDraft}
-            onChange={(event) => setClientIdDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") saveClientId();
-            }}
-            spellCheck={false}
-            autoComplete="off"
-            placeholder={t("settings.ms.placeholder")}
-            className="min-w-0 flex-1 rounded-lg border border-white/10 bg-slate-950/60 px-3 py-2.5 font-mono text-xs text-slate-200 outline-none transition-colors placeholder:font-sans placeholder:text-slate-600 focus:border-brand-500/60"
-          />
-          <button
-            type="button"
-            onClick={saveClientId}
-            disabled={!clientIdDirty}
-            className="shrink-0 rounded-lg bg-forge-500 px-4 py-2.5 text-xs font-semibold text-slate-950 transition-colors hover:bg-forge-400 disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-slate-500"
-          >
-            {t("settings.ms.save")}
-          </button>
-        </div>
-
-        <ul className="mt-4 space-y-1.5 text-[11px] leading-relaxed text-slate-500">
-          <li>• {t("settings.ms.hint1")}</li>
-          <li>• {t("settings.ms.hint2")}</li>
-          <li>• {t("settings.ms.hint3")}</li>
-        </ul>
-      </section>
-
-      {/* Bellek */}
-      <section className="rounded-2xl border border-white/5 bg-white/[0.03] p-6">
-        <div className="flex items-center gap-3">
-          <div className="grid size-10 place-items-center rounded-xl bg-forge-500/15 text-forge-300">
-            <MemoryStick className="size-5" />
-          </div>
-          <div>
-            <h2 className="text-base font-semibold">{t("settings.memory.title")}</h2>
-            <p className="text-xs text-slate-500">{t("settings.memory.desc")}</p>
-          </div>
-          <span className="ml-auto rounded-lg bg-slate-950/60 px-3 py-1.5 font-mono text-sm text-forge-300">
-            {memoryMb} MB
-          </span>
-        </div>
-
-        <input
-          type="range"
-          min={MIN_MEMORY_MB}
-          max={MAX_MEMORY_MB}
-          step={MEMORY_STEP_MB}
-          value={memoryMb}
-          onChange={(event) => setMemoryMb(Number(event.target.value))}
-          className="mt-5 w-full accent-forge-500"
-        />
-        <div className="mt-1 flex justify-between text-[11px] text-slate-600">
-          <span>{(MIN_MEMORY_MB / 1024).toFixed(0)} GB</span>
-          <span>{(MAX_MEMORY_MB / 1024).toFixed(0)} GB</span>
-        </div>
-        <p className="mt-3 text-[11px] leading-relaxed text-slate-500">
-          {t("settings.memory.hint")}
-        </p>
-      </section>
-
-      {/* Paralel indirme */}
-      <section className="rounded-2xl border border-white/5 bg-white/[0.03] p-6">
-        <div className="flex items-center gap-3">
-          <div className="grid size-10 place-items-center rounded-xl bg-forge-500/15 text-forge-300">
-            <DownloadCloud className="size-5" />
-          </div>
-          <div>
-            <h2 className="text-base font-semibold">{t("settings.concurrency.title")}</h2>
-            <p className="text-xs text-slate-500">{t("settings.concurrency.desc")}</p>
-          </div>
-          <span className="ml-auto rounded-lg bg-slate-950/60 px-3 py-1.5 font-mono text-sm text-forge-300">
-            {t("settings.concurrency.value", { n: downloadConcurrency })}
-          </span>
-        </div>
-
-        <input
-          type="range"
-          min={MIN_CONCURRENCY}
-          max={MAX_CONCURRENCY}
-          step={1}
-          value={downloadConcurrency}
-          onChange={(event) => setDownloadConcurrency(Number(event.target.value))}
-          className="mt-5 w-full accent-forge-500"
-        />
-        <div className="mt-1 flex justify-between text-[11px] text-slate-600">
-          <span>{MIN_CONCURRENCY}</span>
-          <span>{MAX_CONCURRENCY}</span>
-        </div>
-        <p className="mt-3 text-[11px] leading-relaxed text-slate-500">
-          {t("settings.concurrency.hint")}
-        </p>
-      </section>
-
-
-      {/* Otomatik JRE (Adoptium) */}
-      <section className="rounded-2xl border border-white/5 bg-white/[0.03] p-6">
-        <div className="flex items-center gap-3">
-          <div className="grid size-10 place-items-center rounded-xl bg-emerald-500/15 text-emerald-300">
-            <HardDriveDownload className="size-5" />
-          </div>
-          <div>
-            <h2 className="text-base font-semibold">{t("settings.jre.title")}</h2>
-            <p className="text-xs text-slate-500">{t("settings.jre.desc")}</p>
-          </div>
-        </div>
-
-        <div className="mt-5 space-y-2">
-          {SUGGESTED_MAJORS.map((target) => {
-            const installed = javaInstallations.find(
-              (java) => java.versionMajor === target.major,
-            );
-            const isInstallingThis = installingJavaMajor === target.major;
-            const progress = isInstallingThis ? javaProgress : null;
-            const isBusy = installingJavaMajor !== null;
-
-            return (
-              <div
-                key={target.major}
-                className="rounded-lg border border-white/5 bg-slate-950/40 px-4 py-3"
               >
-                <div className="flex items-center gap-3">
-                  <span className="rounded-md bg-sky-500/15 px-2 py-1 font-mono text-[11px] font-semibold text-sky-300">
-                    Java {target.major}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    {installed ? (
-                      <>
-                        <p className="truncate text-[11px] text-slate-300">
-                          {installed.vendor} · {installed.versionString}
-                          {installed.isManaged ? " · MineForge" : ""}
-                        </p>
-                        <p className="truncate font-mono text-[10px] text-slate-600">
-                          {installed.path}
-                        </p>
-                      </>
-                    ) : (
-                      <p className="text-[11px] text-slate-500">{t(target.labelKey)}</p>
-                    )}
-                  </div>
+                <span
+                  className={[
+                    "absolute top-0.5 size-3 rounded-full bg-white transition-all",
+                    trayEnabled ? "left-3.5" : "left-0.5",
+                  ].join(" ")}
+                />
+              </span>
+              {trayEnabled ? t("settings.tray.on") : t("settings.tray.off")}
+            </button>
+          </CardHeader>
 
-                  {installed ? (
-                    <div className="flex items-center gap-2">
-                      <span className="flex items-center gap-1 text-[11px] font-medium text-forge-300">
-                        <CheckCircle2 className="size-4" />
-                        {t("settings.jre.installed")}
-                      </span>
+          <p className="mt-4 rounded-[14px] border border-white/5 bg-white/[0.02] px-3 py-2 text-[11px] leading-relaxed text-slate-500">
+            {trayEnabled ? t("settings.tray.hintOn") : t("settings.tray.hintOff")}
+          </p>
+        </section>
+
+        {/* Bellek */}
+        <section className="mf-panel p-6">
+          <CardHeader
+            icon={MemoryStick}
+            title={t("settings.memory.title")}
+            desc={t("settings.memory.desc")}
+          >
+            <ValuePill>{memoryMb} MB</ValuePill>
+          </CardHeader>
+
+          <input
+            type="range"
+            min={MIN_MEMORY_MB}
+            max={MAX_MEMORY_MB}
+            step={MEMORY_STEP_MB}
+            value={memoryMb}
+            onChange={(event) => setMemoryMb(Number(event.target.value))}
+            className="mt-5 w-full accent-brand-500"
+          />
+          <div className="mt-1 flex justify-between text-[11px] text-slate-600">
+            <span>{(MIN_MEMORY_MB / 1024).toFixed(0)} GB</span>
+            <span>{(MAX_MEMORY_MB / 1024).toFixed(0)} GB</span>
+          </div>
+          <p className="mt-3 text-[11px] leading-relaxed text-slate-500">
+            {t("settings.memory.hint")}
+          </p>
+        </section>
+
+        {/* Paralel indirme */}
+        <section className="mf-panel p-6">
+          <CardHeader
+            icon={DownloadCloud}
+            title={t("settings.concurrency.title")}
+            desc={t("settings.concurrency.desc")}
+          >
+            <ValuePill>{t("settings.concurrency.value", { n: downloadConcurrency })}</ValuePill>
+          </CardHeader>
+
+          <input
+            type="range"
+            min={MIN_CONCURRENCY}
+            max={MAX_CONCURRENCY}
+            step={1}
+            value={downloadConcurrency}
+            onChange={(event) => setDownloadConcurrency(Number(event.target.value))}
+            className="mt-5 w-full accent-brand-500"
+          />
+          <div className="mt-1 flex justify-between text-[11px] text-slate-600">
+            <span>{MIN_CONCURRENCY}</span>
+            <span>{MAX_CONCURRENCY}</span>
+          </div>
+          <p className="mt-3 text-[11px] leading-relaxed text-slate-500">
+            {t("settings.concurrency.hint")}
+          </p>
+        </section>
+
+        {/* Otomatik JRE (Adoptium) */}
+        <section className="mf-panel p-6 xl:col-span-2">
+          <CardHeader
+            icon={HardDriveDownload}
+            title={t("settings.jre.title")}
+            desc={t("settings.jre.desc")}
+          />
+
+          <div className="mt-5 grid gap-2 lg:grid-cols-2">
+            {SUGGESTED_MAJORS.map((target) => {
+              const installed = javaInstallations.find(
+                (java) => java.versionMajor === target.major,
+              );
+              const isInstallingThis = installingJavaMajor === target.major;
+              const progress = isInstallingThis ? javaProgress : null;
+              const isBusy = installingJavaMajor !== null;
+
+              return (
+                <div
+                  key={target.major}
+                  className="rounded-[14px] border border-white/5 bg-white/[0.02] px-4 py-3"
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="rounded-md bg-brand-500/15 px-2 py-1 font-mono text-[11px] font-semibold text-brand-200">
+                      Java {target.major}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      {installed ? (
+                        <>
+                          <p className="truncate text-[11px] text-slate-300">
+                            {installed.vendor} · {installed.versionString}
+                            {installed.isManaged ? " · MineForge" : ""}
+                          </p>
+                          <p className="truncate font-mono text-[10px] text-slate-600">
+                            {installed.path}
+                          </p>
+                        </>
+                      ) : (
+                        <p className="text-[11px] text-slate-500">{t(target.labelKey)}</p>
+                      )}
+                    </div>
+
+                    {installed ? (
+                      <div className="flex shrink-0 items-center gap-2">
+                        <span className="flex items-center gap-1 text-[11px] font-medium text-forge-300">
+                          <CheckCircle2 className="size-4" />
+                          {t("settings.jre.installed")}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void installJavaRuntime(target.major)}
+                          disabled={isBusy}
+                          title={t("settings.jre.reinstallTitle", { major: target.major })}
+                          className="rounded-lg border border-white/10 p-1.5 text-slate-400 transition-colors hover:border-brand-500/40 hover:text-brand-200 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {isInstallingThis ? (
+                            <LoaderCircle className="size-3.5 animate-spin" />
+                          ) : (
+                            <RefreshCw className="size-3.5" />
+                          )}
+                        </button>
+                      </div>
+                    ) : (
                       <button
                         type="button"
                         onClick={() => void installJavaRuntime(target.major)}
                         disabled={isBusy}
-                        title={t("settings.jre.reinstallTitle", { major: target.major })}
-                        className="rounded-lg border border-white/10 p-1.5 text-slate-400 transition-colors hover:border-forge-500/40 hover:text-forge-300 disabled:cursor-not-allowed disabled:opacity-50"
+                        className="flex shrink-0 items-center gap-1.5 rounded-lg bg-forge-500 px-3 py-1.5 text-[11px] font-semibold text-slate-950 transition-colors hover:bg-forge-400 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
                       >
                         {isInstallingThis ? (
                           <LoaderCircle className="size-3.5 animate-spin" />
                         ) : (
-                          <RefreshCw className="size-3.5" />
+                          <DownloadCloud className="size-3.5" />
                         )}
+                        {t("settings.jre.download")}
                       </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => void installJavaRuntime(target.major)}
-                      disabled={isBusy}
-                      className="flex items-center gap-1.5 rounded-lg bg-forge-500 px-3 py-1.5 text-[11px] font-semibold text-slate-950 transition-colors hover:bg-forge-400 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
-                    >
-                      {isInstallingThis ? (
-                        <LoaderCircle className="size-3.5 animate-spin" />
-                      ) : (
-                        <DownloadCloud className="size-3.5" />
-                      )}
-                      {t("settings.jre.download")}
-                    </button>
-                  )}
-                </div>
-
-                {progress ? (
-                  <div className="mt-2.5 space-y-1.5">
-                    <div className="flex items-center justify-between text-[10px]">
-                      <span className="flex items-center gap-1.5 text-slate-300">
-                        <LoaderCircle className="size-3 animate-spin text-forge-400" />
-                        {javaProgressText(t, progress)}
-                      </span>
-                      <span className="font-mono text-slate-400">
-                        {progress.percent.toFixed(0)}%
-                      </span>
-                    </div>
-
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-                      <div
-                        className="h-full rounded-full bg-forge-500 transition-[width] duration-200"
-                        style={{ width: `${progress.percent}%` }}
-                      />
-                    </div>
-
-                    {progress.totalBytes > 0 ? (
-                      <p className="font-mono text-[10px] text-slate-600">
-                        {formatBytes(progress.downloadedBytes)} /{" "}
-                        {formatBytes(progress.totalBytes)}
-                        {progress.fileName ? ` · ${progress.fileName}` : ""}
-                      </p>
-                    ) : null}
+                    )}
                   </div>
-                ) : null}
-              </div>
-            );
-          })}
-        </div>
-      </section>
 
+                  {progress ? (
+                    <div className="mt-2.5 space-y-1.5">
+                      <div className="flex items-center justify-between text-[10px]">
+                        <span className="flex items-center gap-1.5 text-slate-300">
+                          <LoaderCircle className="size-3 animate-spin text-forge-400" />
+                          {javaProgressText(t, progress)}
+                        </span>
+                        <span className="font-mono text-slate-400">
+                          {progress.percent.toFixed(0)}%
+                        </span>
+                      </div>
 
-      {/* Java */}
-      <section className="rounded-2xl border border-white/5 bg-white/[0.03] p-6">
-        <div className="flex items-center gap-3">
-          <div className="grid size-10 place-items-center rounded-xl bg-sky-500/15 text-sky-300">
-            <Coffee className="size-5" />
-          </div>
-          <div>
-            <h2 className="text-base font-semibold">{t("settings.java.title")}</h2>
-            <p className="text-xs text-slate-500">{t("settings.java.desc")}</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => void loadJavaInstallations()}
-            disabled={isLoadingJava}
-            className="ml-auto flex items-center gap-2 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:border-forge-500/40 hover:text-forge-300 disabled:opacity-50"
-          >
-            {isLoadingJava ? (
-              <LoaderCircle className="size-3.5 animate-spin" />
-            ) : (
-              <RefreshCw className="size-3.5" />
-            )}
-            {t("settings.java.rescan")}
-          </button>
-        </div>
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                        <div
+                          className="h-full rounded-full bg-forge-500 transition-[width] duration-200"
+                          style={{ width: `${progress.percent}%` }}
+                        />
+                      </div>
 
-        <div className="mt-5 space-y-2">
-          {javaInstallations.length === 0 ? (
-            <p className="rounded-lg border border-dashed border-white/10 px-4 py-6 text-center text-xs text-slate-500">
-              {isLoadingJava ? t("settings.java.scanning") : t("settings.java.empty")}
-            </p>
-          ) : (
-            javaInstallations.map((java) => (
-              <div
-                key={java.path}
-                className="flex items-center gap-3 rounded-lg border border-white/5 bg-slate-950/40 px-4 py-3"
-              >
-                <span className="rounded-md bg-sky-500/15 px-2 py-1 font-mono text-[11px] font-semibold text-sky-300">
-                  Java {java.versionMajor}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-mono text-[11px] text-slate-300">{java.path}</p>
-                  <p className="text-[10px] text-slate-500">
-                    {java.vendor} · {java.versionString} · {java.is64Bit ? "64-bit" : "32-bit"}
-                  </p>
+                      {progress.totalBytes > 0 ? (
+                        <p className="font-mono text-[10px] text-slate-600">
+                          {formatBytes(progress.downloadedBytes)} /{" "}
+                          {formatBytes(progress.totalBytes)}
+                          {progress.fileName ? ` · ${progress.fileName}` : ""}
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
-                {java.isManaged ? (
-                  <span className="rounded-full bg-forge-500/15 px-2 py-0.5 text-[10px] font-semibold text-forge-300">
-                    MineForge
-                  </span>
-                ) : null}
-              </div>
-            ))
-          )}
-        </div>
-      </section>
+              );
+            })}
+          </div>
+        </section>
 
-      {/* Güncellemeler (Tauri updater) */}
-      <section className="rounded-2xl border border-white/5 bg-white/[0.03] p-6">
-        <div className="flex items-center gap-3">
-          <div className="grid size-10 place-items-center rounded-xl bg-amber-500/15 text-amber-300">
-            <Sparkles className="size-5" />
-          </div>
-          <div>
-            <h2 className="text-base font-semibold">{t("settings.updates.title")}</h2>
-            <p className="text-xs text-slate-500">{t("settings.updates.desc")}</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => void checkForUpdates()}
-            disabled={isCheckingUpdates || isInstallingUpdate}
-            className="ml-auto flex items-center gap-2 rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:border-forge-500/40 hover:text-forge-300 disabled:opacity-50"
+        {/* Java */}
+        <section className="mf-panel p-6 xl:col-span-2">
+          <CardHeader
+            icon={Coffee}
+            title={t("settings.java.title")}
+            desc={t("settings.java.desc")}
           >
-            {isCheckingUpdates ? (
-              <LoaderCircle className="size-3.5 animate-spin" />
-            ) : (
-              <RefreshCw className="size-3.5" />
-            )}
-            {isCheckingUpdates ? t("settings.updates.checking") : t("settings.updates.check")}
-          </button>
-        </div>
-
-        {updaterStatus ? (
-          <div className="mt-4 space-y-2">
-            <p
-              className={[
-                "rounded-lg border px-4 py-3 text-xs leading-relaxed",
-                updaterStatus.available
-                  ? "border-forge-500/40 bg-forge-500/10 text-forge-200"
-                  : updaterStatus.configured
-                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
-                    : "border-amber-500/30 bg-amber-500/10 text-amber-200",
-              ].join(" ")}
+            <button
+              type="button"
+              onClick={() => void loadJavaInstallations()}
+              disabled={isLoadingJava}
+              className="ml-auto flex shrink-0 items-center gap-2 rounded-lg border border-white/10 px-3 py-1.5 text-[11px] font-medium text-slate-300 transition-colors hover:border-brand-500/40 hover:text-brand-200 disabled:opacity-50"
             >
-              {updaterStatus.available && updaterStatus.version
-                ? t("settings.updates.available", { version: updaterStatus.version })
-                : updaterStatus.configured
-                  ? t("settings.updates.upToDate", { version: updaterStatus.currentVersion })
-                  : t("settings.updates.notConfigured")}
-            </p>
+              {isLoadingJava ? (
+                <LoaderCircle className="size-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="size-3.5" />
+              )}
+              {t("settings.java.rescan")}
+            </button>
+          </CardHeader>
 
-            {updaterStatus.available && updaterStatus.version ? (
-              <button
-                type="button"
-                onClick={() => void installUpdate()}
-                disabled={isInstallingUpdate}
-                className="flex items-center gap-2 rounded-lg bg-forge-500 px-3 py-2 text-xs font-semibold text-slate-950 transition-colors hover:bg-forge-400 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
-              >
-                {isInstallingUpdate ? (
-                  <LoaderCircle className="size-3.5 animate-spin" />
-                ) : (
-                  <DownloadCloud className="size-3.5" />
-                )}
-                v{updaterStatus.version}
-              </button>
-            ) : null}
-
-            {updaterProgress ? (
-              <div className="space-y-1.5">
-                <p className="text-[11px] text-slate-400">
-                  {updaterProgressText(t, updaterProgress, updaterStatus?.version)}
-                </p>
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-                  <div
-                    className="h-full rounded-full bg-forge-500 transition-[width] duration-200"
-                    style={{ width: `${updaterProgress.percent}%` }}
-                  />
+          <div className="mt-5 space-y-2">
+            {javaInstallations.length === 0 ? (
+              <p className="rounded-[14px] border border-dashed border-white/10 px-4 py-6 text-center text-xs text-slate-500">
+                {isLoadingJava ? t("settings.java.scanning") : t("settings.java.empty")}
+              </p>
+            ) : (
+              javaInstallations.map((java) => (
+                <div
+                  key={java.path}
+                  className="flex items-center gap-3 rounded-[14px] border border-white/5 bg-white/[0.02] px-4 py-3"
+                >
+                  <span className="rounded-md bg-brand-500/15 px-2 py-1 font-mono text-[11px] font-semibold text-brand-200">
+                    Java {java.versionMajor}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-mono text-[11px] text-slate-300">{java.path}</p>
+                    <p className="text-[10px] text-slate-500">
+                      {java.vendor} · {java.versionString} · {java.is64Bit ? "64-bit" : "32-bit"}
+                    </p>
+                  </div>
+                  {java.isManaged ? (
+                    <span className="rounded-full bg-forge-500/15 px-2 py-0.5 text-[10px] font-semibold text-forge-300">
+                      MineForge
+                    </span>
+                  ) : null}
                 </div>
-              </div>
-            ) : null}
+              ))
+            )}
           </div>
-        ) : null}
-      </section>
+        </section>
+
+        {/* Güncellemeler (Tauri updater) */}
+        <section className="mf-panel p-6 xl:col-span-2">
+          <CardHeader
+            icon={Sparkles}
+            title={t("settings.updates.title")}
+            desc={t("settings.updates.desc")}
+          >
+            <button
+              type="button"
+              onClick={() => void checkForUpdates()}
+              disabled={isCheckingUpdates || isInstallingUpdate}
+              className="ml-auto flex shrink-0 items-center gap-2 rounded-lg border border-white/10 px-3 py-1.5 text-[11px] font-medium text-slate-300 transition-colors hover:border-brand-500/40 hover:text-brand-200 disabled:opacity-50"
+            >
+              {isCheckingUpdates ? (
+                <LoaderCircle className="size-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="size-3.5" />
+              )}
+              {isCheckingUpdates ? t("settings.updates.checking") : t("settings.updates.check")}
+            </button>
+          </CardHeader>
+
+          {updaterStatus ? (
+            <div className="mt-4 space-y-2">
+              <p
+                className={[
+                  "rounded-[14px] border px-4 py-3 text-xs leading-relaxed",
+                  updaterStatus.available
+                    ? "border-forge-500/40 bg-forge-500/10 text-forge-200"
+                    : updaterStatus.configured
+                      ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
+                      : "border-amber-500/30 bg-amber-500/10 text-amber-200",
+                ].join(" ")}
+              >
+                {updaterStatus.available && updaterStatus.version
+                  ? t("settings.updates.available", { version: updaterStatus.version })
+                  : updaterStatus.configured
+                    ? t("settings.updates.upToDate", { version: updaterStatus.currentVersion })
+                    : t("settings.updates.notConfigured")}
+              </p>
+
+              {updaterStatus.available && updaterStatus.version ? (
+                <button
+                  type="button"
+                  onClick={() => void installUpdate()}
+                  disabled={isInstallingUpdate}
+                  className="flex items-center gap-2 rounded-lg bg-forge-500 px-3 py-2 text-xs font-semibold text-slate-950 transition-colors hover:bg-forge-400 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
+                >
+                  {isInstallingUpdate ? (
+                    <LoaderCircle className="size-3.5 animate-spin" />
+                  ) : (
+                    <DownloadCloud className="size-3.5" />
+                  )}
+                  v{updaterStatus.version}
+                </button>
+              ) : null}
+
+              {updaterProgress ? (
+                <div className="space-y-1.5">
+                  <p className="text-[11px] text-slate-400">
+                    {updaterProgressText(t, updaterProgress, updaterStatus?.version)}
+                  </p>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                    <div
+                      className="h-full rounded-full bg-forge-500 transition-[width] duration-200"
+                      style={{ width: `${updaterProgress.percent}%` }}
+                    />
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </section>
+      </div>
     </div>
   );
 }
-

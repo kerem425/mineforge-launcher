@@ -31,9 +31,6 @@ import type {
   ModrinthProjectDetail,
   ModrinthSearchResponse,
   ModrinthVersion,
-  MsDeviceCode,
-  MsLoginStatus,
-  MsPollStatus,
   MrpackImportResult,
   MrpackExportResult,
   MrpackInfo,
@@ -123,15 +120,6 @@ interface LauncherState {
   loadAccounts: () => Promise<void>;
   switchAccount: (accountId: string) => Promise<void>;
   removeAccount: (accountId: string) => Promise<void>;
-
-  /* Microsoft girişi (cihaz kodu akışı) */
-  msDeviceCode: MsDeviceCode | null;
-  msLoginStatus: MsLoginStatus;
-  isStartingMsLogin: boolean;
-  startMicrosoftLogin: () => Promise<void>;
-  cancelMicrosoftLogin: () => void;
-  refreshMicrosoftAccount: () => Promise<void>;
-  isRefreshingAccount: boolean;
 
   /* Java */
   javaInstallations: JavaInstallation[];
@@ -290,9 +278,6 @@ interface LauncherState {
   /** Ayarlar dosyası en az bir kez okundu mu (bootstrap göstergesi). */
   settingsLoaded: boolean;
   loadSettings: () => Promise<void>;
-  /** Microsoft girişi için Azure istemci kimliği (Ayarlar'dan girilir). */
-  microsoftClientId: string;
-  setMicrosoftClientId: (microsoftClientId: string) => void;
   /** Sistem tepsisi (tray) açık mı? (Ayarlar → Sistem tepsisi) */
   trayEnabled: boolean;
   setTrayEnabled: (enabled: boolean) => void;
@@ -435,71 +420,6 @@ const resetConsoleBuffer = (): void => {
   }
 };
 
-/** Microsoft cihaz kodu yoklama zamanlayıcısı (tek sefer). */
-let msPollTimer: ReturnType<typeof setTimeout> | null = null;
-
-const clearMsPollTimer = () => {
-  if (msPollTimer !== null) {
-    clearTimeout(msPollTimer);
-    msPollTimer = null;
-  }
-};
-
-/** Bir sonraki yoklamayı `intervalSeconds` sonra planlar. */
-const scheduleMsPoll = (deviceCode: string, intervalSeconds: number) => {
-  clearMsPollTimer();
-  msPollTimer = setTimeout(
-    () => {
-      void pollMsDeviceCode(deviceCode);
-    },
-    Math.max(1, intervalSeconds) * 1000,
-  );
-};
-
-/**
- * Cihaz kodunu yoklar: `pending` → yeniden planla, `complete` → hesabı yaz.
- * Kullanıcı iptal ettiyse ya da kod değiştiyse sessizce durur.
- */
-const pollMsDeviceCode = async (deviceCode: string) => {
-  const current = useLauncherStore.getState();
-
-  if (current.msDeviceCode?.deviceCode !== deviceCode) return;
-
-  useLauncherStore.setState({ msLoginStatus: "checking" });
-
-  try {
-    const result = await invoke<MsPollStatus>("auth_microsoft_poll", { deviceCode });
-
-    if (useLauncherStore.getState().msDeviceCode?.deviceCode !== deviceCode) return;
-
-    if (result.status === "pending") {
-      useLauncherStore.setState({ msLoginStatus: "waiting" });
-      scheduleMsPoll(deviceCode, result.interval);
-      return;
-    }
-
-    // Giriş tamamlandı.
-    clearMsPollTimer();
-    useLauncherStore.setState({
-      account: result.account,
-      msDeviceCode: null,
-      msLoginStatus: "idle",
-      isStartingMsLogin: false,
-      isLoggingIn: false,
-    });
-
-    // Çoklu hesap listesi yeni hesapla birlikte güncellenir.
-    void useLauncherStore.getState().loadAccounts();
-  } catch (err) {
-    clearMsPollTimer();
-    useLauncherStore.setState({
-      error: toErrorMessage(err),
-      msDeviceCode: null,
-      msLoginStatus: "error",
-    });
-  }
-};
-
 export const useLauncherStore = create<LauncherState>((set, get) => ({
   /* ------------------------------ Navigasyon ----------------------------- */
   activePage: "home",
@@ -536,14 +456,7 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
         username: trimmed,
       });
 
-      // Çevrimdışı giriş, yarım kalmış Microsoft akışını iptal eder.
-      clearMsPollTimer();
-      set({
-        account,
-        isLoggingIn: false,
-        msDeviceCode: null,
-        msLoginStatus: "idle",
-      });
+      set({ account, isLoggingIn: false });
 
       await get().loadAccounts();
     } catch (err) {
@@ -558,8 +471,6 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
    * etkin olur ve döner (yoksa `null`).
    */
   logout: async () => {
-    clearMsPollTimer();
-
     if (!isTauriRuntime()) {
       set({ account: null });
       return;
@@ -567,7 +478,7 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
 
     try {
       const next = await invoke<Account | null>("auth_logout");
-      set({ account: next, msDeviceCode: null, msLoginStatus: "idle" });
+      set({ account: next });
 
       await get().loadAccounts();
     } catch (err) {
@@ -643,72 +554,6 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       get().pushToast({ kind: "info", key: "toast.accountRemoved" });
     } catch (err) {
       set({ error: toErrorMessage(err) });
-    }
-  },
-
-  /* ------------------- Microsoft girişi (cihaz kodu akışı) --------------- */
-  msDeviceCode: null,
-  msLoginStatus: "idle",
-  isStartingMsLogin: false,
-  isRefreshingAccount: false,
-
-  startMicrosoftLogin: async () => {
-    if (!isTauriRuntime()) {
-      set({ error: DEFAULT_ERROR });
-      return;
-    }
-
-    clearMsPollTimer();
-
-    set({
-      isStartingMsLogin: true,
-      msLoginStatus: "starting",
-      msDeviceCode: null,
-      error: null,
-    });
-
-    try {
-      // Rust: devicecode uç noktası → kullanıcı kodu + doğrulama adresi.
-      const msDeviceCode = await invoke<MsDeviceCode>("auth_microsoft_start");
-
-      set({
-        msDeviceCode,
-        isStartingMsLogin: false,
-        msLoginStatus: "waiting",
-      });
-
-      // Yoklama döngüsü: onaylanana kadar `interval` saniyede bir sorar.
-      scheduleMsPoll(msDeviceCode.deviceCode, msDeviceCode.interval);
-    } catch (err) {
-      set({
-        error: toErrorMessage(err),
-        isStartingMsLogin: false,
-        msLoginStatus: "error",
-      });
-    }
-  },
-
-  cancelMicrosoftLogin: () => {
-    clearMsPollTimer();
-    set({ msDeviceCode: null, msLoginStatus: "idle", isStartingMsLogin: false });
-  },
-
-  refreshMicrosoftAccount: async () => {
-    if (!isTauriRuntime()) {
-      set({ error: DEFAULT_ERROR });
-      return;
-    }
-
-    set({ isRefreshingAccount: true, error: null });
-
-    try {
-      // Rust: refresh_token → XBL → XSTS → Minecraft token zinciri.
-      const account = await invoke<Account>("auth_microsoft_refresh");
-      set({ account, isRefreshingAccount: false });
-
-      get().pushToast({ kind: "success", key: "toast.sessionRefreshed" });
-    } catch (err) {
-      set({ error: toErrorMessage(err), isRefreshingAccount: false });
     }
   },
 
@@ -1302,7 +1147,6 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
   /* ------------------------------- Ayarlar ------------------------------- */
   memoryMb: 4096,
   downloadConcurrency: 8,
-  microsoftClientId: "",
   trayEnabled: true,
   appVersion: __APP_VERSION__,
   settingsLoaded: false,
@@ -1320,7 +1164,6 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       set((state) => ({
         memoryMb: settings.memoryMb,
         language: settings.language,
-        microsoftClientId: settings.microsoftClientId ?? "",
         downloadConcurrency: settings.downloadConcurrency,
         trayEnabled: settings.trayEnabled ?? true,
         settingsLoaded: true,
@@ -1346,15 +1189,6 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
   setDownloadConcurrency: (downloadConcurrency) => {
     set({ downloadConcurrency });
     queueSettingsPatch({ downloadConcurrency }, (err) => set({ error: toErrorMessage(err) }));
-  },
-
-  /** Azure istemci kimliğini günceller ve kalıcı yazar (Microsoft girişi). */
-  setMicrosoftClientId: (microsoftClientId) => {
-    const trimmed = microsoftClientId.trim();
-    set({ microsoftClientId: trimmed });
-    queueSettingsPatch({ microsoftClientId: trimmed }, (err) =>
-      set({ error: toErrorMessage(err) }),
-    );
   },
 
   /**

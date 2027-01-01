@@ -1,4 +1,4 @@
-import { CloudDownload, Coffee, Gamepad2, Star, UserRound } from "lucide-react";
+import { CloudDownload, Coffee, Gamepad2, UserRound } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useT } from "@/i18n";
 import { useLauncherStore } from "@/store/useLauncherStore";
@@ -78,11 +78,11 @@ export default function TopBar() {
           label={t("topbar.java", { count: javaInstallations.length })}
         />
         {account ? (
-          account.accountType === "microsoft" ? (
-            <Pill icon={Star} tone="brand" label={`${t("sidebar.microsoft")} · ${account.username}`} />
-          ) : (
-            <Pill icon={UserRound} tone="amber" label={`${t("topbar.offline")} · ${account.username}`} />
-          )
+          <Pill
+            icon={UserRound}
+            tone="amber"
+            label={`${t("topbar.offline")} · ${account.username}`}
+          />
         ) : (
           <Pill icon={UserRound} tone="dim" label={t("topbar.guest")} />
         )}

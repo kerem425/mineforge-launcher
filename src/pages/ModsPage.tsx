@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+﻿import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   Boxes,
@@ -166,19 +166,28 @@ export default function ModsPage() {
   };
 
   return (
-    <div className="animate-fade-up space-y-8">
-      <header>
-        <p className="text-[11px] font-semibold uppercase tracking-[0.35em] text-brand-300">
-          {t("mods.kicker")}
-        </p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight">{t("mods.title")}</h1>
-        <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-slate-400">
-          {t("mods.subtitle")}
-        </p>
+    <div className="animate-fade-up space-y-5">
+      <header className="mf-hero relative overflow-hidden rounded-[22px] px-7 py-6">
+        <div className="relative z-10 flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="text-[11px] font-semibold tracking-[0.35em] text-brand-200/90 uppercase">
+              {t("mods.kicker")}
+            </p>
+            <h1 className="mt-2 text-3xl font-bold tracking-tight text-white">
+              {t("mods.title")}
+            </h1>
+            <p className="mt-1.5 max-w-2xl text-xs leading-relaxed text-slate-300/85">
+              {t("mods.subtitle")}
+            </p>
+          </div>
+          <span className="rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-[11px] text-brand-100 backdrop-blur">
+            {t("topbar.profiles", { count: instances.length })}
+          </span>
+        </div>
       </header>
 
       {/* Hedef profil seçimi */}
-      <section className="rounded-2xl border border-white/5 bg-white/[0.03] px-4 py-3">
+      <section className="mf-panel px-4 py-3">
         <div className="flex flex-wrap items-center gap-3">
           <div className="grid size-9 place-items-center rounded-lg bg-forge-500/15 text-forge-300">
             <Boxes className="size-4" />
@@ -194,7 +203,7 @@ export default function ModsPage() {
             <select
               value={profileId}
               onChange={(event) => handleProfileChange(event.target.value)}
-              className="ml-auto rounded-lg border border-white/10 bg-slate-950/60 px-3 py-2 text-xs text-slate-100 outline-none transition-colors focus:border-brand-500/60 focus:ring-2 focus:ring-brand-500/20"
+              className="ml-auto rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs text-slate-100 outline-none transition-colors focus:border-brand-500/60 focus:ring-2 focus:ring-brand-500/20"
             >
               {instances.map((instance) => (
                 <option key={instance.id} value={instance.id}>
@@ -215,7 +224,7 @@ export default function ModsPage() {
           className={[
             "rounded-lg px-3.5 py-2 text-xs font-medium transition-colors",
             tab === "discover"
-              ? "bg-forge-500/20 text-forge-200"
+              ? "bg-brand-500/20 text-brand-100"
               : "text-slate-400 hover:bg-white/5 hover:text-slate-200",
           ].join(" ")}
         >
@@ -227,7 +236,7 @@ export default function ModsPage() {
           className={[
             "rounded-lg px-3.5 py-2 text-xs font-medium transition-colors",
             tab === "installed"
-              ? "bg-forge-500/20 text-forge-200"
+              ? "bg-brand-500/20 text-brand-100"
               : "text-slate-400 hover:bg-white/5 hover:text-slate-200",
           ].join(" ")}
         >
@@ -253,7 +262,7 @@ export default function ModsPage() {
             className={[
               "rounded-lg border px-3 py-1.5 text-[11px] font-medium transition-colors",
               projectType === type
-                ? "border-forge-500/50 bg-forge-500/10 text-forge-200"
+                ? "border-brand-500/50 bg-brand-500/10 text-brand-100"
                 : "border-white/10 text-slate-400 hover:border-white/20 hover:text-slate-200",
             ].join(" ")}
           >
@@ -269,13 +278,13 @@ export default function ModsPage() {
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder={t("mods.searchPlaceholder")}
-            className="w-full rounded-lg border border-white/10 bg-slate-950/60 py-2.5 pr-3 pl-9 text-sm text-slate-100 outline-none transition-colors placeholder:text-slate-600 focus:border-brand-500/60 focus:ring-2 focus:ring-brand-500/20"
+            className="w-full rounded-xl border border-white/10 bg-white/[0.04] py-2.5 pr-3 pl-9 text-sm text-slate-100 outline-none transition-colors placeholder:text-slate-600 focus:border-brand-500/60 focus:ring-2 focus:ring-brand-500/20"
           />
         </div>
         <button
           type="submit"
           disabled={isSearching || query.trim().length === 0}
-          className="flex items-center gap-2 rounded-lg bg-forge-500 px-5 text-sm font-semibold text-slate-950 transition-colors hover:bg-forge-400 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
+          className="flex items-center gap-2 rounded-xl bg-forge-500 px-5 text-sm font-semibold text-slate-950 transition-colors hover:bg-forge-400 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
         >
           {isSearching ? (
             <LoaderCircle className="size-4 animate-spin" />
@@ -291,7 +300,7 @@ export default function ModsPage() {
         {/* Sonuç listesi */}
         <section className="space-y-3">
           {!results && !isSearching ? (
-            <div className="rounded-2xl border border-dashed border-white/10 bg-white/[0.02] px-6 py-14 text-center">
+            <div className="rounded-[20px] border border-dashed border-white/10 bg-white/[0.02] px-6 py-14 text-center">
               <Sparkles className="mx-auto size-8 text-slate-700" />
               <p className="mt-3 text-sm font-medium text-slate-300">{t("mods.ready.title")}</p>
               <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-slate-500">
@@ -321,8 +330,8 @@ export default function ModsPage() {
                       className={[
                         "flex w-full items-start gap-4 rounded-xl border p-4 text-left transition-colors",
                         isActive
-                          ? "border-forge-500/50 bg-forge-500/10"
-                          : "border-white/5 bg-white/[0.03] hover:border-forge-500/30",
+                          ? "border-brand-500/50 bg-brand-500/10"
+                          : "border-white/5 bg-white/[0.03] hover:border-brand-500/40",
                       ].join(" ")}
                     >
                       <div className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-lg bg-slate-900/80">
@@ -375,14 +384,14 @@ export default function ModsPage() {
         {/* Detay paneli */}
         <aside className="lg:sticky lg:top-6 lg:self-start">
           {isLoadingModProject ? (
-            <div className="flex items-center justify-center gap-2 rounded-2xl border border-white/5 bg-white/[0.03] px-6 py-16 text-xs text-slate-500">
+            <div className="mf-panel flex items-center justify-center gap-2 px-6 py-16 text-xs text-slate-500">
               <LoaderCircle className="size-4 animate-spin" />
               {t("mods.loadingProject")}
             </div>
           ) : modProject ? (
             <div className="space-y-4">
               {/* Proje kartı */}
-              <section className="rounded-2xl border border-white/5 bg-white/[0.03] p-5">
+              <section className="mf-panel p-5">
                 <div className="flex items-start gap-4">
                   <div className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-xl bg-slate-900/80">
                     {modProject.iconUrl ? (
@@ -462,7 +471,7 @@ export default function ModsPage() {
               </section>
 
               {/* Sürüm seçimi */}
-              <section className="rounded-2xl border border-white/5 bg-white/[0.03] p-5">
+              <section className="mf-panel p-5">
                 <div className="flex items-center justify-between gap-3">
                   <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-100">
                     <Layers className="size-4 text-forge-300" />
@@ -506,7 +515,7 @@ export default function ModsPage() {
                             className={[
                               "w-full rounded-lg border px-3 py-2.5 text-left transition-colors",
                               isSelected
-                                ? "border-forge-500/50 bg-forge-500/10"
+                                ? "border-brand-500/50 bg-brand-500/10"
                                 : "border-white/5 bg-slate-950/40 hover:border-white/15",
                             ].join(" ")}
                           >
@@ -540,7 +549,7 @@ export default function ModsPage() {
               </section>
 
               {/* Kurulum */}
-              <section className="rounded-2xl border border-white/5 bg-white/[0.03] p-5">
+              <section className="mf-panel p-5">
                 <div className="flex items-center justify-between gap-3">
                   <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-100">
                     <DownloadCloud className="size-4 text-forge-300" />
@@ -703,7 +712,7 @@ export default function ModsPage() {
               </section>
             </div>
           ) : (
-            <div className="rounded-2xl border border-dashed border-white/10 bg-white/[0.02] px-6 py-14 text-center">
+            <div className="rounded-[20px] border border-dashed border-white/10 bg-white/[0.02] px-6 py-14 text-center">
               <Package className="mx-auto size-8 text-slate-700" />
               <p className="mt-3 text-sm font-medium text-slate-300">{t("mods.selectMod")}</p>
               <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-slate-500">

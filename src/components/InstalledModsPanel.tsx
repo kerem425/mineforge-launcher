@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+﻿import { useEffect, useMemo } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
 import {
   CircleArrowUp,
@@ -101,7 +101,7 @@ export default function InstalledModsPanel({ profile }: InstalledModsPanelProps)
 
   if (!profile) {
     return (
-      <div className="rounded-2xl border border-dashed border-white/10 bg-white/[0.02] px-6 py-14 text-center">
+      <div className="rounded-[20px] border border-dashed border-white/10 bg-white/[0.02] px-6 py-14 text-center">
         <Package className="mx-auto size-8 text-slate-700" />
         <p className="mt-3 text-sm font-medium text-slate-300">{t("im.noProfile.title")}</p>
         <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-slate-500">
@@ -230,7 +230,7 @@ export default function InstalledModsPanel({ profile }: InstalledModsPanelProps)
           {t("im.scanning")}
         </div>
       ) : instanceMods.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-white/10 bg-white/[0.02] px-6 py-14 text-center">
+        <div className="rounded-[20px] border border-dashed border-white/10 bg-white/[0.02] px-6 py-14 text-center">
           <Package className="mx-auto size-8 text-slate-700" />
           <p className="mt-3 text-sm font-medium text-slate-300">{t("im.empty.title")}</p>
           <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-slate-500">

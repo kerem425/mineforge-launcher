@@ -12,7 +12,7 @@ export default function HeroArt() {
     <svg
       aria-hidden
       viewBox="0 0 320 260"
-      className="pointer-events-none absolute -bottom-10 -right-4 hidden h-[82%] w-auto opacity-70 select-none lg:block"
+      className="pointer-events-none absolute -top-8 -right-4 hidden h-[62%] w-auto opacity-60 select-none lg:block"
       style={{
         // Sol kenar yumuşakça kaybolur: metinle çakışma hissi olmaz.
         maskImage: "linear-gradient(to right, transparent 0%, #000 38%)",

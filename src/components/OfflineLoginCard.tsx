@@ -1,9 +1,17 @@
-import { LoaderCircle, LogIn, UserRound } from "lucide-react";
+﻿import { LoaderCircle, LogIn, UserRound } from "lucide-react";
 import { useState } from "react";
 import { useT } from "@/i18n";
 import { useLauncherStore } from "@/store/useLauncherStore";
 
-export default function OfflineLoginCard() {
+interface OfflineLoginCardProps {
+  /**
+   * `true` ise kart kendi panel çerçevesini çizmez (başka bir panelin içine
+   * gömülü kullanılır — ör. Kütüphane'deki "Hesaplar" paneli).
+   */
+  embedded?: boolean;
+}
+
+export default function OfflineLoginCard({ embedded = false }: OfflineLoginCardProps) {
   const t = useT();
   const [username, setUsername] = useState("");
   const loginOffline = useLauncherStore((state) => state.loginOffline);
@@ -15,14 +23,14 @@ export default function OfflineLoginCard() {
   };
 
   return (
-    <section className="rounded-2xl border border-white/5 bg-white/[0.03] p-6">
+    <section className={embedded ? "" : "mf-panel p-6"}>
       <div className="mb-4 flex items-center gap-3">
-        <div className="grid size-10 place-items-center rounded-xl bg-forge-500/15 text-forge-300">
-          <UserRound className="size-5" />
+        <div className="mf-thumb grid size-10 place-items-center rounded-xl">
+          <UserRound className="size-[18px] text-white/90" />
         </div>
         <div>
-          <h2 className="text-base font-semibold">{t("offline.title")}</h2>
-          <p className="text-xs text-slate-500">{t("offline.subtitle")}</p>
+          <h2 className="text-base font-semibold text-slate-100">{t("offline.title")}</h2>
+          <p className="text-[11px] text-slate-500">{t("offline.subtitle")}</p>
         </div>
       </div>
 
@@ -39,7 +47,7 @@ export default function OfflineLoginCard() {
             maxLength={16}
             autoComplete="off"
             spellCheck={false}
-            className="w-full rounded-lg border border-white/10 bg-slate-950/60 px-3 py-2 text-sm text-slate-100 outline-none transition-colors placeholder:text-slate-600 focus:border-brand-500/60 focus:ring-2 focus:ring-brand-500/20"
+            className="w-full rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-slate-100 outline-none transition-colors placeholder:text-slate-600 focus:border-brand-500/60 focus:ring-2 focus:ring-brand-500/20"
           />
           <p className="mt-1.5 text-[11px] text-slate-600">
             {t("offline.uuidHintBefore")}{" "}

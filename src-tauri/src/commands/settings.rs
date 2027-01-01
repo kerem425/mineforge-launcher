@@ -331,7 +331,6 @@ mod tests {
             language: "TR".to_string(),
             download_concurrency: 99,
             last_page: "bilinmeyen".to_string(),
-            microsoft_client_id: "  abc  ".to_string(),
             window: None,
             tray_enabled: true,
         };
@@ -343,8 +342,6 @@ mod tests {
         assert_eq!(read.language, "tr");
         assert_eq!(read.download_concurrency, 16);
         assert_eq!(read.last_page, "home");
-        // Microsoft istemci kimliği kırpılır (geçerlilik giriş anında denetlenir).
-        assert_eq!(read.microsoft_client_id, "abc");
 
         let _ = tokio::fs::remove_dir_all(path.parent().expect("klasor")).await;
     }

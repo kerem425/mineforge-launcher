@@ -7,17 +7,15 @@ import {
   LoaderCircle,
   Play,
   Puzzle,
-  RefreshCw,
   Settings as SettingsIcon,
   Trash2,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import GameConsole from "@/components/GameConsole";
 import HeroArt from "@/components/HeroArt";
-import InstanceCard from "@/components/InstanceCard";
 import InstanceSettingsModal from "@/components/InstanceSettingsModal";
+import InstanceStrip from "@/components/InstanceStrip";
 import LoaderProgressCard from "@/components/LoaderProgressCard";
-import MicrosoftLoginCard from "@/components/MicrosoftLoginCard";
 import MrpackImportModal from "@/components/MrpackImportModal";
 import OfflineLoginCard from "@/components/OfflineLoginCard";
 import SkinPreview from "@/components/SkinPreview";
@@ -85,6 +83,8 @@ export default function HomePage() {
   const t = useT();
   const [isPickerOpen, setIsPickerOpen] = useState(false);
   const [settingsInstance, setSettingsInstance] = useState<Instance | null>(null);
+  // Hero'daki "OYNA" düğmesinin hedefi (sürüm şeridinden seçilir).
+  const [selectedInstanceId, setSelectedInstanceId] = useState<string | null>(null);
 
   // Mod paketi modalı store'da: pencereye `.mrpack` sürüklenince de açılır.
   const isMrpackOpen = useLauncherStore((state) => state.isMrpackModalOpen);
@@ -93,7 +93,6 @@ export default function HomePage() {
 
   const account = useLauncherStore((state) => state.account);
   const language = useLauncherStore((state) => state.language);
-  const appVersion = useLauncherStore((state) => state.appVersion);
   const accounts = useLauncherStore((state) => state.accounts);
   const switchAccount = useLauncherStore((state) => state.switchAccount);
   const removeAccount = useLauncherStore((state) => state.removeAccount);
@@ -101,6 +100,7 @@ export default function HomePage() {
   const instances = useLauncherStore((state) => state.instances);
   const memoryMb = useLauncherStore((state) => state.memoryMb);
   const javaInstallations = useLauncherStore((state) => state.javaInstallations);
+  const loaderProgress = useLauncherStore((state) => state.loaderProgress);
   const launchingInstanceId = useLauncherStore((state) => state.launchingInstanceId);
   const runningInstanceId = useLauncherStore((state) => state.runningInstanceId);
   const consoleLines = useLauncherStore((state) => state.consoleLines);
@@ -108,15 +108,14 @@ export default function HomePage() {
   const launchInstance = useLauncherStore((state) => state.launchInstance);
   const deleteInstance = useLauncherStore((state) => state.deleteInstance);
   const openInstanceFolder = useLauncherStore((state) => state.openInstanceFolder);
-  const refreshMicrosoftAccount = useLauncherStore((state) => state.refreshMicrosoftAccount);
-  const isRefreshingAccount = useLauncherStore((state) => state.isRefreshingAccount);
 
   // Konsol paneli yalnızca bir etkinlik varsa gösterilir (sade arayüz).
   const showConsole =
     runningInstanceId !== null || consoleLines.length > 0 || lastLaunchExit !== null;
 
-  // Hero: çalışan → başlatılan → en son oynanan → ilk profil.
+  // Hero: seçili → çalışan → başlatılan → en son oynanan → ilk profil.
   const heroInstance =
+    instances.find((item) => item.id === selectedInstanceId) ??
     instances.find((item) => item.id === runningInstanceId) ??
     instances.find((item) => item.id === launchingInstanceId) ??
     [...instances].sort((a, b) => (b.lastPlayedAt ?? "").localeCompare(a.lastPlayedAt ?? ""))[0] ??
@@ -158,9 +157,9 @@ export default function HomePage() {
 
   return (
     <div className="animate-fade-up space-y-5">
-      {/* Üst sıra: hero + hesap kartı */}
+      {/* Üst sıra: hero (Oyna + sürümler) + hesap kartı */}
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_310px]">
-        <section className="mf-hero relative flex min-h-[272px] flex-col overflow-hidden rounded-[22px] p-7">
+        <section className="mf-hero relative flex flex-col overflow-hidden rounded-[22px] p-7">
           <HeroArt />
 
           <div className="relative z-10 flex flex-1 flex-col gap-3">
@@ -204,7 +203,7 @@ export default function HomePage() {
               </span>
             </div>
 
-            <div className="mt-auto flex flex-wrap items-center gap-3 pt-3">
+            <div className="flex flex-wrap items-center gap-3 pt-1">
               {heroInstance ? (
                 <>
                   <button
@@ -242,6 +241,44 @@ export default function HomePage() {
                 </button>
               )}
             </div>
+
+            {/* Sürüm şeridi: kütüphane listesi hero'ya taşındı */}
+            <div className="mt-5 rounded-[20px] border border-white/10 bg-surface-900/45 p-4 backdrop-blur-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-[11px] font-semibold tracking-[0.28em] text-slate-400 uppercase">
+                  {t("home.hero.versions")}
+                </h2>
+                <span className="text-[11px] text-slate-500">
+                  {t("topbar.profiles", { count: instances.length })}
+                </span>
+              </div>
+
+              {instances.length === 0 ? (
+                <div className="mt-3 rounded-[18px] border border-dashed border-white/15 bg-white/[0.03] px-5 py-8 text-center">
+                  <Boxes className="mx-auto size-7 text-slate-600" />
+                  <p className="mt-2 text-sm font-medium text-slate-200">
+                    {t("home.empty.title")}
+                  </p>
+                  <p className="mx-auto mt-1 max-w-md text-[11px] leading-relaxed text-slate-400">
+                    {t("home.empty.hint")}
+                  </p>
+                </div>
+              ) : (
+                <div className="mt-2">
+                  <InstanceStrip
+                    instances={instances}
+                    selectedId={heroInstance?.id ?? null}
+                    launchingInstanceId={launchingInstanceId}
+                    runningInstanceId={runningInstanceId}
+                    onSelect={setSelectedInstanceId}
+                    onLaunch={(instanceId) => void launchInstance(instanceId)}
+                    onDelete={(instanceId) => void deleteInstance(instanceId)}
+                    onSettings={setSettingsInstance}
+                    onOpenFolder={(instanceId) => void openInstanceFolder(instanceId)}
+                  />
+                </div>
+              )}
+            </div>
           </div>
         </section>
 
@@ -257,9 +294,7 @@ export default function HomePage() {
                   {account.username}
                 </p>
                 <p className="text-center text-[10px] font-semibold tracking-[0.22em] text-brand-300/80 uppercase">
-                  {account.accountType === "offline"
-                    ? t("sidebar.offline")
-                    : t("sidebar.microsoft")}
+                  {t("sidebar.offline")}
                 </p>
 
                 <div className="mt-4 grid gap-2">
@@ -270,28 +305,6 @@ export default function HomePage() {
                   >
                     {t("home.account.manage")}
                   </button>
-
-                  {account.accountType === "microsoft" ? (
-                    <button
-                      type="button"
-                      onClick={() => void refreshMicrosoftAccount()}
-                      disabled={isRefreshingAccount}
-                      title={t("home.session.refreshTitle")}
-                      className="flex w-full items-center justify-center gap-2 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs font-medium text-sky-200 transition-colors hover:bg-sky-500/20 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {isRefreshingAccount ? (
-                        <>
-                          <LoaderCircle className="size-3.5 animate-spin" />
-                          {t("home.session.refreshing")}
-                        </>
-                      ) : (
-                        <>
-                          <RefreshCw className="size-3.5" />
-                          {t("home.session.refresh")}
-                        </>
-                      )}
-                    </button>
-                  ) : null}
 
                   <button
                     type="button"
@@ -304,15 +317,12 @@ export default function HomePage() {
               </section>
             </>
           ) : (
-            <>
-              <MicrosoftLoginCard />
-              <OfflineLoginCard />
-            </>
+            <OfflineLoginCard />
           )}
         </div>
       </div>
 
-      {/* Hızlı işlemler (referanstaki alt kart satırı) */}
+      {/* Hızlı işlemler */}
       <section>
         <h2 className="mb-3 text-[11px] font-semibold tracking-[0.28em] text-slate-500 uppercase">
           {t("home.quick.title")}
@@ -324,198 +334,107 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Kütüphane + oturum */}
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_310px]">
+      {/* Oturum: yükleyici ilerlemesi + canlı konsol (yalnızca etkinlik varken) */}
+      {loaderProgress !== null || showConsole ? (
         <section className="space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-[11px] font-semibold tracking-[0.28em] text-slate-500 uppercase">
-              {t("home.versions")}
-            </h2>
-            <span className="text-[11px] text-slate-500">
-              {t("topbar.profiles", { count: instances.length })}
-            </span>
-          </div>
-
-          {instances.length === 0 ? (
-            <div className="rounded-[20px] border border-dashed border-white/10 bg-white/[0.02] px-6 py-14 text-center">
-              <Boxes className="mx-auto size-8 text-slate-700" />
-              <p className="mt-3 text-sm font-medium text-slate-300">{t("home.empty.title")}</p>
-              <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-slate-500">
-                {t("home.empty.hint")}
-              </p>
-            </div>
-          ) : (
-            <div className="grid gap-4 sm:grid-cols-2">
-              {instances.map((instance) => (
-                <InstanceCard
-                  key={instance.id}
-                  instance={instance}
-                  isLaunching={launchingInstanceId === instance.id}
-                  isRunning={runningInstanceId === instance.id}
-                  onLaunch={(instanceId) => void launchInstance(instanceId)}
-                  onDelete={(instanceId) => void deleteInstance(instanceId)}
-                  onSettings={setSettingsInstance}
-                  onOpenFolder={(instanceId) => void openInstanceFolder(instanceId)}
-                />
-              ))}
-            </div>
-          )}
-
+          <h2 className="text-[11px] font-semibold tracking-[0.28em] text-slate-500 uppercase">
+            {t("home.session")}
+          </h2>
           <LoaderProgressCard />
-
           {showConsole ? <GameConsole /> : null}
         </section>
+      ) : null}
 
-        <aside className="space-y-4">
-          {account ? (
-            <>
-              {/* Oturum bilgileri */}
+      {/* Oturum bilgileri + hesaplar (yalnızca giriş yapılmışsa) */}
+      {account ? (
+        <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_310px]">
+          <section className="mf-panel p-5">
+            <h2 className="text-sm font-semibold text-slate-100">{t("home.session")}</h2>
+
+            <dl className="mt-3 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-slate-500">{t("home.session.user")}</dt>
+                <dd className="font-medium text-slate-200">{account.username}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-slate-500">{t("home.session.mode")}</dt>
+                <dd className="font-medium text-slate-200">{t("home.session.offlineMode")}</dd>
+              </div>
+              <div className="flex items-start justify-between gap-3">
+                <dt className="shrink-0 text-slate-500">{t("home.session.uuid")}</dt>
+                <dd className="text-right font-mono text-[11px] break-all text-slate-300">
+                  {account.uuid}
+                </dd>
+              </div>
+            </dl>
+          </section>
+
+          <aside>
+            {accounts.length > 0 ? (
               <section className="mf-panel p-5">
-                <h2 className="text-sm font-semibold text-slate-100">{t("home.session")}</h2>
-                <dl className="mt-3 space-y-2.5 text-xs">
-                  <div className="flex items-center justify-between gap-3">
-                    <dt className="text-slate-500">{t("home.session.user")}</dt>
-                    <dd className="font-medium text-slate-200">{account.username}</dd>
-                  </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <dt className="text-slate-500">{t("home.session.mode")}</dt>
-                    <dd className="font-medium text-slate-200">
-                      {account.accountType === "offline"
-                        ? t("home.session.offlineMode")
-                        : t("sidebar.microsoft")}
-                    </dd>
-                  </div>
-                  <div className="flex items-start justify-between gap-3">
-                    <dt className="shrink-0 text-slate-500">{t("home.session.uuid")}</dt>
-                    <dd className="text-right font-mono text-[11px] break-all text-slate-300">
-                      {account.uuid}
-                    </dd>
-                  </div>
-                  {account.accountType === "microsoft" ? (
-                    <>
-                      <div className="flex items-center justify-between gap-3">
-                        <dt className="text-slate-500">{t("home.session.tokenStorage")}</dt>
-                        <dd
-                          className={[
-                            "font-medium",
-                            account.tokenStorage === "file" ? "text-amber-300" : "text-forge-300",
-                          ].join(" ")}
-                        >
-                          {account.tokenStorage === "file"
-                            ? t("home.session.storageFile")
-                            : t("home.session.storageKeyring")}
-                        </dd>
-                      </div>
-                      {account.expiresAt ? (
-                        <div className="flex items-center justify-between gap-3">
-                          <dt className="text-slate-500">{t("home.session.tokenExpires")}</dt>
-                          <dd className="font-medium text-slate-300">
-                            {new Date(account.expiresAt).toLocaleString(
-                              language === "tr" ? "tr-TR" : "en-US",
-                              {
-                                day: "2-digit",
-                                month: "short",
-                                hour: "2-digit",
-                                minute: "2-digit",
-                              },
-                            )}
-                          </dd>
+                <p className="text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
+                  {t("home.accounts.title")} ({accounts.length})
+                </p>
+
+                <ul className="mt-2.5 space-y-1.5">
+                  {accounts.map((item) => {
+                    const isActive = item.id === account.id;
+
+                    return (
+                      <li
+                        key={item.id}
+                        className={[
+                          "flex items-center gap-2 rounded-xl border px-2.5 py-2",
+                          isActive
+                            ? "border-brand-500/40 bg-brand-500/10"
+                            : "border-white/5 bg-slate-950/40",
+                        ].join(" ")}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-medium text-slate-200">
+                            {item.username}
+                          </p>
+                          <p className="text-[10px] tracking-wider text-slate-500 uppercase">
+                            {t("sidebar.offline")}
+                            {isActive ? ` · ${t("home.accounts.active")}` : ""}
+                          </p>
                         </div>
-                      ) : null}
-                    </>
-                  ) : null}
-                </dl>
 
-                {account.tokenStorage === "file" ? (
-                  <p className="mt-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[10px] leading-relaxed text-amber-200/90">
-                    {t("home.session.keyringWarning")}
-                  </p>
-                ) : null}
-              </section>
-
-              {/* Çoklu hesap listesi */}
-              {accounts.length > 0 ? (
-                <section className="mf-panel p-5">
-                  <p className="text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
-                    {t("home.accounts.title")} ({accounts.length})
-                  </p>
-
-                  <ul className="mt-2.5 space-y-1.5">
-                    {accounts.map((item) => {
-                      const isActive = item.id === account.id;
-
-                      return (
-                        <li
-                          key={item.id}
-                          className={[
-                            "flex items-center gap-2 rounded-xl border px-2.5 py-2",
-                            isActive
-                              ? "border-brand-500/40 bg-brand-500/10"
-                              : "border-white/5 bg-slate-950/40",
-                          ].join(" ")}
-                        >
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-xs font-medium text-slate-200">
-                              {item.username}
-                            </p>
-                            <p className="text-[10px] tracking-wider text-slate-500 uppercase">
-                              {item.accountType === "offline"
-                                ? t("sidebar.offline")
-                                : t("sidebar.microsoft")}
-                              {isActive ? ` · ${t("home.accounts.active")}` : ""}
-                            </p>
-                          </div>
-
-                          {isActive ? null : (
-                            <button
-                              type="button"
-                              onClick={() => void switchAccount(item.id)}
-                              className="shrink-0 rounded-md border border-white/10 px-2 py-1 text-[10px] font-medium text-slate-300 transition-colors hover:border-brand-500/40 hover:text-brand-200"
-                            >
-                              {t("home.accounts.use")}
-                            </button>
-                          )}
-
+                        {isActive ? null : (
                           <button
                             type="button"
-                            onClick={() => void removeAccount(item.id)}
-                            title={t("home.accounts.remove")}
-                            className="shrink-0 rounded-md border border-white/10 p-1 text-slate-500 transition-colors hover:border-red-500/30 hover:text-red-400"
+                            onClick={() => void switchAccount(item.id)}
+                            className="shrink-0 rounded-md border border-white/10 px-2 py-1 text-[10px] font-medium text-slate-300 transition-colors hover:border-brand-500/40 hover:text-brand-200"
                           >
-                            <Trash2 className="size-3" />
+                            {t("home.accounts.use")}
                           </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
+                        )}
 
-                  <p className="mt-2.5 text-[10px] leading-relaxed text-slate-500">
-                    {t("home.accounts.addHint")}
-                  </p>
+                        <button
+                          type="button"
+                          onClick={() => void removeAccount(item.id)}
+                          title={t("home.accounts.remove")}
+                          className="shrink-0 rounded-md border border-white/10 p-1 text-slate-500 transition-colors hover:border-red-500/30 hover:text-red-400"
+                        >
+                          <Trash2 className="size-3" />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
 
-                  <div className="mt-3">
-                    <MicrosoftLoginCard />
-                  </div>
-                </section>
-              ) : null}
-            </>
-          ) : null}
+                <p className="mt-2.5 text-[10px] leading-relaxed text-slate-500">
+                  {t("home.accounts.addHint")}
+                </p>
 
-          <section className="mf-panel p-5">
-            <h2 className="text-sm font-semibold text-slate-100">{t("home.roadmap")}</h2>
-            <ul className="mt-3 space-y-1.5 text-[11px] leading-relaxed text-slate-400">
-              <li>• {t("home.roadmap.1")}</li>
-              <li>• {t("home.roadmap.2")}</li>
-              <li>• {t("home.roadmap.3")}</li>
-              <li>• {t("home.roadmap.4")}</li>
-              <li>• {t("home.roadmap.5")}</li>
-            </ul>
-            <p className="mt-3 border-t border-white/5 pt-3 text-[11px] text-slate-500">
-              {t("home.about.version", { version: appVersion })}
-            </p>
-          </section>
-        </aside>
-      </div>
+                <div className="mt-3">
+                  <OfflineLoginCard embedded />
+                </div>
+              </section>
+            ) : null}
+          </aside>
+        </div>
+      ) : null}
 
       <VersionPickerModal open={isPickerOpen} onClose={() => setIsPickerOpen(false)} />
 

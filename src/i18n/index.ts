@@ -32,10 +32,9 @@ const tr: Dict = {
   "nav.settings": "Ayarlar",
   "sidebar.version": "Launcher v{version}",
   "sidebar.offline": "Çevrimdışı",
-  "sidebar.microsoft": "Microsoft",
   "sidebar.logout": "Çıkış yap",
   "sidebar.notLoggedIn": "Giriş yapılmadı.",
-  "sidebar.loginHint": "Kütüphane sayfasından Microsoft veya çevrimdışı giriş yapabilirsiniz.",
+  "sidebar.loginHint": "Kütüphane sayfasından çevrimdışı giriş yapabilirsiniz.",
 
   /* -------------------------------- HomePage ----------------------------- */
   "home.welcome": "Tekrar hoş geldin, {name}",
@@ -64,28 +63,12 @@ const tr: Dict = {
   "home.session.mode": "Mod",
   "home.session.offlineMode": "Çevrimdışı (crack)",
   "home.session.uuid": "UUID",
-  "home.session.tokenStorage": "Token deposu",
-  "home.session.storageKeyring": "OS Keyring",
-  "home.session.storageFile": "Dosya (keyring yok)",
-  "home.session.tokenExpires": "Token bitişi",
-  "home.session.refresh": "Oturumu yenile",
-  "home.session.refreshing": "Oturum yenileniyor...",
-  "home.session.refreshTitle": "Oturum token'larını yenile",
-  "home.session.keyringWarning":
-    "Sistem güvenlik kasası (keyring) kullanılamadı; token'lar kısıtlı izinli bir dosyaya yazıldı. Güvenlik için işletim sisteminizin kimlik bilgisi yöneticisini etkinleştirmeniz önerilir.",
   "home.accounts.title": "Hesaplar",
   "home.accounts.active": "Etkin",
   "home.accounts.use": "Kullan",
   "home.accounts.remove": "Hesabı kaldır",
   "home.accounts.addHint":
-    "Başka bir Microsoft hesabı eklemek için aşağıdaki girişi kullanın; hesap listeye eklenir ve etkin olur.",
-  "home.roadmap": "Yol haritası",
-  "home.roadmap.1": "Faz 1 — Sürüm yöneticisi + indirme motoru (SHA1)",
-  "home.roadmap.2": "Faz 2 — Java tespiti + oyun başlatma",
-  "home.roadmap.3": "Faz 3 — Modrinth entegrasyonu (mod/modpack)",
-  "home.roadmap.4": "Faz 4 — Microsoft OAuth + cilt (skin) yönetimi",
-  "home.roadmap.5": "Faz 5 — Otomatik güncelleme + paketleme",
-  "home.about.version": "MineForge v{version} · GPL-3.0 lisansı",
+    "Başka bir çevrimdışı hesap eklemek için aşağıdaki girişi kullanın; hesap listeye eklenir ve etkin olur.",
 
   /* ------------------------------ InstanceCard --------------------------- */
   "card.neverPlayed": "Hiç oynanmadı",
@@ -98,25 +81,9 @@ const tr: Dict = {
   "card.settingsTitle": "Profil ayarları (RAM, Java yolu)",
   "card.deleteTitle": "Profili ve dosyalarını sil",
 
-  /* --------------------------- Microsoft giriş kartı --------------------- */
-  "ms.title": "Microsoft ile Giriş Yap",
-  "ms.subtitle": "Java Edition hesabı · resmi Xbox Live doğrulaması",
-  "ms.openHint": "Tarayıcıda aşağıdaki adresi açın ve bu kodu girin:",
-  "ms.copyCode": "Kodu kopyala",
-  "ms.checking": "Onay kontrol ediliyor...",
-  "ms.waiting": "Kod onaylanması bekleniyor...",
-  "ms.cancel": "İptal",
-  "ms.expires":
-    "Kodun geçerlilik süresi: {minutes} dakika. Token'lar işletim sistemi güvenlik kasasında (keyring) saklanır.",
-  "ms.gettingCode": "Kod alınıyor...",
-  "ms.submit": "Microsoft ile Giriş Yap",
-  "ms.hintBefore": "Küçük bir kod gösterilir; kodu",
-  "ms.hintAfter":
-    "sayfasına girerek oturum açın. Erişim/yenileme token'ları düz metin saklanmaz; Windows Credential Manager / macOS Keychain / Secret Service kullanılır.",
-
   /* --------------------------- Çevrimdışı giriş kartı -------------------- */
   "offline.title": "Çevrimdışı Giriş",
-  "offline.subtitle": "Crack/offline mod — Microsoft hesabı gerekmez",
+  "offline.subtitle": "Çevrimdışı (offline) mod — hesap gerekmez",
   "offline.username": "Kullanıcı adı",
   "offline.uuidHintBefore": "Offline UUID, Minecraft ile uyumlu olarak",
   "offline.uuidHintAfter": "MD5 kuralıyla üretilir.",
@@ -148,18 +115,6 @@ const tr: Dict = {
   "settings.concurrency.value": "{n} eşzamanlı",
   "settings.concurrency.hint":
     "Yüksek değer daha hızlı indirir; bağlantınız yavaşsa düşürün (1-16).",
-  "settings.ms.title": "Microsoft hesabı",
-  "settings.ms.desc": "Orijinal (Microsoft) hesapla giriş için Azure uygulama kimliği",
-  "settings.ms.configured": "Yapılandırıldı",
-  "settings.ms.notConfigured": "Yapılandırılmadı",
-  "settings.ms.placeholder": "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
-  "settings.ms.save": "Kaydet",
-  "settings.ms.hint1":
-    "Azure portalında bir uygulama kaydedin: genel istemci (public client) + \"cihaz kodu akışı\" etkin olmalı.",
-  "settings.ms.hint2":
-    "Bu kimlik gizli bir bilgi değildir; yalnızca Microsoft giriş ekranını gösterir. Token'lar OS keyring'de saklanır.",
-  "settings.ms.hint3":
-    "Kimlik girilince Kütüphane sayfasındaki \"Microsoft ile Giriş Yap\" akışı çalışır.",
   "settings.jre.title": "Otomatik JRE (Adoptium Temurin)",
   "settings.jre.desc":
     "Eksik Java sürümlerini tek tıkla indir (runtimes/java-<sürüm> altına kurulur)",
@@ -193,8 +148,8 @@ const tr: Dict = {
   "skin.reset": "Başlangıç açısına dön",
   "skin.aria": "{name} cilt önizlemesi",
   "skin.loading": "Cilt dokusu yükleniyor...",
-  "skin.loaded": "Microsoft hesabındaki cilt dokusu gösteriliyor.",
-  "skin.fallback": "Varsayılan görünüm — cilt dokusu bulunamadı ya da hesap çevrimdışı.",
+  "skin.loaded": "Cilt dokusu gösteriliyor.",
+  "skin.fallback": "Varsayılan görünüm — çevrimdışı hesapta cilt dokusu yok.",
 
   /* ------------------------------ GameConsole ----------------------------- */
   "console.title": "Oyun Konsolu",
@@ -443,7 +398,6 @@ const tr: Dict = {
   "toast.modDisabled": "Mod devre dışı bırakıldı: {name}",
   "toast.accountSwitched": "Hesap değiştirildi: {name}",
   "toast.accountRemoved": "Hesap kaldırıldı",
-  "toast.sessionRefreshed": "Oturum yenilendi",
   "toast.javaInstalled": "Java {major} kuruldu",
   "toast.mrpackImported": "Mod paketi içe aktarıldı: {name}",
   "toast.mrpackExported": "Mod paketi dışa aktarıldı",
@@ -462,10 +416,12 @@ const tr: Dict = {
   "topbar.guest": "Giriş yok",
   "topbar.update": "Güncelleme var",
   "home.hero.launch": "OYNA",
-  "home.hero.empty": "Henüz sürüm yok",
-  "home.hero.emptyHint": "İlk Minecraft sürümünüzü ekleyip hemen oynamaya başlayın.",
+  "home.hero.empty": "Başlamaya hazır mısın?",
+  "home.hero.emptyHint": "İlk sürümünüzü ekleyip hemen oynamaya başlayın.",
   "home.hero.summary": "{name} · {memory} MB RAM · son oynama: {played}",
   "home.hero.quickSettings": "Profil ayarları",
+  "home.hero.versions": "Sürümler",
+  "home.hero.versionsHint": "Oynamak istediğin sürümü seç",
   "home.quick.title": "Hızlı işlemler",
   "home.quick.addVersionHint": "Mojang sürüm listesinden kur",
   "home.quick.importHint": ".mrpack dosyasını içe aktar",
@@ -489,10 +445,9 @@ const en: Dict = {
   "nav.settings": "Settings",
   "sidebar.version": "Launcher v{version}",
   "sidebar.offline": "Offline",
-  "sidebar.microsoft": "Microsoft",
   "sidebar.logout": "Sign out",
   "sidebar.notLoggedIn": "Not signed in.",
-  "sidebar.loginHint": "You can sign in with Microsoft or offline from the Library page.",
+  "sidebar.loginHint": "You can sign in offline from the Library page.",
 
   /* -------------------------------- HomePage ----------------------------- */
   "home.welcome": "Welcome back, {name}",
@@ -521,28 +476,12 @@ const en: Dict = {
   "home.session.mode": "Mode",
   "home.session.offlineMode": "Offline (crack)",
   "home.session.uuid": "UUID",
-  "home.session.tokenStorage": "Token storage",
-  "home.session.storageKeyring": "OS Keyring",
-  "home.session.storageFile": "File (no keyring)",
-  "home.session.tokenExpires": "Token expires",
-  "home.session.refresh": "Refresh session",
-  "home.session.refreshing": "Refreshing session...",
-  "home.session.refreshTitle": "Refresh session tokens",
-  "home.session.keyringWarning":
-    "The system keyring is unavailable; tokens were written to a restricted file. For better security, enable your operating system's credential manager.",
   "home.accounts.title": "Accounts",
   "home.accounts.active": "Active",
   "home.accounts.use": "Use",
   "home.accounts.remove": "Remove account",
   "home.accounts.addHint":
-    "Use the sign-in below to add another Microsoft account; it is added to the list and becomes active.",
-  "home.roadmap": "Roadmap",
-  "home.roadmap.1": "Phase 1 — Version manager + download engine (SHA1)",
-  "home.roadmap.2": "Phase 2 — Java detection + game launch",
-  "home.roadmap.3": "Phase 3 — Modrinth integration (mods/modpacks)",
-  "home.roadmap.4": "Phase 4 — Microsoft OAuth + skin management",
-  "home.roadmap.5": "Phase 5 — Auto-update + packaging",
-  "home.about.version": "MineForge v{version} · GPL-3.0 licensed",
+    "Use the sign-in below to add another offline account; it is added to the list and becomes active.",
 
   /* ------------------------------ InstanceCard --------------------------- */
   "card.neverPlayed": "Never played",
@@ -555,25 +494,9 @@ const en: Dict = {
   "card.settingsTitle": "Profile settings (RAM, Java path)",
   "card.deleteTitle": "Delete profile and its files",
 
-  /* --------------------------- Microsoft login card ---------------------- */
-  "ms.title": "Sign in with Microsoft",
-  "ms.subtitle": "Java Edition account · official Xbox Live verification",
-  "ms.openHint": "Open the address below in your browser and enter this code:",
-  "ms.copyCode": "Copy code",
-  "ms.checking": "Checking approval...",
-  "ms.waiting": "Waiting for code approval...",
-  "ms.cancel": "Cancel",
-  "ms.expires":
-    "The code is valid for {minutes} minutes. Tokens are stored in the operating system keyring.",
-  "ms.gettingCode": "Requesting code...",
-  "ms.submit": "Sign in with Microsoft",
-  "ms.hintBefore": "A short code is shown; enter it on",
-  "ms.hintAfter":
-    "to sign in. Access/refresh tokens are never stored in plain text; Windows Credential Manager / macOS Keychain / Secret Service is used.",
-
   /* ----------------------------- Offline login card ---------------------- */
   "offline.title": "Offline Login",
-  "offline.subtitle": "Crack/offline mode — no Microsoft account required",
+  "offline.subtitle": "Offline mode — no account required",
   "offline.username": "Username",
   "offline.uuidHintBefore": "The offline UUID is generated from",
   "offline.uuidHintAfter": "using the MD5 rule compatible with Minecraft.",
@@ -604,18 +527,6 @@ const en: Dict = {
   "settings.concurrency.value": "{n} concurrent",
   "settings.concurrency.hint":
     "Higher values download faster; lower it if your connection is slow (1-16).",
-  "settings.ms.title": "Microsoft account",
-  "settings.ms.desc": "Azure application ID for signing in with a real (Microsoft) account",
-  "settings.ms.configured": "Configured",
-  "settings.ms.notConfigured": "Not configured",
-  "settings.ms.placeholder": "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
-  "settings.ms.save": "Save",
-  "settings.ms.hint1":
-    "Register an app in the Azure portal: it must be a public client with the \"device code flow\" enabled.",
-  "settings.ms.hint2":
-    "This ID is not a secret — it only shows the Microsoft sign-in page. Tokens are stored in the OS keyring.",
-  "settings.ms.hint3":
-    "Once the ID is set, the \"Sign in with Microsoft\" flow on the Library page works.",
   "settings.jre.title": "Automatic JRE (Adoptium Temurin)",
   "settings.jre.desc":
     "Download missing Java versions with one click (installed under runtimes/java-<version>)",
@@ -649,8 +560,8 @@ const en: Dict = {
   "skin.reset": "Reset rotation",
   "skin.aria": "{name} skin preview",
   "skin.loading": "Loading skin texture...",
-  "skin.loaded": "Showing the skin texture from your Microsoft account.",
-  "skin.fallback": "Default view — skin texture unavailable or the account is offline.",
+  "skin.loaded": "Showing the skin texture.",
+  "skin.fallback": "Default view — offline accounts have no skin texture.",
 
   /* ------------------------------ GameConsole ---------------------------- */
   "console.title": "Game Console",
@@ -898,7 +809,6 @@ const en: Dict = {
   "toast.modDisabled": "Mod disabled: {name}",
   "toast.accountSwitched": "Switched account: {name}",
   "toast.accountRemoved": "Account removed",
-  "toast.sessionRefreshed": "Session refreshed",
   "toast.javaInstalled": "Java {major} installed",
   "toast.mrpackImported": "Modpack imported: {name}",
   "toast.mrpackExported": "Modpack exported",
@@ -917,10 +827,12 @@ const en: Dict = {
   "topbar.guest": "Not signed in",
   "topbar.update": "Update available",
   "home.hero.launch": "PLAY",
-  "home.hero.empty": "No versions yet",
-  "home.hero.emptyHint": "Add your first Minecraft version and jump straight in.",
+  "home.hero.empty": "Ready to play?",
+  "home.hero.emptyHint": "Add your first version and jump straight in.",
   "home.hero.summary": "{name} · {memory} MB RAM · last played: {played}",
   "home.hero.quickSettings": "Profile settings",
+  "home.hero.versions": "Versions",
+  "home.hero.versionsHint": "Pick the version you want to play",
   "home.quick.title": "Quick actions",
   "home.quick.addVersionHint": "Install from the Mojang version list",
   "home.quick.importHint": "Import a .mrpack file",

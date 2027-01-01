@@ -35,8 +35,6 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 flate2 = "1"
 tar = "0.4"
 sha2 = "0.11"
-# Microsoft token'larını OS keyring'inde saklamak için (v1 = tüm platformlar)
-keyring = "4"
 
 [dependencies.tokio]
 version = "1"

@@ -803,60 +803,25 @@ mod tests {
         assert!(truncated.chars().count() < long.chars().count());
     }
 
-    fn account(
-        account_type: crate::models::AccountType,
-        access_token: Option<&str>,
-    ) -> crate::models::Account {
+    fn account() -> crate::models::Account {
         crate::models::Account {
             id: "id".to_string(),
             username: "Steve".to_string(),
             uuid: "069a79f4-44e9-4726-a5be-fca90e38aaf5".to_string(),
-            account_type,
-            access_token: access_token.map(str::to_string),
             skin_url: None,
             created_at: chrono::Utc::now().to_rfc3339(),
-            expires_at: None,
-            token_storage: None,
         }
     }
 
     #[test]
     fn cevrimdisi_baslatma_kimligi_legacy_ve_sifir_token() {
-        use crate::models::AccountType;
-
-        let identity = launch_identity_for(&account(AccountType::Offline, None))
-            .expect("çevrimdışı kimlik kurulamadı");
+        let identity = launch_identity_for(&account());
 
         assert_eq!(identity.user_type, "legacy");
         assert_eq!(identity.access_token, "0");
         assert_eq!(identity.username, "Steve");
         // UUID tiresiz verilir (Minecraft `--uuid` beklentisi).
         assert_eq!(identity.uuid, "069a79f444e94726a5befca90e38aaf5");
-    }
-
-    #[test]
-    fn microsoft_baslatma_kimligi_msa_ve_gecerli_token() {
-        use crate::models::AccountType;
-
-        let identity = launch_identity_for(&account(AccountType::Microsoft, Some("mc-token-abc")))
-            .expect("Microsoft kimliği kurulamadı");
-
-        assert_eq!(identity.user_type, "msa");
-        assert_eq!(identity.access_token, "mc-token-abc");
-    }
-
-    #[test]
-    fn microsoft_tokeni_yoksa_turkce_hata_doner() {
-        use crate::models::AccountType;
-
-        // Token yok → hata (oyun `--accessToken 0` ile başlatılmaz).
-        let missing = launch_identity_for(&account(AccountType::Microsoft, None));
-        assert!(missing.is_err());
-        assert!(missing.unwrap_err().to_string().contains("Oturumu yenile"));
-
-        // Boş token da geçersiz sayılır.
-        let empty = launch_identity_for(&account(AccountType::Microsoft, Some("   ")));
-        assert!(empty.is_err());
     }
 
     /// `build_args`: `-Djava.library.path` ve `-Dorg.lwjgl.librarypath` tam olarak
@@ -951,45 +916,23 @@ mod tests {
 
 /* ------------------------ Profilden oyun başlatma ------------------------- */
 
-/// Hesap türüne göre başlatma kimliğini kurar.
+/// Çevrimdışı başlatma kimliğini kurar.
 ///
-/// - **Çevrimdışı:** `userType = "legacy"`, erişim token'ı `"0"`.
-/// - **Microsoft:** `userType = "msa"` ve **geçerli** bir erişim token'ı şarttır
-///   (çağıran taraf öncesinde `auth::read_valid_account` ile gerekirse yenileme
-///   yapmış olmalıdır). Token yoksa boş/`0` token ile başlatmak yerine Türkçe
-///   hata döner.
+/// `userType = "legacy"` ve erişim token'ı `"0"` — Minecraft'ın çevrimdışı
+/// (offline) modda beklediği değerler.
 pub(crate) fn launch_identity_for(
     account: &crate::models::Account,
-) -> AppResult<crate::launch_plan::LaunchIdentity> {
+) -> crate::launch_plan::LaunchIdentity {
     use crate::launch_plan::LaunchIdentity;
-    use crate::models::AccountType;
 
-    let access_token = match account.account_type {
-        AccountType::Microsoft => account
-            .access_token
-            .clone()
-            .filter(|token| !token.trim().is_empty())
-            .ok_or_else(|| {
-                AppError::Config(
-                    "Microsoft oturumunun erişim token'ı yok ya da süresi dolmuş. \
-                     Oturum panelinden 'Oturumu yenile' veya yeniden giriş yapın."
-                        .to_string(),
-                )
-            })?,
-        AccountType::Offline => "0".to_string(),
-    };
-
-    Ok(LaunchIdentity {
+    LaunchIdentity {
         username: account.username.clone(),
         uuid: account.uuid.replace('-', ""),
-        access_token,
-        user_type: match account.account_type {
-            AccountType::Offline => "legacy".to_string(),
-            AccountType::Microsoft => "msa".to_string(),
-        },
+        access_token: "0".to_string(),
+        user_type: "legacy".to_string(),
         client_id: String::new(),
         xuid: String::new(),
-    })
+    }
 }
 
 /// Profil için uygun Java yürütülebilir dosyasını seçer.
@@ -1330,13 +1273,13 @@ pub async fn launcher_launch_instance(
     )
     .await?;
 
-    let account = crate::commands::auth::read_valid_account(&app, &state.http)
+    let account = crate::commands::auth::read_saved_account(&app)
         .await
         .ok_or_else(|| {
             AppError::Config("Giriş yapılmamış. Kütüphane sayfasından giriş yapın.".to_string())
         })?;
 
-    let identity = launch_identity_for(&account)?;
+    let identity = launch_identity_for(&account);
 
     let request = plan.to_launch_request(&LaunchRequestParams {
         java_path,

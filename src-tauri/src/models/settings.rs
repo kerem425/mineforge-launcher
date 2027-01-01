@@ -89,11 +89,6 @@ pub struct LauncherSettings {
     pub download_concurrency: u32,
     /// Uygulama açılışında gösterilecek sayfa.
     pub last_page: String,
-    /// Microsoft girişi için Azure uygulama (client) kimliği.
-    ///
-    /// Boşsa Microsoft ile giriş devre dışıdır (Ayarlar sayfasından girilir).
-    /// `MINEFORGE_MS_CLIENT_ID` ortam değişkeni bu değeri geçersiz kılar.
-    pub microsoft_client_id: String,
     /// Son kapanıştaki pencere boyutu/konumu (yoksa varsayılan 1280x820).
     pub window: Option<WindowState>,
     /// Sistem tepsisi simgesi açık mı? (`true`: kapatınca tepside kalır)
@@ -107,7 +102,6 @@ impl Default for LauncherSettings {
             language: DEFAULT_LANGUAGE.to_string(),
             download_concurrency: DEFAULT_DOWNLOAD_CONCURRENCY,
             last_page: DEFAULT_LAST_PAGE.to_string(),
-            microsoft_client_id: String::new(),
             window: None,
             tray_enabled: DEFAULT_TRAY_ENABLED,
         }
@@ -143,9 +137,6 @@ impl LauncherSettings {
                 .download_concurrency
                 .clamp(MIN_DOWNLOAD_CONCURRENCY, MAX_DOWNLOAD_CONCURRENCY),
             last_page: last_page.to_string(),
-            // Yalnızca kırpılır; geçerlilik denetimi giriş anında `auth` tarafında
-            // yapılır (kullanıcıya anlaşılır Türkçe hata verilebilsin).
-            microsoft_client_id: self.microsoft_client_id.trim().to_string(),
             window: self.window.as_ref().map(WindowState::normalized),
             tray_enabled: self.tray_enabled,
         }
@@ -162,7 +153,6 @@ pub struct SettingsPatch {
     pub language: Option<String>,
     pub download_concurrency: Option<u32>,
     pub last_page: Option<String>,
-    pub microsoft_client_id: Option<String>,
     /// Pencere durumu (`None` = korunur).
     pub window: Option<WindowState>,
     /// Sistem tepsisi (`None` = korunur).
@@ -186,10 +176,6 @@ impl SettingsPatch {
                 .last_page
                 .clone()
                 .unwrap_or_else(|| base.last_page.clone()),
-            microsoft_client_id: self
-                .microsoft_client_id
-                .clone()
-                .unwrap_or_else(|| base.microsoft_client_id.clone()),
             window: self.window.clone().or_else(|| base.window.clone()),
             tray_enabled: self.tray_enabled.unwrap_or(base.tray_enabled),
         }
@@ -311,43 +297,6 @@ mod tests {
         let merged = language_patch.apply(&base);
         assert_eq!(merged.language, "tr");
         assert_eq!(merged.memory_mb, 6144);
-    }
-
-    #[test]
-    fn microsoft_client_id_kirpilir_ve_yamayla_guncellenir() {
-        let base = LauncherSettings::default();
-        assert!(base.microsoft_client_id.is_empty());
-
-        // Boşluklar kırpılır.
-        let padded = LauncherSettings {
-            microsoft_client_id: "  abc-def-123  ".to_string(),
-            ..LauncherSettings::default()
-        };
-        assert_eq!(padded.normalized().microsoft_client_id, "abc-def-123");
-
-        // Yama ile güncellenir, yamada yoksa korunur.
-        let patch = SettingsPatch {
-            microsoft_client_id: Some("11111111-2222-3333-4444-555555555555".to_string()),
-            ..SettingsPatch::default()
-        };
-        let merged = patch.apply(&base);
-        assert_eq!(
-            merged.microsoft_client_id,
-            "11111111-2222-3333-4444-555555555555"
-        );
-
-        let other = SettingsPatch {
-            memory_mb: Some(2048),
-            ..SettingsPatch::default()
-        };
-        assert_eq!(
-            other.apply(&merged).microsoft_client_id,
-            "11111111-2222-3333-4444-555555555555"
-        );
-
-        // JSON alanı camelCase.
-        let json = serde_json::to_string(&merged).expect("serilestirme");
-        assert!(json.contains("\"microsoftClientId\""));
     }
 
     #[test]

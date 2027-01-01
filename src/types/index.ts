@@ -44,8 +44,6 @@ export interface LauncherSettings {
   downloadConcurrency: number;
   /** Uygulama açılışında gösterilecek sayfa. */
   lastPage: LauncherPage;
-  /** Microsoft girişi için Azure uygulama (client) kimliği; boşsa giriş kapalı. */
-  microsoftClientId: string;
   /** Son kapanıştaki pencere boyutu/konumu (mantıksal piksel). */
   window?: WindowState | null;
   /**
@@ -76,44 +74,15 @@ export type SettingsPatch = Partial<LauncherSettings>;
 
 /* -------------------------------- Hesap ---------------------------------- */
 
-export type AccountType = "offline" | "microsoft";
-
-/** Hassas token'ların saklandığı yer (`file` = keyring geri dönüşü). */
-export type TokenStorage = "keyring" | "file";
-
+/** Çevrimdışı (offline) hesap. */
 export interface Account {
   id: string;
   username: string;
   uuid: string;
-  accountType: AccountType;
-  /** Frontend'e her zaman `null` gelir; token Rust tarafında tutulur. */
-  accessToken: string | null;
+  /** Çevrimdışı hesaplarda `null`. */
   skinUrl: string | null;
   createdAt: string;
-  /** Erişim token'ının son kullanma zamanı (RFC3339). */
-  expiresAt: string | null;
-  /** Token'ların saklandığı yer (Microsoft hesabı). */
-  tokenStorage: TokenStorage | null;
 }
-
-/** Microsoft cihaz kodu akışı: kullanıcıya gösterilecek kod ve bilgiler. */
-export interface MsDeviceCode {
-  deviceCode: string;
-  userCode: string;
-  verificationUri: string;
-  expiresIn: number;
-  interval: number;
-  message: string;
-}
-
-/** `auth_microsoft_poll` yanıtı (`status` alanı ile ayrılır). */
-export type MsPollStatus =
-  | { status: "pending"; interval: number }
-  | { status: "complete"; account: Account };
-
-/** Microsoft giriş arayüzü durumu. */
-export type MsLoginStatus = "idle" | "starting" | "waiting" | "checking" | "error";
-
 
 /* ------------------------------- Instance -------------------------------- */
 
