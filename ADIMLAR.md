@@ -866,6 +866,7 @@ alındı (ray etiketi taşması ve 3x "Sürüm ekle" tekrarı bu turda düzeltil
 | 2026-12-26 | **ADIM 2 — LICENSE (GPL-3.0)** | `docs(license): GPL-3.0 lisans dosyasi ve lisans alanlari eklendi` | LICENSE + README + package.json + Cargo.toml |
 | 2026-12-27 | **ADIM 1 — repo public + updater** | `chore(release): v0.1.2 surum yukseltmesi` | Repo public, CI imza anahtarı pubkey ile hizalandı, v0.1.0 → v0.1.2 güncellemesi doğrulandı |
 | 2027-01-01 | **ADIM 17 — sadeleştirme & tasarım birleştirme** | `refactor(ui): yol haritasi kaldirildi, surumler hero'ya tasindi, orijinal hesap akisi silindi` | Yol haritası kartı kaldırıldı · `InstanceStrip` ile sürümler hero içinde · Microsoft/OAuth + keyring tamamen silindi · Modlar & Ayarlar yeni tasarıma uyduruldu |
+| 2027-01-01 | **v0.1.13 yayını** | `chore(release): v0.1.13 surum yukseltmesi` | Tag push → **Release (Windows) ✔** (run 53109486298) · taslak sürüm GitHub API ile yayımlandı · paketler: NSIS `.exe`, MSI, `.sig` ×2, `latest.json` · updater endpoint **0.1.13** döndürüyor |
 
 ---
 
