@@ -830,6 +830,32 @@ alındı (ray etiketi taşması ve 3x "Sürüm ekle" tekrarı bu turda düzeltil
       (`button[role=switch]`) tıklanır, `aria-checked` değişimi doğrulanır ve
       anahtar eski durumuna geri alınır. `smoke.ps1` → **6 senaryo**.
 
+### ADIM 17 — Sadeleştirme & tasarım birleştirme (`feat/ui-simplify`, v0.1.13'e)
+
+- [x] **Ana menü → Yol haritası kartı silindi** (faz listesi + `home.about.version`
+      satırı). `home.roadmap*` ve `home.about.version` i18n anahtarları kaldırıldı.
+- [x] **"Sürümler" bloğu hero (Oyna) bloğunun içine taşındı.** Yeni
+      `components/InstanceStrip.tsx`: yatay kaydırılabilir kart şeridi; kart tıklanınca
+      sürüm seçilir (`heroInstance` önceliği: seçili → çalışan → başlatılan → en son
+      oynanan → ilk profil), kartın altındaki düğmeler **Oyna / Klasör / Ayarlar / Sil**
+      işlevlerinin tümünü korur. `InstanceCard.tsx` silindi.
+- [x] **Orijinal (Microsoft) hesapla ilgili her şey kaldırıldı:**
+  `MicrosoftLoginCard.tsx`, Ayarlar → "Microsoft hesabı" (Azure client ID) kartı,
+  TopBar'daki Microsoft pill'i, Kütüphane'deki "Oturumu yenile" düğmesi + token/keyring
+  satırları; Rust'ta cihaz kodu akışı (`auth_microsoft_*`), XBL→XSTS→Minecraft zinciri,
+  keyring token deposu ve `keyring` bağımlılığı; `AccountType` / `TokenStorage` /
+  `microsoft_client_id` alanları; `ms.*`, `settings.ms.*`, `home.session.token*`,
+  `toast.sessionRefreshed`, `sidebar.microsoft` i18n anahtarları.
+- [x] **Modlar + Ayarlar sayfaları ana menü tasarım diline uyduruldu:** `mf-hero`
+      başlık kartı (kicker + başlık + sağda pill), `mf-panel` kartlar, `mf-thumb` ikon
+      kutucukları, mor `brand-*` vurgular, `rounded-[14px]` iç kutular.
+- [x] **Eski hesap kayıtları:** `accounts.json` içinde kalan `accountType: "microsoft"`
+      satırları okunurken atlanır (çevrimdışı hesaplar ve göç korunur).
+- [x] **Doğrulama:** `cargo fmt --all -- --check` ✔ · `cargo check` ✔ ·
+      `cargo test --lib` **132 passed / 7 ignored** ✔ · `npm run build` ✔
+      (css 54.08 kB / js 421.96 kB) · Playwright ile Kütüphane / Modlar / Ayarlar
+      ekran görüntüleri alındı.
+
 ---
 
 ## 📝 Yapılan Adımların Günlüğü
@@ -839,6 +865,7 @@ alındı (ray etiketi taşması ve 3x "Sürüm ekle" tekrarı bu turda düzeltil
 | 2026-12-26 | `ADIMLAR.md` oluşturuldu | `docs(roadmap): siradaki adimlar dosyasi eklendi` | v0.1.1 sonrası yol haritası |
 | 2026-12-26 | **ADIM 2 — LICENSE (GPL-3.0)** | `docs(license): GPL-3.0 lisans dosyasi ve lisans alanlari eklendi` | LICENSE + README + package.json + Cargo.toml |
 | 2026-12-27 | **ADIM 1 — repo public + updater** | `chore(release): v0.1.2 surum yukseltmesi` | Repo public, CI imza anahtarı pubkey ile hizalandı, v0.1.0 → v0.1.2 güncellemesi doğrulandı |
+| 2027-01-01 | **ADIM 17 — sadeleştirme & tasarım birleştirme** | `refactor(ui): yol haritasi kaldirildi, surumler hero'ya tasindi, orijinal hesap akisi silindi` | Yol haritası kartı kaldırıldı · `InstanceStrip` ile sürümler hero içinde · Microsoft/OAuth + keyring tamamen silindi · Modlar & Ayarlar yeni tasarıma uyduruldu |
 
 ---
 

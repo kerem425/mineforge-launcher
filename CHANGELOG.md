@@ -5,6 +5,32 @@ Bu proje [Semantic Versioning](https://semver.org/lang/tr/) ve
 Sürümler `vX.Y.Z` biçiminde tag'lenir; GitHub Actions bu tag'de Windows
 NSIS/MSI paketlerini üretir.
 
+## [Yayınlanmadı]
+
+### Kaldırılanlar
+- **auth:** Microsoft (orijinal) hesap girişi tamamen kaldırıldı — cihaz kodu akışı
+  (`auth_microsoft_start` / `_poll` / `_refresh`), XBL → XSTS → Minecraft token zinciri,
+  OS keyring token deposu (`keyring` bağımlılığı dahil), `AccountType` / `TokenStorage`
+  alanları, sistem tepsisi dışındaki tüm oturum yenileme mantığı
+- **ui:** `MicrosoftLoginCard`, Ayarlar'daki "Microsoft hesabı" (Azure client ID) kartı,
+  TopBar'daki Microsoft pill'i ve Kütüphane'deki "Oturumu yenile" düğmesi
+- **ui:** Ana menüdeki "Yol haritası" kartı (faz listesi + sürüm satırı)
+- **settings:** `microsoftClientId` ayarı (Rust + TS + `settings.json` alanı)
+
+### Değişenler
+- **ui:** Kütüphane'deki "Sürümler" bloğu **hero (Oyna) bloğunun içine** taşındı;
+  yeni `InstanceStrip` bileşeni tüm işlevi korur (sürüm seçimi, oyna, klasör, ayarlar, sil)
+  - Kart tıklanınca sürüm seçilir; hero'daki büyük **OYNA** düğmesi seçili sürümü başlatır
+  - `InstanceCard` bileşeni kaldırıldı (yerini `InstanceStrip` aldı)
+- **ui:** Modlar ve Ayarlar sayfaları ana menü tasarım diline uyduruldu (`mf-hero` başlık,
+  `mf-panel` kartlar, `mf-thumb` ikon kutucukları, mor `brand-*` vurgular)
+- **ui:** `OfflineLoginCard` başka panelin içine gömülebildiği için `embedded` prop'u kazandı
+- **ui:** Boş "Oturum" paneli artık yalnızca giriş yapılmışken gösteriliyor
+
+### Düzeltmeler
+- **auth:** `accounts.json` içinde eski sürümlerden kalan `microsoft` hesapları okunurken
+  sessizce atlanır (çevrimdışı hesaplar korunur)
+
 ## [0.1.12] — 2027-01-01
 
 ### Eklenenler

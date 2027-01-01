@@ -1,4 +1,4 @@
-# ⛏️ MineForge Launcher
+﻿# ⛏️ MineForge Launcher
 
 > Modern, yüksek performanslı, **çevrimdışı (crack) destekli** Minecraft Launcher.
 > Tauri v2 + Rust + React 19 + TypeScript + Tailwind CSS v4 ile geliştirilmektedir.
@@ -95,7 +95,7 @@ minecraft launcher/
 │   ├── components/              # Sidebar (ray), TopBar, InstanceCard,
 │   │                            #   VersionPickerModal, InstanceSettingsModal,
 │   │                            #   GameConsole, InstalledModsPanel,
-│   │                            #   MrpackImportModal, MicrosoftLoginCard,
+│   │                            #   MrpackImportModal, InstanceStrip,
 │   │                            #   SkinPreview, Toast, DropOverlay...
 │   ├── i18n/                    # TR/EN sözlükleri + translate() + useT()
 │   ├── pages/                   # HomePage, ModsPage, SettingsPage
@@ -113,8 +113,7 @@ minecraft launcher/
         ├── lib.rs               # Tauri builder + AppState + komut kaydı
         ├── error.rs             # AppError (Serialize → Türkçe mesaj)
         ├── commands/
-        │   ├── auth.rs          # Offline login + Microsoft cihaz kodu akışı
-        │   │                    #   (XBL → XSTS → MC), keyring token deposu
+        │   ├── auth.rs          # Çevrimdışı giriş + çoklu hesap (accounts.json)
         │   ├── downloader.rs    # SHA1 doğrulamalı akış indirme + event
         │   ├── installer.rs     # Paralel kurulum kuyruğu, asset ağacı,
         │   │                    #   natives çıkarma, install://progress
@@ -163,9 +162,6 @@ Rust parametreleri `snake_case`, JS tarafı `camelCase` gönderir (Tauri otomati
 | `auth_login_offline` | `username` | `Account` |
 | `auth_logout` | — | `Account \| null` (etkin hesap kaldırılır; yenisi döner) |
 | `auth_get_saved_account` | — | `Account \| null` |
-| `auth_microsoft_start` | — | `MsDeviceCode` |
-| `auth_microsoft_poll` | `deviceCode` | `MsPollStatus` (`pending` \| `complete`) |
-| `auth_microsoft_refresh` | — | `Account` |
 | `auth_list_accounts` | — | `Account[]` |
 | `auth_switch_account` | `accountId` | `Account` |
 | `auth_remove_account` | `accountId` | `Account \| null` |
@@ -229,56 +225,29 @@ Rust parametreleri `snake_case`, JS tarafı `camelCase` gönderir (Tauri otomati
 Rust tarafındaki `AppError` `Serialize` edilir → UI'a **düz Türkçe metin** döner.
 UI bunu `ErrorBanner` bileşeninde gösterir; ham panic/stacktrace asla gösterilmez.
 
-### Microsoft girişi (cihaz kodu) yapılandırması
+### Hesap modeli (yalnızca çevrimdışı)
 
-`auth_microsoft_start` bir Azure uygulama (`client_id`) kimliği ister. Çözümleme sırası:
+MineForge **çevrimdışı (offline) hesaplarla** çalışır; Microsoft/orijinal hesap akışı
+v0.1.13 ile **tamamen kaldırıldı** (cihaz kodu girişi, token yenileme, keyring deposu ve
+Azure istemci kimliği ayarı dahil). `keyring` bağımlılığı artık kullanılmıyor.
 
-1. **Ortam değişkeni:** `MINEFORGE_MS_CLIENT_ID=<azure-client-id>` (geliştirici geçersiz kılması)
-2. **`settings.json → microsoftClientId`:** **Ayarlar → Microsoft hesabı** kartından girilir
-   (uç kullanıcı için önerilen yol; değer `settings.json`'a kalıcı yazılır)
-3. Hiçbiri yoksa Türkçe yapılandırma hatası döner ve kullanıcı Ayarlar sayfasına yönlendirilir
+Hesaplar `app_config_dir/accounts.json` içinde `{ activeId, accounts[] }` olarak tutulur.
+Tek hesap döneminden kalan `account.json` ilk okumada otomatik olarak bu biçime
+**göç ettirilir**. Komutlar: `auth_login_offline`, `auth_logout`, `auth_get_saved_account`,
+`auth_list_accounts`, `auth_switch_account`, `auth_remove_account`.
 
-`client_id` **gizli bilgi değildir** (yalnızca Microsoft giriş ekranını gösterir); bu yüzden
-düz ayar dosyasında tutulabilir. Token'lar ise yalnızca OS keyring'de saklanır.
+`accounts.json` içinde eski sürümlerden kalmış `"accountType": "microsoft"` kayıtları
+okunurken **sessizce atlanır**; çevrimdışı hesaplar korunur (dosya bir sonraki yazımda
+temizlenir).
 
-Azure Portal'da uygulama: *Kimlik doğrulama → Genel istemci akışlarına izin ver = Evet*
-("cihaz kodu akışı" etkin) ve **kişisel Microsoft hesapları** için `consumers` uç noktası kullanılır.
-
-**Kurulum adımları (uç kullanıcı):**
-
-1. https://portal.azure.com → *Microsoft Entra ID → App registrations → New registration*
-2. Desteklenen hesap türü: **kişisel Microsoft hesapları**
-3. *Authentication → Allow public client flows* = **Yes**
-4. Uygulama (istemci) kimliğini kopyalayın
-5. MineForge → **Ayarlar → Microsoft hesabı** → yapıştırın → **Kaydet**
-6. **Kütüphane → Microsoft ile Giriş Yap** → kod + `microsoft.com/link`
-
-Token'lar **OS keyring**'inde **hesap başına ayrı girdide** saklanır
-(`com.mineforge.launcher` / `microsoft-tokens-<account.id>`): Windows Credential Manager,
-macOS Keychain veya Linux Secret Service. Keyring kullanılamazsa
-`app_config_dir/tokens.fallback.<account.id>.json` dosyasına yazılır ve hesap
-`tokenStorage: "file"` olarak işaretlenip arayüzde uyarı gösterilir. Dosyanın izinleri
-hemen kısıtlanır: **Unix'te `0600`**, **Windows'ta kullanıcı-only ACL**
-(`icacls /inheritance:r /grant:r "<kullanici>:(F)"` — miras alınan izinler kaldırılır);
-bu geri dönüşe düşüldüğünde stderr'e uyarı yazılır (token içeriği **asla loglanmaz**).
-**`accounts.json` dosyası hiçbir zaman** `access_token` / `refresh_token` içermez (yalnızca
-`Account::redacted()` kopyaları).
-
-**Çoklu hesap:** hesaplar `app_config_dir/accounts.json` içinde
-`{ activeId, accounts[] }` olarak tutulur. Tek hesap döneminden kalan `account.json` ilk
-okumada otomatik olarak bu biçime **göç ettirilir** (eski `microsoft-tokens` keyring girdisi
-de hesap başına anahtara taşınıp silinir). Komutlar: `auth_list_accounts`,
-`auth_switch_account`, `auth_remove_account`; `auth_logout` etkin hesabı kaldırır ve kalan
-ilk hesabı döner. Arayüzde **Kütüphane → Oturum** panelindeki *Hesaplar (N)* listesinden
-hesap değiştirilir, kaldırılır ya da aynı panelden yeni Microsoft hesabı eklenir.
-
-**Oturum yenileme:** `read_valid_account` (`auth_get_saved_account` ve `launcher_launch_instance`
-tarafından kullanılır) token süresi dolmuşsa veya 5 dakikalık güvenlik payı içindeyse
-`refresh_token` ile otomatik yenileme dener; yenileme başarısız olursa mevcut hesapla devam eder.
+Oyun başlatma `legacy` kullanıcı türü ve `"0"` erişim token'ı ile yapılır
+(`launch_identity_for`). Arayüzde **Kütüphane → Oturum** panelindeki *Hesaplar (N)*
+listesinden hesap değiştirilir, kaldırılır ya da aynı panelden yeni çevrimdışı hesap eklenir.
 
 **Cilt önizleme:** `SkinPreview` bileşeni `skinUrl`'i `http://textures.minecraft.net` → `https://`
 olarak yükseltir (mixed-content engelini aşmak için) ve CSP `img-src` listesinde
-`https://textures.minecraft.net` bulunur. Doku yüklenemezse CSS tabanlı varsayılan karakter gösterilir.
+`https://textures.minecraft.net` bulunur. Çevrimdışı hesaplarda `skinUrl` boş olduğu için
+CSS tabanlı varsayılan karakter gösterilir.
 
 ### Çoklu dil (TR / EN)
 
@@ -553,8 +522,7 @@ Bayraklar:
 
 ### Sürüm gösterimi (dinamik)
 
-Sidebar'daki `Launcher vX.Y.Z` ve Kütüphane → Yol haritası kartındaki
-`MineForge vX.Y.Z · GPL-3.0` satırı **koda gömülü değildir**:
+Sidebar'daki `Launcher vX.Y.Z` ile Ayarlar başlığındaki sürüm etiketi **koda gömülü değildir**:
 
 - Tauri içinde `getVersion()` (`@tauri-apps/api/app`) → asıl kaynak
   **`src-tauri/tauri.conf.json`** sürümü (store: `appVersion`)
@@ -645,14 +613,12 @@ yükseltmesinden sonra **kod değişikliği gerekmez** — ekran otomatik günce
 - [x] Kurulu mod yönetimi: listeleme, `.jar` ↔ `.jar.disabled` aç/kapat, silme (yol geçişi koruması)
 - [x] `.mrpack` mod paketi içe aktarma: `modrinth.index.json` → profil oluştur → paralel SHA1 indirme → `overrides/` kopyala
 
-### 🚧 Faz 4 — Microsoft Hesabı
-- [x] Cihaz kodu akışı (OAuth 2.0) + Xbox Live/XSTS zinciri → Minecraft token + profil
-- [x] Token yenileme (`auth_microsoft_refresh`) + OS keyring'de saklama (dosya geri dönüşü + uyarı)
-- [x] Giriş arayüzü: kod/bağlantı gösterimi + otomatik yoklama (`MicrosoftLoginCard`)
+### 🚧 Faz 4 — Hesaplar (çevrimdışı) & Cilt
+- [x] Çevrimdışı giriş (`auth_login_offline`): Mojang uyumlu `OfflinePlayer:<ad>` MD5 UUID
+- [x] Çoklu hesap: `accounts.json` + `auth_list_accounts` / `auth_switch_account` / `auth_remove_account`
 - [x] Cilt (skin) önizleme: döndürülebilir katmanlı görünüm (`SkinPreview`), bozuk URL → varsayılan görünüm
-- [x] Otomatik token yenileme: `expiresAt` yaklaşınca `auth_get_saved_account` / `launcher_launch_instance`
-- [x] Başlatmada `--userType msa` + geçerli erişim token'ı doğrulaması (token yoksa Türkçe hata)
-- [ ] `client_id` yapılandırması: `MINEFORGE_MS_CLIENT_ID` ortam değişkeni veya `DEFAULT_MS_CLIENT_ID`
+- [x] Başlatmada `--userType legacy` + `"0"` erişim token'ı (`launch_identity_for`)
+- [x] ~~Microsoft (orijinal) hesap akışı~~ → v0.1.13 ile **tamamen kaldırıldı**
 
 ### 🚧 Mod Yükleyicileri (Fabric / Quilt / Forge / NeoForge) *(tamamlandı)*
 - [x] `installer_list_loader_versions`: Fabric/Quilt meta API, Forge promosyon + maven, NeoForge maven eşlemesi
